@@ -47,8 +47,8 @@ function pickExportedSymbol(content: string): string | null {
 }
 
 async function main() {
-  const { createRepository } = await import('../dist/storage/repository.js');
-  const { DeterministicTokenEstimator } = await import('../dist/providers/token-estimator.js');
+  const { SQLiteRepository } = await import('../dist/storage/repository.js');
+  const { estimateTokens } = await import('../dist/providers/token-estimator.js');
   const { DeterministicCompressionProvider } = await import('../dist/providers/deterministic-compression.js');
   const { DeterministicEmbeddingProvider } = await import('../dist/providers/deterministic-embedding.js');
   const { SimpleDependencyAnalyzer } = await import('../dist/providers/dependency-analyzer.js');
@@ -57,12 +57,12 @@ async function main() {
   const { ContextIngester } = await import('../dist/core/ingester.js');
   const { PipelineOrchestrator } = await import('../dist/pipeline/orchestrator.js');
 
-  const storage = createRepository(DB);
-  const tok = new DeterministicTokenEstimator();
+  const storage = new SQLiteRepository(DB);
+  const tok = estimateTokens;
   const emb = new DeterministicEmbeddingProvider();
   const comp = new DeterministicCompressionProvider();
   const dep = new SimpleDependencyAnalyzer();
-  const scorer = new ContextScorer(DEFAULT_ROUTING_CONFIG, emb, tok);
+  const scorer = new ContextScorer(DEFAULT_ROUTING_CONFIG, emb);
   const router = new ContextRouter(DEFAULT_ROUTING_CONFIG);
   const ing = new ContextIngester(tok);
   const pipeline = new PipelineOrchestrator(storage, scorer, router, comp, dep, ing, emb);

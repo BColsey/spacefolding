@@ -15,7 +15,7 @@
       "id": "T03",
       "task": "Add a new embedding provider that uses OpenAI embeddings",
       "intent": "implement",
-      "relevant_files": ["src/providers/deterministic-embedding.ts", "src/providers/local-embedding.ts", "src/types/index.ts", "src/providers/index.ts"],
+      "relevant_files": ["src/providers/deterministic-embedding.ts", "src/providers/local-embedding.ts", "src/types/index.ts"],
       "relevant_types": ["code", "reference"],
       "relevant_keywords": ["EmbeddingProvider", "embed", "embedBatch", "interface", "provider"],
       "irrelevant_files": ["src/core/watcher.ts", "src/storage/schema.ts"]
@@ -69,7 +69,7 @@
       "id": "T09",
       "task": "What database schema migrations exist and how are they applied?",
       "intent": "explain",
-      "relevant_files": ["src/storage/schema.ts", "src/storage/repository.ts", "src/storage/current-version.ts"],
+      "relevant_files": ["src/storage/schema.ts", "src/storage/repository.ts"],
       "relevant_types": ["code", "reference"],
       "relevant_keywords": ["migration", "schema", "user_version", "MIGRATIONS", "CURRENT_VERSION"],
       "irrelevant_files": ["src/core/scorer.ts", "src/mcp/server.ts"]

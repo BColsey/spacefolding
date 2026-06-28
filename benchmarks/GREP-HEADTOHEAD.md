@@ -80,7 +80,7 @@ confirmed). The two load-bearing fixes, both applied:
    headline makes it findable; whole-file stays as a labeled secondary column.
 
 Confirmed safe: gold-blindness (ranking never reads `relevant_files`), byte-
-identical corpus, same `DeterministicTokenEstimator` units, deterministic
+identical corpus, same `estimateTokens` units, deterministic
 (`--sort path`, seeded), reproducible from a clean checkout.
 
 ## Results

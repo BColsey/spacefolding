@@ -7,11 +7,7 @@ import { DeterministicRerankerProvider } from './deterministic-reranker.js';
  * (`pipe([query, doc])`) compiles without forcing the full union of pipeline
  * return shapes. At runtime this is a TextClassificationPipeline.
  */
-type CrossEncoderPipeline = ((
-  inputs: [string, string]
-) => Promise<unknown>) & {
-  // Structural marker kept for clarity; the runtime object has many more props.
-};
+type CrossEncoderPipeline = (inputs: [string, string]) => Promise<unknown>;
 
 export interface CrossEncoderRerankerOptions {
   /** HuggingFace model id for the cross-encoder (ONNX, transformers.js). */

@@ -4,9 +4,6 @@ import type { RetrievalResult } from '../core/retriever.js';
 import type { RetrievalMode, RetrievalStrategy } from '../types/index.js';
 import { RETRIEVAL_MODES, RETRIEVAL_STRATEGIES } from '../types/index.js';
 
-const WEB_RETRIEVAL_MODES = RETRIEVAL_MODES;
-const WEB_RETRIEVAL_STRATEGIES = RETRIEVAL_STRATEGIES;
-
 const PAGE = String.raw`<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Spacefolding Inspector</title>
@@ -136,18 +133,18 @@ function sendHtml(res: WebResponse, html: string): void {
 
 function parseRetrievalMode(value: string | null): { mode?: RetrievalMode; error?: string } {
   if (value === null || value === '') return {};
-  if (WEB_RETRIEVAL_MODES.includes(value as RetrievalMode)) {
+  if (RETRIEVAL_MODES.includes(value as RetrievalMode)) {
     return { mode: value as RetrievalMode };
   }
-  return { error: `mode must be one of: ${WEB_RETRIEVAL_MODES.join(', ')}` };
+  return { error: `mode must be one of: ${RETRIEVAL_MODES.join(', ')}` };
 }
 
 function parseRetrievalStrategy(value: string | null): { strategy?: RetrievalStrategy; error?: string } {
   if (value === null || value === '') return {};
-  if (WEB_RETRIEVAL_STRATEGIES.includes(value as RetrievalStrategy)) {
+  if (RETRIEVAL_STRATEGIES.includes(value as RetrievalStrategy)) {
     return { strategy: value as RetrievalStrategy };
   }
-  return { error: `strategy must be one of: ${WEB_RETRIEVAL_STRATEGIES.join(', ')}` };
+  return { error: `strategy must be one of: ${RETRIEVAL_STRATEGIES.join(', ')}` };
 }
 
 function parseIntegerParam(

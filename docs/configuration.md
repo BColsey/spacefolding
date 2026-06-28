@@ -42,7 +42,6 @@ Spacefolding is configured with environment variables. The default Docker setup 
 | `WEB_HOST` | `127.0.0.1` | Web UI bind address. Use `0.0.0.0` for Docker exposure. |
 | `TRANSPORT` | `stdio` | MCP transport: `stdio` or `sse`. |
 | `PORT` | `3000` | SSE transport port. |
-| `USE_GPU` | `0` | Adds GPU-enabled text to MCP tool descriptions. |
 | `MAX_CHUNKS` | `10000` | Max chunk count before oldest chunks are evicted. |
 | `SF_INGEST_ROOTS` | unset | Colon-separated absolute paths the ingest tools may read from, in addition to the working directory. Security boundary — see [Security: ingest-root allowlist](#security-ingest-root-allowlist). |
 
@@ -273,7 +272,7 @@ Use stdio for Claude Code local tool integration. Use SSE when a client needs HT
 
 ## Routing Weights
 
-Routing weights can be tuned through `config.example.json`:
+Routing weights are defined as `DEFAULT_ROUTING_CONFIG` in `src/core/router.ts` and applied via `src/cli/index.ts`:
 
 ```json
 {

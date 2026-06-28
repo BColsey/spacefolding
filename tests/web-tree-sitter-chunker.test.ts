@@ -5,9 +5,9 @@ import {
   webTreeSitterAvailable,
   resetWebTreeSitterChunker,
 } from '../src/core/web-tree-sitter-chunker.js';
-import { DeterministicTokenEstimator } from '../src/providers/token-estimator.js';
+import { estimateTokens } from '../src/providers/token-estimator.js';
 
-const estimator = new DeterministicTokenEstimator();
+const estimator = estimateTokens;
 
 // A synthetic Python-ish file with three top-level blocks; long enough to split.
 function pyFile(): string {

@@ -1,18 +1,16 @@
 import type {
   TaskDescription,
   ContextChunk,
-  RoutingConfig,
   EmbeddingProvider,
-  TokenEstimator,
   DependencyLink,
 } from '../types/index.js';
 import { cosineSimilarity } from '../providers/deterministic-embedding.js';
+import { DEFAULT_ROUTING_CONFIG } from './router.js';
 
 export class ContextScorer {
   constructor(
-    private config: RoutingConfig,
-    private embeddingProvider: EmbeddingProvider,
-    _tokenEstimator: TokenEstimator
+    private config: typeof DEFAULT_ROUTING_CONFIG,
+    private embeddingProvider: EmbeddingProvider
   ) {}
 
   async scoreChunks(

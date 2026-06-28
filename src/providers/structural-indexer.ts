@@ -17,7 +17,6 @@ export interface StructuralExtraction {
 }
 
 export interface StructuralIndexerOptions {
-  python?: string;
   timeoutMs?: number;
   disableSubprocess?: boolean;
 }
@@ -150,7 +149,7 @@ export class StructuralIndexer {
 
     try {
       const result = await runPythonStructuralExtractor(
-        this.options.python ?? process.env.PYTHON ?? 'python3',
+        process.env.PYTHON ?? 'python3',
         script,
         text,
         language,
@@ -679,16 +678,14 @@ function leadingSpaces(value: string): number {
 }
 
 function findPythonScript(): string | null {
-  const fromCwd = join(process.cwd(), 'scripts', 'structural-indexer.py');
-  if (existsSync(fromCwd)) return fromCwd;
-
   const here = dirname(fileURLToPath(import.meta.url));
-  const fromCompiled = join(here, '..', '..', 'scripts', 'structural-indexer.py');
-  if (existsSync(fromCompiled)) return fromCompiled;
-
-  const fromSource = join(here, '..', '..', '..', 'scripts', 'structural-indexer.py');
-  if (existsSync(fromSource)) return fromSource;
-  return null;
+  const candidates = [
+    join(process.cwd(), 'scripts', 'structural-indexer.py'),
+    join(here, '..', '..', 'scripts', 'structural-indexer.py'),
+    join(here, '..', '..', '..', 'scripts', 'structural-indexer.py'),
+  ];
+  // ponytail: .find(existsSync) short-circuits on first hit, same order as the prior triple probe
+  return candidates.find(existsSync) ?? null;
 }
 
 interface PythonExtractorResponse {

@@ -2,7 +2,7 @@ import { afterAll, afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { existsSync, unlinkSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
-import { createRepository } from '../src/storage/repository.js';
+import { SQLiteRepository } from '../src/storage/repository.js';
 import {
   StructuralIndexer,
   extractStructureFallback,
@@ -13,7 +13,7 @@ import { PipelineOrchestrator } from '../src/pipeline/orchestrator.js';
 import { ContextScorer } from '../src/core/scorer.js';
 import { ContextRouter, DEFAULT_ROUTING_CONFIG } from '../src/core/router.js';
 import { ContextIngester } from '../src/core/ingester.js';
-import { DeterministicTokenEstimator } from '../src/providers/token-estimator.js';
+import { estimateTokens } from '../src/providers/token-estimator.js';
 import { DeterministicEmbeddingProvider } from '../src/providers/deterministic-embedding.js';
 import { DeterministicCompressionProvider } from '../src/providers/deterministic-compression.js';
 import { SimpleDependencyAnalyzer } from '../src/providers/dependency-analyzer.js';
@@ -30,12 +30,12 @@ function testDbPath(): string {
 }
 
 function createTestPipeline(): PipelineOrchestrator {
-  const storage = createRepository(testDbPath());
-  const tokenEstimator = new DeterministicTokenEstimator();
+  const storage = new SQLiteRepository(testDbPath());
+  const tokenEstimator = estimateTokens;
   const embeddingProvider = new DeterministicEmbeddingProvider();
   return new PipelineOrchestrator(
     storage,
-    new ContextScorer(DEFAULT_ROUTING_CONFIG, embeddingProvider, tokenEstimator),
+    new ContextScorer(DEFAULT_ROUTING_CONFIG, embeddingProvider),
     new ContextRouter(DEFAULT_ROUTING_CONFIG),
     new DeterministicCompressionProvider(),
     new SimpleDependencyAnalyzer(),
@@ -212,7 +212,7 @@ describe('structural extraction fallback', () => {
 
 describe('structural index repository', () => {
   it('persists, replaces, and cascades code symbols and references', () => {
-    const repo = createRepository(testDbPath());
+    const repo = new SQLiteRepository(testDbPath());
     const chunk = {
       id: 'chunk-1',
       source: 'file',
@@ -241,7 +241,7 @@ describe('structural index repository', () => {
   });
 
   it('prioritizes exact path, symbol, and reference matches in structural search', () => {
-    const repo = createRepository(testDbPath());
+    const repo = new SQLiteRepository(testDbPath());
     const now = Date.now();
     for (const chunk of [
       {

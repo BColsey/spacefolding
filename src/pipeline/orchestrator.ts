@@ -189,22 +189,6 @@ export class PipelineOrchestrator {
     return result;
   }
 
-  /** Convenience: ingest text and run pipeline */
-  async ingestAndProcess(
-    source: string,
-    text: string,
-    task: TaskDescription,
-    type?: string
-  ): Promise<{ chunk: ContextChunk; result: ScoreResult }> {
-    const result = await this.ingester.ingestTextAsync(source, text, type as ContextChunk['type']);
-    const chunk = result.split ? result.split.parent : result.primary;
-    const chunks = result.split
-      ? [result.split.parent, ...result.split.children]
-      : [result.primary];
-    const pipelineResult = await this.processContext(task, chunks);
-    return { chunk, result: pipelineResult };
-  }
-
   /** Retrieve chunks relevant to a task from warm/cold storage */
   async getRelevantMemory(
     task: TaskDescription,
@@ -410,7 +394,7 @@ export class PipelineOrchestrator {
             childrenIds: [],
             metadata: { ...reusable.metadata, ...child.metadata, contentHash: childHash },
           };
-          this.storage.updateChunk(updated);
+          this.storage.storeChunk(updated);
           await this.storeChunkStructure(updated);
           keptIds.add(updated.id);
           storedChunkIds.push(updated.id);
@@ -806,7 +790,7 @@ export class PipelineOrchestrator {
     const normalizedLanguage = normalizeLanguage(language);
     if (normalizedLanguage !== undefined && chunk.language !== normalizedLanguage) {
       const updated = { ...chunk, language: normalizedLanguage };
-      this.storage.updateChunk(updated);
+      this.storage.storeChunk(updated);
       await this.storeChunkStructure(updated);
       return updated;
     }
@@ -843,7 +827,7 @@ export class PipelineOrchestrator {
       const stored = this.storage.getChunk(chunkId);
       if (!stored) return;
       stored.metadata = { ...stored.metadata, ...metadata };
-      this.storage.updateChunk(stored);
+      this.storage.storeChunk(stored);
     };
 
     annotate(chunk.id);
@@ -915,7 +899,7 @@ export class PipelineOrchestrator {
     // the retriever so dependency-heavy files do not jump ahead of stronger
     // lexical or structural matches.
     const hotIds = new Set<string>();
-    for (const result of retrieval.slice(0, retrieval.length)) {
+    for (const result of retrieval) {
       // Check if this chunk was recently routed to hot tier
       const chunk = chunkMap.get(result.chunkId);
       if (chunk) {

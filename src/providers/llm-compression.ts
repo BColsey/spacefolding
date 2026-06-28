@@ -16,10 +16,6 @@ export interface LLMCompressionConfig {
   maxTokens?: number;
   /** Custom headers (e.g. for non-OpenAI providers) */
   headers?: Record<string, string>;
-  /** Request body field name for the model (default: "model") */
-  modelField?: string;
-  /** Request body field name for messages (default: "messages") */
-  messagesField?: string;
 }
 
 const SYSTEM_PROMPT = `You are a context compression engine for a coding assistant. Your job is to compress engineering context into a structured summary.
@@ -74,8 +70,6 @@ function buildDeterministicFallback(task: TaskDescription, chunks: ContextChunk[
 export class LLMCompressionProvider implements CompressionProvider {
   private config: Required<Pick<LLMCompressionConfig, 'endpoint' | 'apiKey' | 'model' | 'maxTokens'>> & {
     headers: Record<string, string>;
-    modelField: string;
-    messagesField: string;
   };
 
   constructor(config: LLMCompressionConfig) {
@@ -85,8 +79,6 @@ export class LLMCompressionProvider implements CompressionProvider {
       model: config.model,
       maxTokens: config.maxTokens ?? 500,
       headers: config.headers ?? {},
-      modelField: config.modelField ?? 'model',
-      messagesField: config.messagesField ?? 'messages',
     };
   }
 
@@ -118,8 +110,8 @@ export class LLMCompressionProvider implements CompressionProvider {
 
     try {
       const body: Record<string, unknown> = {
-        [this.config.modelField]: this.config.model,
-        [this.config.messagesField]: [
+        model: this.config.model,
+        messages: [
           { role: 'system', content: SYSTEM_PROMPT },
           { role: 'user', content: userMessage },
         ],

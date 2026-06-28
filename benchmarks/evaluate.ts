@@ -15,6 +15,7 @@ import { join, dirname, isAbsolute, relative, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { Worker, isMainThread, parentPort, workerData } from 'node:worker_threads';
 import type { EmbeddingProvider, RerankerProvider, RetrievalStrategy } from '../src/types/index.js';
+import { errorMessage, isRecord, requireStringArrayField, requireStringField } from './dataset-loaders.js';
 import { projectRelativePath, walkBenchmarkSourceFiles } from './source-files.js';
 import {
   createBenchmarkSqliteArtifact,
@@ -403,44 +404,6 @@ function parsePositiveInteger(value: string, flag: string): number {
   return parsed;
 }
 
-function errorMessage(error: unknown): string {
-  return error instanceof Error ? error.message : String(error);
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value);
-}
-
-function requireStringField(
-  task: Record<string, unknown>,
-  field: string,
-  index: number,
-  datasetPath: string
-): string {
-  const value = task[field];
-  if (typeof value !== 'string' || value.length === 0) {
-    throw new Error(
-      `Benchmark dataset task ${index + 1} field ${field} must be a non-empty string: ${datasetPath}`
-    );
-  }
-  return value;
-}
-
-function requireStringArrayField(
-  task: Record<string, unknown>,
-  field: string,
-  index: number,
-  datasetPath: string
-): string[] {
-  const value = task[field];
-  if (!Array.isArray(value) || !value.every((item) => typeof item === 'string')) {
-    throw new Error(
-      `Benchmark dataset task ${index + 1} field ${field} must be an array of strings: ${datasetPath}`
-    );
-  }
-  return value;
-}
-
 function optionalStringArrayField(
   task: Record<string, unknown>,
   field: string,
@@ -448,7 +411,7 @@ function optionalStringArrayField(
   datasetPath: string
 ): string[] {
   if (task[field] === undefined) return [];
-  return requireStringArrayField(task, field, index, datasetPath);
+  return requireStringArrayField('Benchmark', task, field, index, datasetPath);
 }
 
 function optionalStringField(task: Record<string, unknown>, field: string): string | undefined {
@@ -470,10 +433,10 @@ export function parseBenchmarkDataset(data: unknown, datasetPath: string): Bench
         throw new Error(`Benchmark dataset task ${index + 1} must be an object: ${datasetPath}`);
       }
       return {
-        id: requireStringField(task, 'id', index, datasetPath),
-        task: requireStringField(task, 'task', index, datasetPath),
-        intent: requireStringField(task, 'intent', index, datasetPath),
-        relevant_files: requireStringArrayField(task, 'relevant_files', index, datasetPath),
+        id: requireStringField('Benchmark', task, 'id', index, datasetPath),
+        task: requireStringField('Benchmark', task, 'task', index, datasetPath),
+        intent: requireStringField('Benchmark', task, 'intent', index, datasetPath),
+        relevant_files: requireStringArrayField('Benchmark', task, 'relevant_files', index, datasetPath),
         relevant_types: optionalStringArrayField(task, 'relevant_types', index, datasetPath),
         relevant_keywords: optionalStringArrayField(task, 'relevant_keywords', index, datasetPath),
         irrelevant_files: optionalStringArrayField(task, 'irrelevant_files', index, datasetPath),
@@ -901,7 +864,7 @@ async function pathMatchBaseline(
  * --grep-budget so a skeptic can re-run with a stronger or weaker agent search.
  *
  * Token model: the agent reads whole candidate files in ranked order (the same
- * DeterministicTokenEstimator units as the hybrid). tokensToFirstHit = cumulative
+ * estimateTokens units as the hybrid). tokensToFirstHit = cumulative
  * tokens to the first gold file (null if gold is not surfaced). Whole-file reading
  * is deliberate — grep returns files while the hybrid returns CHUNKS (the relevant
  * region already isolated); that asymmetry IS the value proposition the crossover
@@ -1774,8 +1737,8 @@ export function buildEvaluationReport(input: {
 }
 
 async function createEvaluationRuntime(dbPath: string): Promise<BenchmarkRuntime> {
-  const { createRepository } = await import('../dist/storage/repository.js');
-  const { DeterministicTokenEstimator } = await import('../dist/providers/token-estimator.js');
+  const { SQLiteRepository } = await import('../dist/storage/repository.js');
+  const { estimateTokens } = await import('../dist/providers/token-estimator.js');
   const { DeterministicCompressionProvider } = await import('../dist/providers/deterministic-compression.js');
   const { SimpleDependencyAnalyzer } = await import('../dist/providers/dependency-analyzer.js');
   const { ContextScorer } = await import('../dist/core/scorer.js');
@@ -1784,12 +1747,12 @@ async function createEvaluationRuntime(dbPath: string): Promise<BenchmarkRuntime
   const { PipelineOrchestrator } = await import('../dist/pipeline/orchestrator.js');
   const { parseStructuralQuery } = await import('../dist/core/query-planner.js');
 
-  const storage = createRepository(dbPath);
-  const tokenEstimator = new DeterministicTokenEstimator();
+  const storage = new SQLiteRepository(dbPath);
+  const tokenEstimator = estimateTokens;
   const embeddingProvider = await createBenchmarkEmbeddingProvider();
   const compressionProvider = new DeterministicCompressionProvider();
   const dependencyAnalyzer = new SimpleDependencyAnalyzer();
-  const scorer = new ContextScorer(DEFAULT_ROUTING_CONFIG, embeddingProvider, tokenEstimator);
+  const scorer = new ContextScorer(DEFAULT_ROUTING_CONFIG, embeddingProvider);
   const router = new ContextRouter(DEFAULT_ROUTING_CONFIG);
   const ingester = new ContextIngester(tokenEstimator);
   const pipeline = new PipelineOrchestrator(
@@ -2234,7 +2197,7 @@ async function runEvaluation(options: CliOptions) {
   // materialize the exact file set the pipeline ingested to a temp dir + token sidecar.
   // Sources are lazy — materialization reads one file at a time (never the whole corpus).
   const corpusDirArtifact = strategies.includes('grep')
-    ? await materializeBenchmarkCorpus(sources, (text) => runtime.tokenEstimator.estimate(text))
+    ? await materializeBenchmarkCorpus(sources, (text) => runtime.tokenEstimator(text))
     : null;
   profile(`materialized corpus for ripgrep`);
   if (corpusDirArtifact) {

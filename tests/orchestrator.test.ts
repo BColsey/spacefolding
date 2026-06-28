@@ -7,11 +7,11 @@ import { ContextScorer } from '../src/core/scorer.js';
 import { ContextRouter, DEFAULT_ROUTING_CONFIG } from '../src/core/router.js';
 import { ContextIngester } from '../src/core/ingester.js';
 import type { ChunkingConfig } from '../src/core/chunker.js';
-import { DeterministicTokenEstimator } from '../src/providers/token-estimator.js';
+import { estimateTokens } from '../src/providers/token-estimator.js';
 import { DeterministicEmbeddingProvider } from '../src/providers/deterministic-embedding.js';
 import { DeterministicCompressionProvider } from '../src/providers/deterministic-compression.js';
 import { SimpleDependencyAnalyzer } from '../src/providers/dependency-analyzer.js';
-import { createRepository } from '../src/storage/repository.js';
+import { SQLiteRepository } from '../src/storage/repository.js';
 import type { CodeSymbol, DependencyLink, EmbeddingProvider } from '../src/types/index.js';
 
 let dbCounter = 0;
@@ -22,14 +22,14 @@ const originalDisableAst = process.env.SPACEFOLDING_DISABLE_AST_SUBPROCESS;
 function createTestPipeline(chunkingConfig?: ChunkingConfig, embeddingProvider?: EmbeddingProvider): {
   pipeline: PipelineOrchestrator;
   dbPath: string;
-  storage: ReturnType<typeof createRepository>;
+  storage: SQLiteRepository;
 } {
   dbCounter += 1;
   const dbPath = join(tmpdir(), `spacefolding-orchestrator-${Date.now()}-${dbCounter}.db`);
   dbPaths.push(dbPath);
 
-  const storage = createRepository(dbPath);
-  const tokenEstimator = new DeterministicTokenEstimator();
+  const storage = new SQLiteRepository(dbPath);
+  const tokenEstimator = estimateTokens;
   const resolvedEmbeddingProvider = embeddingProvider ?? new DeterministicEmbeddingProvider();
 
   return {
@@ -37,7 +37,7 @@ function createTestPipeline(chunkingConfig?: ChunkingConfig, embeddingProvider?:
     storage,
     pipeline: new PipelineOrchestrator(
       storage,
-      new ContextScorer(DEFAULT_ROUTING_CONFIG, resolvedEmbeddingProvider, tokenEstimator),
+      new ContextScorer(DEFAULT_ROUTING_CONFIG, resolvedEmbeddingProvider),
       new ContextRouter(DEFAULT_ROUTING_CONFIG),
       new DeterministicCompressionProvider(),
       new SimpleDependencyAnalyzer(),
@@ -405,45 +405,6 @@ describe('PipelineOrchestrator', () => {
       storeSpy.mockRestore();
       pipeline.close();
     }
-  });
-
-  it('stores split ingestAndProcess chunks as metadata parent plus indexed children', async () => {
-    const { pipeline, storage } = createTestPipeline({
-      maxTokens: 80,
-      overlapTokens: 0,
-      strategy: 'recursive',
-    });
-
-    const { chunk: parent, result } = await pipeline.ingestAndProcess(
-      'conversation',
-      [
-        functionBlock('processAlphaNeedle', 'alpha'),
-        functionBlock('processBetaNeedle', 'beta'),
-      ].join('\n\n'),
-      { text: 'route split process needle' },
-      'reference'
-    );
-    const children = pipeline.getAllChunks()
-      .filter((chunk) => chunk.parentId === parent.id)
-      .sort((a, b) => a.id.localeCompare(b.id));
-    const containsIds = storage.getDependencies(parent.id)
-      .filter((link) => link.type === 'contains' && link.fromId === parent.id)
-      .map((link) => link.toId)
-      .sort();
-    const alphaChild = children.find((child) => child.text.includes('processAlphaNeedle'));
-
-    expect(parent.metadata.split).toBe(true);
-    expect(result.hot.length + result.warm.length + result.cold.length).toBeGreaterThan(0);
-    expect(children.length).toBeGreaterThan(0);
-    expect(alphaChild).toBeDefined();
-    expect(storage.getEmbedding(parent.id)).toBeNull();
-    expect(children.every((child) => storage.getEmbedding(child.id) !== null)).toBe(true);
-    expect(storage.getCodeSymbols(parent.id)).toEqual([]);
-    expect(containsIds).toEqual(children.map((child) => child.id));
-    expect(storage.searchByText('processAlphaNeedle', 20).map((row) => row.chunkId))
-      .toContain(alphaChild!.id);
-
-    pipeline.close();
   });
 
   it('clears stale structure for unsupported files on deduplicated ingest', async () => {

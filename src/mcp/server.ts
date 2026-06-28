@@ -12,7 +12,6 @@ import { createIngestPolicy } from '../security/ingest-policy.js';
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 
-const USE_GPU = process.env.USE_GPU === '1';
 const MAX_TASK_TEXT_LENGTH = 10_000;
 const MAX_TEXT_LENGTH = 100_000;
 const MAX_CHUNK_IDS = 1_000;
@@ -27,12 +26,6 @@ const VALID_DEPENDENCY_TYPES = ['references', 'defines', 'summarizes', 'override
 const VALID_INGEST_TYPES = ['fact', 'constraint', 'instruction', 'code', 'log', 'background', 'summary', 'diff', 'reference'] as const;
 /** The 4-value ingest mode enum shared by the canonical `ingest` schema and validateArgs. */
 const VALID_INGEST_MODES = ['auto', 'item', 'project', 'directory'] as const;
-
-function describeTool(description: string): string {
-  return USE_GPU
-    ? `${description} GPU acceleration is enabled when the runtime supports it.`
-    : description;
-}
 
 // ---- Shared input schemas (single-source-of-truth) -------------------------
 // retrieve_context and get_relevant_memory each have ONE canonical schema. The
@@ -135,9 +128,7 @@ const INGEST_TYPE_PROPERTY = {
 export const TOOL_DEFINITIONS = [
   {
     name: 'score_context',
-    description: describeTool(
-      'Score and route context chunks into hot/warm/cold tiers for a given task'
-    ),
+    description: 'Score and route context chunks into hot/warm/cold tiers for a given task',
     annotations: { readOnlyHint: true },
     inputSchema: {
       type: 'object' as const,
@@ -166,7 +157,7 @@ export const TOOL_DEFINITIONS = [
   },
   {
     name: 'compress_context',
-    description: describeTool('Compress warm-context chunks into a structured summary'),
+    description: 'Compress warm-context chunks into a structured summary',
     annotations: { readOnlyHint: true },
     inputSchema: {
       type: 'object' as const,
@@ -191,15 +182,13 @@ export const TOOL_DEFINITIONS = [
   },
   {
     name: 'get_relevant_memory',
-    description: describeTool(
-      'Retrieve context chunks from warm/cold storage that are relevant to a task'
-    ),
+    description: 'Retrieve context chunks from warm/cold storage that are relevant to a task',
     annotations: { readOnlyHint: true },
     inputSchema: GET_RELEVANT_MEMORY_INPUT_SCHEMA,
   },
   {
     name: 'ingest_context',
-    description: describeTool('Ingest a new context item (text, code, diff, log, etc.)'),
+    description: 'Ingest a new context item (text, code, diff, log, etc.)',
     annotations: { destructiveHint: false },
     inputSchema: {
       type: 'object' as const,
@@ -215,7 +204,7 @@ export const TOOL_DEFINITIONS = [
   },
   {
     name: 'update_context_graph',
-    description: describeTool('Add or remove dependency links in the context graph'),
+    description: 'Add or remove dependency links in the context graph',
     annotations: { destructiveHint: true },
     inputSchema: {
       type: 'object' as const,
@@ -248,9 +237,7 @@ export const TOOL_DEFINITIONS = [
   },
   {
     name: 'explain_routing',
-    description: describeTool(
-      'Explain why context chunks were routed to hot/warm/cold for a given task'
-    ),
+    description: 'Explain why context chunks were routed to hot/warm/cold for a given task',
     annotations: { readOnlyHint: true },
     inputSchema: {
       type: 'object' as const,
@@ -274,17 +261,13 @@ export const TOOL_DEFINITIONS = [
   },
   {
     name: 'retrieve_context',
-    description: describeTool(
-      'Retrieve relevant context using focused structural/vector/text search with automatic budget control'
-    ),
+    description: 'Retrieve relevant context using focused structural/vector/text search with automatic budget control',
     annotations: { readOnlyHint: true },
     inputSchema: RETRIEVE_CONTEXT_INPUT_SCHEMA,
   },
   {
     name: 'iterative_retrieve',
-    description: describeTool(
-      'Multi-round iterative retrieval: retrieves context, expands query from results, re-retrieves for broader coverage'
-    ),
+    description: 'Multi-round iterative retrieval: retrieves context, expands query from results, re-retrieves for broader coverage',
     annotations: { readOnlyHint: true },
     inputSchema: {
       type: 'object' as const,
@@ -312,9 +295,7 @@ export const TOOL_DEFINITIONS = [
   },
   {
     name: 'ingest_project',
-    description: describeTool(
-      'Ingest a project with source code plus README, docs, env examples, config files, and agent instructions'
-    ),
+    description: 'Ingest a project with source code plus README, docs, env examples, config files, and agent instructions',
     annotations: { destructiveHint: true },
     inputSchema: {
       type: 'object' as const,
@@ -341,9 +322,7 @@ export const TOOL_DEFINITIONS = [
   },
   {
     name: 'ingest_directory',
-    description: describeTool(
-      'Ingest all files in a directory tree. Skips node_modules, .git, dist, and binary files.'
-    ),
+    description: 'Ingest all files in a directory tree. Skips node_modules, .git, dist, and binary files.',
     annotations: { destructiveHint: true },
     inputSchema: {
       type: 'object' as const,
@@ -362,9 +341,7 @@ export const TOOL_DEFINITIONS = [
   },
   {
     name: 'list_context',
-    description: describeTool(
-      'Show what context has been ingested: chunk counts, token totals, per-file breakdown'
-    ),
+    description: 'Show what context has been ingested: chunk counts, token totals, per-file breakdown',
     annotations: { readOnlyHint: true },
     inputSchema: {
       type: 'object' as const,
@@ -373,9 +350,7 @@ export const TOOL_DEFINITIONS = [
   },
   {
     name: 'delete_context',
-    description: describeTool(
-      'Delete specific context chunks by ID'
-    ),
+    description: 'Delete specific context chunks by ID',
     annotations: { destructiveHint: true },
     inputSchema: {
       type: 'object' as const,
@@ -409,18 +384,14 @@ export const CANONICAL_TOOL_DEFINITIONS = [
   // 1. retrieve_context (canonical copy; mirrors the alias in TOOL_DEFINITIONS).
   {
     name: 'retrieve_context',
-    description: describeTool(
-      'Retrieve relevant context using focused structural/vector/text search with automatic budget control. Optional flags fold explain_routing (explain=true) and score_context (score=true) into the response.'
-    ),
+    description: 'Retrieve relevant context using focused structural/vector/text search with automatic budget control. Optional flags fold explain_routing (explain=true) and score_context (score=true) into the response.',
     annotations: { readOnlyHint: true },
     inputSchema: RETRIEVE_CONTEXT_INPUT_SCHEMA,
   },
   // 2. ingest (unified).
   {
     name: 'ingest',
-    description: describeTool(
-      'Unified ingest. By default (mode=auto) detects intent: content present -> ingest a single item; else path is a directory or project root to index. Use mode=item|project|directory to be explicit. Path modes are confined to SF_INGEST_ROOTS.'
-    ),
+    description: 'Unified ingest. By default (mode=auto) detects intent: content present -> ingest a single item; else path is a directory or project root to index. Use mode=item|project|directory to be explicit. Path modes are confined to SF_INGEST_ROOTS.',
     annotations: { destructiveHint: true },
     inputSchema: {
       type: 'object' as const,
@@ -460,9 +431,7 @@ export const CANONICAL_TOOL_DEFINITIONS = [
   // 3. get_context_for_task (composite).
   {
     name: 'get_context_for_task',
-    description: describeTool(
-      'One-shot composite: if the index is empty and rootPath is within SF_INGEST_ROOTS, ingest that project first; then retrieve context for the task and pack it into the token budget. Returns ready-to-use context in a single call.'
-    ),
+    description: 'One-shot composite: if the index is empty and rootPath is within SF_INGEST_ROOTS, ingest that project first; then retrieve context for the task and pack it into the token budget. Returns ready-to-use context in a single call.',
     annotations: { readOnlyHint: true },
     inputSchema: {
       type: 'object' as const,
@@ -508,9 +477,7 @@ export const CANONICAL_TOOL_DEFINITIONS = [
   // 4. get_relevant_memory.
   {
     name: 'get_relevant_memory',
-    description: describeTool(
-      'Retrieve context chunks from warm/cold storage that are relevant to a task'
-    ),
+    description: 'Retrieve context chunks from warm/cold storage that are relevant to a task',
     annotations: { readOnlyHint: true },
     inputSchema: GET_RELEVANT_MEMORY_INPUT_SCHEMA,
   },

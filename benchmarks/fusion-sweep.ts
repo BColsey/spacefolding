@@ -160,8 +160,8 @@ async function createSweepEmbeddingProvider(): Promise<EmbeddingProvider> {
 }
 
 async function buildRuntime(dbPath: string, embeddingProvider: EmbeddingProvider) {
-  const { createRepository } = await import('../dist/storage/repository.js');
-  const { DeterministicTokenEstimator } = await import('../dist/providers/token-estimator.js');
+  const { SQLiteRepository } = await import('../dist/storage/repository.js');
+  const { estimateTokens } = await import('../dist/providers/token-estimator.js');
   const { DeterministicCompressionProvider } = await import('../dist/providers/deterministic-compression.js');
   const { SimpleDependencyAnalyzer } = await import('../dist/providers/dependency-analyzer.js');
   const { ContextScorer } = await import('../dist/core/scorer.js');
@@ -169,11 +169,11 @@ async function buildRuntime(dbPath: string, embeddingProvider: EmbeddingProvider
   const { ContextIngester } = await import('../dist/core/ingester.js');
   const { PipelineOrchestrator } = await import('../dist/pipeline/orchestrator.js');
 
-  const storage = createRepository(dbPath);
-  const tokenEstimator = new DeterministicTokenEstimator();
+  const storage = new SQLiteRepository(dbPath);
+  const tokenEstimator = estimateTokens;
   const compressionProvider = new DeterministicCompressionProvider();
   const dependencyAnalyzer = new SimpleDependencyAnalyzer();
-  const scorer = new ContextScorer(DEFAULT_ROUTING_CONFIG, embeddingProvider, tokenEstimator);
+  const scorer = new ContextScorer(DEFAULT_ROUTING_CONFIG, embeddingProvider);
   const router = new ContextRouter(DEFAULT_ROUTING_CONFIG);
   const ingester = new ContextIngester(tokenEstimator);
   const pipeline = new PipelineOrchestrator(

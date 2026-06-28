@@ -23,8 +23,8 @@ const TYPES = ['structural-only', 'fts-only', 'structural+fts', 'weak-partial', 
 const ARMS = ['structural', 'vector', 'fts'] as const;
 
 async function main() {
-  const { createRepository } = await import('../dist/storage/repository.js');
-  const { DeterministicTokenEstimator } = await import('../dist/providers/token-estimator.js');
+  const { SQLiteRepository } = await import('../dist/storage/repository.js');
+  const { estimateTokens } = await import('../dist/providers/token-estimator.js');
   const { DeterministicCompressionProvider } = await import('../dist/providers/deterministic-compression.js');
   const { DeterministicEmbeddingProvider } = await import('../dist/providers/deterministic-embedding.js');
   const { SimpleDependencyAnalyzer } = await import('../dist/providers/dependency-analyzer.js');
@@ -33,10 +33,10 @@ async function main() {
   const { ContextIngester } = await import('../dist/core/ingester.js');
   const { PipelineOrchestrator } = await import('../dist/pipeline/orchestrator.js');
 
-  const storage = createRepository(DB);
-  const tok = new DeterministicTokenEstimator();
+  const storage = new SQLiteRepository(DB);
+  const tok = estimateTokens;
   const emb = new DeterministicEmbeddingProvider();
-  const pipeline = new PipelineOrchestrator(storage, new ContextScorer(DEFAULT_ROUTING_CONFIG, emb, tok), new ContextRouter(DEFAULT_ROUTING_CONFIG), new DeterministicCompressionProvider(), new SimpleDependencyAnalyzer(), new ContextIngester(tok), emb);
+  const pipeline = new PipelineOrchestrator(storage, new ContextScorer(DEFAULT_ROUTING_CONFIG, emb), new ContextRouter(DEFAULT_ROUTING_CONFIG), new DeterministicCompressionProvider(), new SimpleDependencyAnalyzer(), new ContextIngester(tok), emb);
 
   const corpus: { path: string; content: string }[] = (JSON.parse(readFileSync(CORPUS, 'utf8')) as { files: { path: string; content: string }[] }).files;
   for (const f of corpus) await pipeline.ingest('file', f.content, undefined, f.path, undefined);

@@ -12,6 +12,7 @@
 import { readFileSync } from 'node:fs';
 import { join, dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { errorMessage, isRecord, requireTaskString, requireTaskStringArray } from './dataset-loaders.js';
 import { projectRelativePath, walkBenchmarkSourceFiles } from './source-files.js';
 import { createBenchmarkSqliteArtifact } from './temp-artifacts.js';
 
@@ -53,44 +54,6 @@ export function parseArgs(argv: string[]): CompressionCliOptions {
   return options;
 }
 
-function errorMessage(error: unknown): string {
-  return error instanceof Error ? error.message : String(error);
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value);
-}
-
-function requireTaskString(
-  task: Record<string, unknown>,
-  field: string,
-  index: number,
-  datasetPath: string
-): string {
-  const value = task[field];
-  if (typeof value !== 'string' || value.length === 0) {
-    throw new Error(
-      `Compression dataset task ${index + 1} field ${field} must be a non-empty string: ${datasetPath}`
-    );
-  }
-  return value;
-}
-
-function requireTaskStringArray(
-  task: Record<string, unknown>,
-  field: string,
-  index: number,
-  datasetPath: string
-): string[] {
-  const value = task[field];
-  if (!Array.isArray(value) || !value.every((item) => typeof item === 'string')) {
-    throw new Error(
-      `Compression dataset task ${index + 1} field ${field} must be an array of strings: ${datasetPath}`
-    );
-  }
-  return value;
-}
-
 export function parseCompressionDataset(data: unknown, datasetPath: string): CompressionDataset {
   if (!isRecord(data) || !Array.isArray(data.tasks)) {
     throw new Error(`Compression dataset must contain a tasks array: ${datasetPath}`);
@@ -106,10 +69,10 @@ export function parseCompressionDataset(data: unknown, datasetPath: string): Com
       }
 
       return {
-        id: requireTaskString(task, 'id', index, datasetPath),
-        task: requireTaskString(task, 'task', index, datasetPath),
-        intent: requireTaskString(task, 'intent', index, datasetPath),
-        relevant_files: requireTaskStringArray(task, 'relevant_files', index, datasetPath),
+        id: requireTaskString('Compression', task, 'id', index, datasetPath),
+        task: requireTaskString('Compression', task, 'task', index, datasetPath),
+        intent: requireTaskString('Compression', task, 'intent', index, datasetPath),
+        relevant_files: requireTaskStringArray('Compression', task, 'relevant_files', index, datasetPath),
       };
     }),
   };
@@ -160,8 +123,8 @@ async function main(options: CompressionCliOptions) {
   console.log(`${'═'.repeat(70)}\n`);
 
   // Build pipeline
-  const { createRepository } = await import('../dist/storage/repository.js');
-  const { DeterministicTokenEstimator } = await import('../dist/providers/token-estimator.js');
+  const { SQLiteRepository } = await import('../dist/storage/repository.js');
+  const { estimateTokens } = await import('../dist/providers/token-estimator.js');
   const { DeterministicEmbeddingProvider } = await import('../dist/providers/deterministic-embedding.js');
   const { DeterministicCompressionProvider } = await import('../dist/providers/deterministic-compression.js');
   const { SimpleDependencyAnalyzer } = await import('../dist/providers/dependency-analyzer.js');
@@ -173,14 +136,14 @@ async function main(options: CompressionCliOptions) {
   const dbArtifact = createBenchmarkSqliteArtifact('compression-eval');
   const dbPath = dbArtifact.path;
 
-  const storage = createRepository(dbPath);
-  const tokenEstimator = new DeterministicTokenEstimator();
+  const storage = new SQLiteRepository(dbPath);
+  const tokenEstimator = estimateTokens;
   const embeddingProvider = new DeterministicEmbeddingProvider();
   const detCompression = new DeterministicCompressionProvider();
 
   const pipeline = new PipelineOrchestrator(
     storage,
-    new ContextScorer(DEFAULT_ROUTING_CONFIG, embeddingProvider, tokenEstimator),
+    new ContextScorer(DEFAULT_ROUTING_CONFIG, embeddingProvider),
     new ContextRouter(DEFAULT_ROUTING_CONFIG),
     detCompression,
     new SimpleDependencyAnalyzer(),

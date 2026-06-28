@@ -1,8 +1,8 @@
 import { describe, it, expect } from 'vitest';
 import { maybeSplit, DEFAULT_CHUNKING_CONFIG } from '../src/core/chunker.js';
-import { DeterministicTokenEstimator } from '../src/providers/token-estimator.js';
+import { estimateTokens } from '../src/providers/token-estimator.js';
 
-const estimator = new DeterministicTokenEstimator();
+const estimator = estimateTokens;
 const config = { ...DEFAULT_CHUNKING_CONFIG, maxTokens: 100, overlapTokens: 10 };
 
 function tsFunction(name: string, word: string): string {
@@ -13,7 +13,7 @@ function tsFunction(name: string, word: string): string {
 describe('ContextChunker', () => {
   it('returns null for text that fits within maxTokens', () => {
     const shortText = 'Hello world';
-    const result = maybeSplit(shortText, estimator.estimate(shortText), config, estimator, {
+    const result = maybeSplit(shortText, estimator(shortText), config, estimator, {
       source: 'test',
     });
     expect(result).toBeNull();
@@ -21,7 +21,7 @@ describe('ContextChunker', () => {
 
   it('splits long text into multiple children', () => {
     const longText = Array(50).fill('This is a test sentence with enough words to use tokens.').join('\n\n');
-    const result = maybeSplit(longText, estimator.estimate(longText), config, estimator, {
+    const result = maybeSplit(longText, estimator(longText), config, estimator, {
       source: 'test',
     });
     expect(result).not.toBeNull();
@@ -29,7 +29,7 @@ describe('ContextChunker', () => {
     expect(result!.parent.childrenIds.length).toBe(result!.children.length);
     for (const child of result!.children) {
       expect(child.parentId).toBe(result!.parent.id);
-      expect(estimator.estimate(child.text)).toBeLessThanOrEqual(config.maxTokens + config.overlapTokens + 50);
+      expect(estimator(child.text)).toBeLessThanOrEqual(config.maxTokens + config.overlapTokens + 50);
     }
   });
 
@@ -39,7 +39,7 @@ describe('ContextChunker', () => {
       '',
       ...Array(30).fill(null).map((_, i) => `function func${i}() {\n  return ${i};\n}`),
     ].join('\n');
-    const result = maybeSplit(code, estimator.estimate(code), config, estimator, {
+    const result = maybeSplit(code, estimator(code), config, estimator, {
       source: 'file',
       path: 'src/test.ts',
       language: 'typescript',
@@ -64,7 +64,7 @@ describe('ContextChunker', () => {
       tsFunction('gammaBoundary', 'gamma'),
     ].join('\n');
 
-    const result = maybeSplit(code, estimator.estimate(code), codeConfig, estimator, {
+    const result = maybeSplit(code, estimator(code), codeConfig, estimator, {
       source: 'file',
       path: 'src/boundaries.ts',
       language: 'typescript',
@@ -97,7 +97,7 @@ describe('ContextChunker', () => {
       '}',
     ].join('\n');
 
-    const result = maybeSplit(code, estimator.estimate(code), codeConfig, estimator, {
+    const result = maybeSplit(code, estimator(code), codeConfig, estimator, {
       source: 'file',
       path: 'src/oversized-boundary.ts',
       language: 'typescript',
@@ -124,7 +124,7 @@ describe('ContextChunker', () => {
       '',
       ...Array(20).fill(null).map((_, i) => `## Section ${i}\n\nContent for section ${i}.`),
     ].join('\n');
-    const result = maybeSplit(md, estimator.estimate(md), config, estimator, {
+    const result = maybeSplit(md, estimator(md), config, estimator, {
       source: 'file',
       path: 'docs/test.md',
     });
@@ -134,7 +134,7 @@ describe('ContextChunker', () => {
 
   it('preserves type and path on children', () => {
     const longText = Array(100).fill('Sentence that repeats enough to trigger the splitting process. Another line.').join('\n\n');
-    const result = maybeSplit(longText, estimator.estimate(longText), config, estimator, {
+    const result = maybeSplit(longText, estimator(longText), config, estimator, {
       source: 'file',
       type: 'fact',
       path: 'src/app.ts',
@@ -149,7 +149,7 @@ describe('ContextChunker', () => {
 
   it('parent metadata includes split info', () => {
     const longText = Array(50).fill('More text to exceed the max token limit.').join('\n\n');
-    const result = maybeSplit(longText, estimator.estimate(longText), config, estimator, {
+    const result = maybeSplit(longText, estimator(longText), config, estimator, {
       source: 'test',
     });
     expect(result).not.toBeNull();

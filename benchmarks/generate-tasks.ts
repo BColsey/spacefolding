@@ -21,6 +21,7 @@ import {
 } from 'node:fs';
 import { basename, dirname, extname, isAbsolute, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { errorMessage } from './dataset-loaders.js';
 
 const benchDir = dirname(fileURLToPath(import.meta.url));
 const projectRoot = join(benchDir, '..');
@@ -414,10 +415,6 @@ function isWithinDirectory(path: string, directory: string): boolean {
   const relativePath = relative(resolve(directory), resolve(path));
   return relativePath === ''
     || (!relativePath.startsWith('..') && !isAbsolute(relativePath));
-}
-
-function errorMessage(error: unknown): string {
-  return error instanceof Error ? error.message : String(error);
 }
 
 // ── Main ─────────────────────────────────────────────────────────

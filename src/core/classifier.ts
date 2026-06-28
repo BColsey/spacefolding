@@ -33,10 +33,3 @@ export function classifyChunk(text: string, source: string): ChunkType {
   // Default
   return 'fact';
 }
-
-/** Classify multiple chunks */
-export function classifyChunks(
-  chunks: { text: string; source: string }[]
-): ChunkType[] {
-  return chunks.map((c) => classifyChunk(c.text, c.source));
-}

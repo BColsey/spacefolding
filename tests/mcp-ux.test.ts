@@ -2,12 +2,12 @@ import { describe, expect, it } from 'vitest';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 import { createMCPServer, TOOL_DEFINITIONS, validateArgs } from '../src/mcp/server.js';
-import { createRepository } from '../src/storage/repository.js';
+import { SQLiteRepository } from '../src/storage/repository.js';
 import { PipelineOrchestrator } from '../src/pipeline/orchestrator.js';
 import { ContextScorer } from '../src/core/scorer.js';
 import { ContextRouter, DEFAULT_ROUTING_CONFIG } from '../src/core/router.js';
 import { ContextIngester } from '../src/core/ingester.js';
-import { DeterministicTokenEstimator } from '../src/providers/token-estimator.js';
+import { estimateTokens } from '../src/providers/token-estimator.js';
 import { DeterministicEmbeddingProvider } from '../src/providers/deterministic-embedding.js';
 import { DeterministicCompressionProvider } from '../src/providers/deterministic-compression.js';
 import { SimpleDependencyAnalyzer } from '../src/providers/dependency-analyzer.js';
@@ -17,12 +17,12 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 
 function createEmptyPipeline(): { pipeline: PipelineOrchestrator; dbPath: string } {
   const dbPath = join(tmpdir(), `sf-mcpux-${Date.now()}-${Math.random().toString(36).slice(2)}.db`);
-  const storage = createRepository(dbPath);
-  const tokenEstimator = new DeterministicTokenEstimator();
+  const storage = new SQLiteRepository(dbPath);
+  const tokenEstimator = estimateTokens;
   const embeddingProvider = new DeterministicEmbeddingProvider();
   const pipeline = new PipelineOrchestrator(
     storage,
-    new ContextScorer(DEFAULT_ROUTING_CONFIG, embeddingProvider, tokenEstimator),
+    new ContextScorer(DEFAULT_ROUTING_CONFIG, embeddingProvider),
     new ContextRouter(DEFAULT_ROUTING_CONFIG),
     new DeterministicCompressionProvider(),
     new SimpleDependencyAnalyzer(),

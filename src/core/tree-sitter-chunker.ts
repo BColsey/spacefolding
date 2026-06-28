@@ -1,4 +1,3 @@
-import type { TokenEstimator } from '../types/index.js';
 import { StructuralIndexer } from '../providers/structural-indexer.js';
 
 /** Tracks lazy initialization state across calls. */
@@ -21,13 +20,6 @@ function getIndexer(): StructuralIndexer | null {
   return indexerInstance;
 }
 
-/** Reset state (for testing). */
-export function resetTreeSitterChunker(): void {
-  indexerInstance = null;
-  initAttempted = false;
-  available = false;
-}
-
 /**
  * Use tree-sitter to split code at AST boundaries.
  *
@@ -41,7 +33,7 @@ export async function splitCodeWithTreeSitter(
   text: string,
   maxTokens: number,
   overlapTokens: number,
-  tokenEstimator: TokenEstimator,
+  tokenEstimator: (text: string) => number,
   language?: string
 ): Promise<string[] | null> {
   const indexer = getIndexer();
@@ -64,7 +56,7 @@ export async function splitCodeWithTreeSitter(
  * Find the line index where imports end.
  * Very similar to the logic in splitCode() already.
  */
-function findImportEnd(lines: string[]): number {
+export function findImportEnd(lines: string[]): number {
   let end = 0;
   for (let i = 0; i < lines.length; i++) {
     const trimmed = lines[i].trim();
@@ -108,7 +100,7 @@ export function buildChunksFromSymbolRanges(
   symbols: SymbolRange[],
   maxTokens: number,
   overlapTokens: number,
-  tokenEstimator: TokenEstimator
+  tokenEstimator: (text: string) => number
 ): string[] | null {
   if (symbols.length === 0) return null;
   const lines = text.split('\n');
@@ -169,7 +161,7 @@ function buildPieces(
   ranges: LineRange[],
   bodyStart: number,
   maxTokens: number,
-  tokenEstimator: TokenEstimator
+  tokenEstimator: (text: string) => number
 ): string[] {
   const pieces: string[] = [];
   let pos = bodyStart;
@@ -182,7 +174,7 @@ function buildPieces(
     }
 
     const rangeText = lines.slice(range.start, range.end).join('\n');
-    const rangeTokens = tokenEstimator.estimate(rangeText);
+    const rangeTokens = tokenEstimator(rangeText);
 
     if (rangeTokens <= maxTokens) {
       pieces.push(rangeText);
@@ -213,7 +205,7 @@ function splitOversizedRange(
   start: number,
   end: number,
   maxTokens: number,
-  tokenEstimator: TokenEstimator
+  tokenEstimator: (text: string) => number
 ): string[] {
   const pieces: string[] = [];
   let currentLines: string[] = [];
@@ -221,7 +213,7 @@ function splitOversizedRange(
 
   for (let i = start; i < end; i++) {
     const line = lines[i];
-    const lineTokens = tokenEstimator.estimate(line);
+    const lineTokens = tokenEstimator(line);
 
     if (currentTokens + lineTokens > maxTokens && currentLines.length > 0) {
       // Try to break at the last blank line in current batch
@@ -229,7 +221,7 @@ function splitOversizedRange(
       if (lastBlank > 0) {
         pieces.push(currentLines.slice(0, lastBlank).join('\n'));
         currentLines = currentLines.slice(lastBlank + 1);
-        currentTokens = tokenEstimator.estimate(currentLines.join('\n'));
+        currentTokens = tokenEstimator(currentLines.join('\n'));
       } else {
         pieces.push(currentLines.join('\n'));
         currentLines = [];
@@ -252,7 +244,7 @@ function packPiecesWithPrefix(
   pieces: string[],
   importBlock: string,
   maxTokens: number,
-  tokenEstimator: TokenEstimator
+  tokenEstimator: (text: string) => number
 ): string[] {
   const chunks: string[] = [];
   let current: string[] = [];
@@ -267,13 +259,13 @@ function packPiecesWithPrefix(
     if (!piece.trim()) continue;
 
     const candidate = [...current, piece].join('\n\n');
-    if (tokenEstimator.estimate(formatCodeChunk(importBlock, candidate)) <= maxTokens) {
+    if (tokenEstimator(formatCodeChunk(importBlock, candidate)) <= maxTokens) {
       current.push(piece);
       continue;
     }
 
     flushCurrent();
-    if (tokenEstimator.estimate(formatCodeChunk(importBlock, piece)) <= maxTokens) {
+    if (tokenEstimator(formatCodeChunk(importBlock, piece)) <= maxTokens) {
       current.push(piece);
       continue;
     }
@@ -289,14 +281,14 @@ function splitOversizedPiece(
   piece: string,
   importBlock: string,
   maxTokens: number,
-  tokenEstimator: TokenEstimator
+  tokenEstimator: (text: string) => number
 ): string[] {
   const prefix = codePrefix(importBlock);
-  if (!prefix || tokenEstimator.estimate(prefix) >= maxTokens) {
+  if (!prefix || tokenEstimator(prefix) >= maxTokens) {
     return splitTextByLines(piece, maxTokens, tokenEstimator);
   }
 
-  const bodyMaxTokens = Math.max(1, maxTokens - tokenEstimator.estimate(prefix));
+  const bodyMaxTokens = Math.max(1, maxTokens - tokenEstimator(prefix));
   return splitTextByLines(piece, bodyMaxTokens, tokenEstimator)
     .map((subPiece) => formatCodeChunk(importBlock, subPiece));
 }
@@ -304,7 +296,7 @@ function splitOversizedPiece(
 function splitTextByLines(
   text: string,
   maxTokens: number,
-  tokenEstimator: TokenEstimator
+  tokenEstimator: (text: string) => number
 ): string[] {
   const chunks: string[] = [];
   let current: string[] = [];
@@ -317,13 +309,13 @@ function splitTextByLines(
 
   for (const line of text.split('\n')) {
     const candidate = [...current, line].join('\n');
-    if (tokenEstimator.estimate(candidate) <= maxTokens) {
+    if (tokenEstimator(candidate) <= maxTokens) {
       current.push(line);
       continue;
     }
 
     flushCurrent();
-    if (tokenEstimator.estimate(line) <= maxTokens) {
+    if (tokenEstimator(line) <= maxTokens) {
       current.push(line);
       continue;
     }
@@ -338,14 +330,14 @@ function splitTextByLines(
 function splitLongLine(
   line: string,
   maxTokens: number,
-  tokenEstimator: TokenEstimator
+  tokenEstimator: (text: string) => number
 ): string[] {
   const chunks: string[] = [];
   let start = 0;
 
   while (start < line.length) {
     let end = Math.min(line.length, start + Math.max(1, maxTokens * 4));
-    while (end > start + 1 && tokenEstimator.estimate(line.slice(start, end)) > maxTokens) {
+    while (end > start + 1 && tokenEstimator(line.slice(start, end)) > maxTokens) {
       end--;
     }
     chunks.push(line.slice(start, end));
@@ -355,22 +347,19 @@ function splitLongLine(
   return chunks;
 }
 
-function codePrefix(importBlock: string): string {
+export function codePrefix(importBlock: string): string {
   const trimmed = importBlock.trim();
   return trimmed ? `${trimmed}\n\n` : '';
 }
 
-function formatCodeChunk(importBlock: string, body: string): string {
+export function formatCodeChunk(importBlock: string, body: string): string {
   const prefix = codePrefix(importBlock);
   const trimmedBody = body.trim();
   if (!prefix) return trimmedBody;
   return trimmedBody ? `${prefix}${trimmedBody}` : importBlock.trim();
 }
 
-/**
- * Apply overlap between chunks (same logic as in chunker.ts but for async context).
- */
-function applyOverlap(
+export function applyOverlap(
   chunks: string[],
   overlapTokens: number
 ): string[] {
@@ -386,7 +375,7 @@ function applyOverlap(
       const lastNewline = overlap.indexOf('\n');
       const trimmedOverlap = lastNewline >= 0 ? overlap.slice(lastNewline + 1) : overlap;
       if (trimmedOverlap.trim()) {
-        chunk = `[...]\n${trimmedOverlap}${chunk}`;
+        chunk = `[…]\n${trimmedOverlap}${chunk}`;
       }
     }
     result.push(chunk);

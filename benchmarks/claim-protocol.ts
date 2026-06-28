@@ -1,5 +1,6 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
+import { isRecord } from './dataset-loaders.js';
 
 export type ClaimStatus = 'candidate' | 'pre_registered' | 'running' | 'done';
 export type ClaimVerdict = 'confirm' | 'debunk' | 'nuance' | 'inconclusive' | 'pending';
@@ -96,10 +97,6 @@ const VALID_AGGREGATIONS = new Set<ClaimCriteria['perRegimeAggregation']>(['all'
 
 /** Statuses at which a prose-only kill criterion is no longer acceptable. */
 const MACHINE_CHECK_REQUIRED = new Set<ClaimStatus>(['pre_registered', 'running', 'done']);
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value);
-}
 
 function isNonEmptyString(value: unknown): value is string {
   return typeof value === 'string' && value.trim().length > 0;

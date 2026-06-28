@@ -3,7 +3,7 @@ import Database from 'better-sqlite3';
 import { existsSync, unlinkSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
-import { createRepository } from '../src/storage/repository.js';
+import { SQLiteRepository } from '../src/storage/repository.js';
 import { MIGRATIONS } from '../src/storage/schema.js';
 
 let dbCounter = 0;
@@ -56,7 +56,7 @@ describe('storage schema migrations', () => {
     db.pragma('user_version = 4');
     db.close();
 
-    const repo = createRepository(dbPath);
+    const repo = new SQLiteRepository(dbPath);
     expect(repo.searchByText('migrationNeedle', 5).map((result) => result.chunkId))
       .toContain('chunk-before-fts');
     repo.close();
@@ -71,7 +71,7 @@ describe('FTS5 external-content integrity (delete + VACUUM)', () => {
   // their chunks. This asserts FTS stays correct across a delete + VACUUM cycle.
   it('keeps FTS results correct after deleting a chunk and vacuuming', () => {
     const dbPath = testDbPath();
-    const repo = createRepository(dbPath);
+    const repo = new SQLiteRepository(dbPath);
     const store = (id: string, text: string, path: string) =>
       repo.storeChunk({
         id,
@@ -103,7 +103,7 @@ describe('FTS5 external-content integrity (delete + VACUUM)', () => {
     db.exec('VACUUM');
     db.close();
 
-    const reopened = createRepository(dbPath);
+    const reopened = new SQLiteRepository(dbPath);
     expect(reopened.searchByText('betaNeedle', 5).map((r) => r.chunkId)).not.toContain('beta');
     expect(reopened.searchByText('alphaNeedle', 5).map((r) => r.chunkId)).toContain('alpha');
     expect(reopened.searchByText('gammaNeedle', 5).map((r) => r.chunkId)).toContain('gamma');
@@ -114,8 +114,7 @@ describe('FTS5 external-content integrity (delete + VACUUM)', () => {
 describe('SQLiteRepository busy_timeout (hook/server concurrency)', () => {
   it('sets PRAGMA busy_timeout=5000 on the repo connection so the re-index hook process does not throw SQLITE_BUSY against the live server connection', () => {
     const dbPath = testDbPath();
-    const repo = createRepository(dbPath);
-    repo.init();
+    const repo = new SQLiteRepository(dbPath);
     // Assert on the repository's OWN connection. busy_timeout is connection-
     // local (not persisted to the file), so a separate probe connection could
     // only ever observe its own value — this assertion is what actually proves

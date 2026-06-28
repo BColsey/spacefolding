@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { extname, posix } from 'node:path';
-import type { ChunkType, ContextChunk, TokenEstimator } from '../types/index.js';
+import type { ChunkType, ContextChunk } from '../types/index.js';
 import { classifyChunk } from './classifier.js';
 import { maybeSplit, maybeSplitAsync, DEFAULT_CHUNKING_CONFIG } from './chunker.js';
 import type { SplitResult } from './chunker.js';
@@ -69,14 +69,14 @@ export interface IngestResult {
 
 export class ContextIngester {
   constructor(
-    private tokenEstimator: TokenEstimator,
+    private tokenEstimator: (text: string) => number,
     private chunkingConfig = DEFAULT_CHUNKING_CONFIG
   ) {}
 
   /** Ingest text, auto-splitting if oversized. Returns primary chunk + split info. */
   ingestText(source: string, text: string, type?: ChunkType): IngestResult {
     const resolvedType = type ?? classifyChunk(text, source);
-    const tokensEstimate = this.tokenEstimator.estimate(text);
+    const tokensEstimate = this.tokenEstimator(text);
     const split = maybeSplit(text, tokensEstimate, this.chunkingConfig, this.tokenEstimator, {
       source,
       type: resolvedType,
@@ -103,7 +103,7 @@ export class ContextIngester {
    */
   async ingestTextAsync(source: string, text: string, type?: ChunkType): Promise<IngestResult> {
     const resolvedType = type ?? classifyChunk(text, source);
-    const tokensEstimate = this.tokenEstimator.estimate(text);
+    const tokensEstimate = this.tokenEstimator(text);
     const split = await maybeSplitAsync(text, tokensEstimate, this.chunkingConfig, this.tokenEstimator, {
       source,
       type: resolvedType,
@@ -133,7 +133,7 @@ export class ContextIngester {
     const normalizedPath = normalizeContextPath(filePath);
     const lang = normalizeLanguage(language) ?? inferLanguageFromPath(normalizedPath);
     const type = overrideType ?? (classifyChunk(content, 'file') as ChunkType);
-    const tokensEstimate = this.tokenEstimator.estimate(content);
+    const tokensEstimate = this.tokenEstimator(content);
     const split = maybeSplit(content, tokensEstimate, this.chunkingConfig, this.tokenEstimator, {
       source: 'file',
       type,
@@ -171,7 +171,7 @@ export class ContextIngester {
     const normalizedPath = normalizeContextPath(filePath);
     const lang = normalizeLanguage(language) ?? inferLanguageFromPath(normalizedPath);
     const type = overrideType ?? (classifyChunk(content, 'file') as ChunkType);
-    const tokensEstimate = this.tokenEstimator.estimate(content);
+    const tokensEstimate = this.tokenEstimator(content);
     const split = await maybeSplitAsync(content, tokensEstimate, this.chunkingConfig, this.tokenEstimator, {
       source: 'file',
       type,
@@ -203,7 +203,7 @@ export class ContextIngester {
       type: 'diff',
       text: diffText,
       timestamp: Date.now(),
-      tokensEstimate: this.tokenEstimator.estimate(diffText),
+      tokensEstimate: this.tokenEstimator(diffText),
       childrenIds: [],
       metadata: {},
     };
@@ -221,7 +221,7 @@ export class ContextIngester {
         type,
         text: msg.content,
         timestamp: Date.now(),
-        tokensEstimate: this.tokenEstimator.estimate(msg.content),
+        tokensEstimate: this.tokenEstimator(msg.content),
         childrenIds: [],
         metadata: { role: msg.role },
       };

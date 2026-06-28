@@ -1,4 +1,5 @@
 import type { ContextChunk, ContextTier } from '../types/index.js';
+import { inferLanguageFromPath } from './ingester.js';
 import type { RetrievalResult } from './retriever.js';
 
 export interface ContextPackInput {
@@ -140,23 +141,10 @@ function baseRetrievalId(chunk: ContextChunk): string {
 }
 
 function languageHint(chunk: ContextChunk): string {
-  const candidate = chunk.language ?? languageFromPath(chunk.path);
+  const candidate = chunk.language ?? (chunk.path ? inferLanguageFromPath(chunk.path) : undefined);
   if (!candidate) return '';
   const normalized = candidate.toLowerCase();
   return /^[a-z0-9_+-]+$/.test(normalized) ? normalized : '';
-}
-
-function languageFromPath(path: string | undefined): string | undefined {
-  if (!path) return undefined;
-  if (path.endsWith('.ts') || path.endsWith('.tsx')) return 'typescript';
-  if (path.endsWith('.js') || path.endsWith('.jsx')) return 'javascript';
-  if (path.endsWith('.py')) return 'python';
-  if (path.endsWith('.rs')) return 'rust';
-  if (path.endsWith('.go')) return 'go';
-  if (path.endsWith('.java')) return 'java';
-  if (path.endsWith('.md')) return 'markdown';
-  if (path.endsWith('.json')) return 'json';
-  return undefined;
 }
 
 function formatScores(scores: NonNullable<RetrievalResult['sourceScores']>): string {

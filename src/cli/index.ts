@@ -1,13 +1,13 @@
 import { Command } from 'commander';
 import chalk from 'chalk';
 import type { Server as HttpServer } from 'node:http';
-import { createRepository } from '../storage/repository.js';
+import { SQLiteRepository } from '../storage/repository.js';
 import { PipelineOrchestrator } from '../pipeline/orchestrator.js';
 import { ContextScorer } from '../core/scorer.js';
 import { ContextRouter, DEFAULT_ROUTING_CONFIG } from '../core/router.js';
 import { ContextIngester } from '../core/ingester.js';
 import { FileWatcher } from '../core/watcher.js';
-import { DeterministicTokenEstimator } from '../providers/token-estimator.js';
+import { estimateTokens } from '../providers/token-estimator.js';
 import { DeterministicEmbeddingProvider } from '../providers/deterministic-embedding.js';
 import { DeterministicCompressionProvider } from '../providers/deterministic-compression.js';
 import { LocalCompressionProvider } from '../providers/local-compression.js';
@@ -27,18 +27,15 @@ import { lstatSync, readFileSync } from 'node:fs';
 import { extname } from 'node:path';
 import { formatSourceScoreBreakdown } from '../core/retriever.js';
 import { formatContextPack } from '../core/context-pack.js';
-import type { EmbeddingProvider, RetrievalMode, RetrievalStrategy, RerankerProvider } from '../types/index.js';
+import type { EmbeddingProvider, EmbeddingQuality, RetrievalMode, RetrievalStrategy, RerankerProvider } from '../types/index.js';
 import { RETRIEVAL_MODES, RETRIEVAL_STRATEGIES } from '../types/index.js';
 
-type EmbeddingProviderName = 'local' | 'gpu' | 'deterministic';
 type RerankerProviderName = 'cross-encoder' | 'deterministic';
 type RetrieveOutputFormat = 'summary' | 'pack';
-const VALID_RETRIEVAL_MODES = RETRIEVAL_MODES;
-const VALID_RETRIEVAL_STRATEGIES = RETRIEVAL_STRATEGIES;
 const VALID_RETRIEVE_OUTPUT_FORMATS: RetrieveOutputFormat[] = ['summary', 'pack'];
 
 interface EmbeddingProviderConfig {
-  providerName: EmbeddingProviderName;
+  providerName: EmbeddingQuality;
   provider: EmbeddingProvider;
   model: string;
 }
@@ -84,13 +81,13 @@ export function parseRetrieveCommandOptions(opts: Record<string, unknown>): {
   if (!query) return { error: 'query must be a non-empty string' };
 
   const mode = opts.mode as RetrievalMode | undefined;
-  if (mode && !VALID_RETRIEVAL_MODES.includes(mode)) {
-    return { error: `Invalid mode "${mode}". Must be one of: ${VALID_RETRIEVAL_MODES.join(', ')}` };
+  if (mode && !RETRIEVAL_MODES.includes(mode)) {
+    return { error: `Invalid mode "${mode}". Must be one of: ${RETRIEVAL_MODES.join(', ')}` };
   }
 
   const strategy = opts.strategy as RetrievalStrategy | undefined;
-  if (strategy && !VALID_RETRIEVAL_STRATEGIES.includes(strategy)) {
-    return { error: `Invalid strategy "${strategy}". Must be one of: ${VALID_RETRIEVAL_STRATEGIES.join(', ')}` };
+  if (strategy && !RETRIEVAL_STRATEGIES.includes(strategy)) {
+    return { error: `Invalid strategy "${strategy}". Must be one of: ${RETRIEVAL_STRATEGIES.join(', ')}` };
   }
 
   const maxTokens = parseIntegerOption(opts.maxTokens, '--max-tokens');
@@ -165,7 +162,7 @@ function createCompressionProvider() {
   return new DeterministicCompressionProvider();
 }
 
-export function getEmbeddingProviderName(): EmbeddingProviderName {
+export function getEmbeddingProviderName(): EmbeddingQuality {
   const provider = process.env.EMBEDDING_PROVIDER;
   if (provider === 'gpu' || provider === 'deterministic') return provider;
   return 'local';
@@ -186,7 +183,7 @@ function createRerankerProvider(): RerankerProvider {
   return new DeterministicRerankerProvider();
 }
 
-export function getDefaultEmbeddingModel(providerName: EmbeddingProviderName = getEmbeddingProviderName()): string {
+export function getDefaultEmbeddingModel(providerName: EmbeddingQuality = getEmbeddingProviderName()): string {
   if (providerName === 'gpu') {
     // Code-specific default for the high-quality path. Open weights, strong on
     // code retrieval, and CPU-feasible (set GPU_EMBEDDING_DEVICE=cpu).
@@ -231,13 +228,13 @@ function createEmbeddingProviderConfig(modelOverride?: string): EmbeddingProvide
 }
 
 export function createPipeline(dbPath: string): PipelineOrchestrator {
-  const storage = createRepository(dbPath);
-  const tokenEstimator = new DeterministicTokenEstimator();
+  const storage = new SQLiteRepository(dbPath);
+  const tokenEstimator = estimateTokens;
   const embedding = createEmbeddingProviderConfig();
   const compressionProvider = createCompressionProvider();
   const dependencyAnalyzer = new SimpleDependencyAnalyzer();
 
-  const scorer = new ContextScorer(DEFAULT_ROUTING_CONFIG, embedding.provider, tokenEstimator);
+  const scorer = new ContextScorer(DEFAULT_ROUTING_CONFIG, embedding.provider);
   const router = new ContextRouter(DEFAULT_ROUTING_CONFIG);
   const ingester = new ContextIngester(tokenEstimator);
 
@@ -707,7 +704,7 @@ export function buildCLI(): Command {
         process.exit(1);
       }
 
-      const storage = createRepository(dbPath);
+      const storage = new SQLiteRepository(dbPath);
       const embedding = createEmbeddingProviderConfig(opts.model as string | undefined);
       if (opts.model && embedding.providerName === 'deterministic' && opts.model !== embedding.model) {
         console.error(chalk.yellow(`Warning: EMBEDDING_PROVIDER=deterministic ignores --model ${opts.model}; storing as ${embedding.model}.`));
@@ -762,13 +759,11 @@ export function buildCLI(): Command {
   return program;
 }
 
+const LANGUAGE_BY_EXTENSION: Record<string, string> = {
+  '.ts': 'typescript', '.tsx': 'typescript', '.js': 'javascript', '.jsx': 'javascript',
+  '.py': 'python', '.rs': 'rust', '.go': 'go', '.java': 'java',
+};
+
 function detectLanguage(filePath: string): string | undefined {
-  const extension = extname(filePath).toLowerCase();
-  if (extension === '.ts' || extension === '.tsx') return 'typescript';
-  if (extension === '.js' || extension === '.jsx') return 'javascript';
-  if (extension === '.py') return 'python';
-  if (extension === '.rs') return 'rust';
-  if (extension === '.go') return 'go';
-  if (extension === '.java') return 'java';
-  return undefined;
+  return LANGUAGE_BY_EXTENSION[extname(filePath).toLowerCase()];
 }

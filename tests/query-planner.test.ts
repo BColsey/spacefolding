@@ -239,7 +239,6 @@ describe('planQuery', () => {
     expect(plan).toHaveProperty('maxHops');
     expect(plan).toHaveProperty('tokenBudgetRatio');
     expect(plan).toHaveProperty('complexity');
-    expect(plan).toHaveProperty('structuralQuery');
     expect(plan).toHaveProperty('recommendedTopK');
 
     expect(typeof plan.intent).toBe('string');
@@ -249,7 +248,6 @@ describe('planQuery', () => {
     expect(typeof plan.tokenBudgetRatio).toBe('number');
     expect(['narrow', 'moderate', 'broad']).toContain(plan.complexity);
     expect(typeof plan.recommendedTopK).toBe('number');
-    expect(plan.structuralQuery).toHaveProperty('raw');
   });
 
   it('produces consistent intent for debug queries', () => {

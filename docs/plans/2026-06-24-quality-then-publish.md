@@ -38,7 +38,7 @@ npm run build   (runs `tsc`; emits ESM to dist/; `"type": "module"`, all intra-p
 
 **Test file convention:**
 
-All tests live in /home/ben/Documents/Projects/spacefolding/tests/ (flat directory, NOT co-located with src). Naming: <topic>.test.ts. vitest.config.ts:6 `include: ['tests/**/*.test.ts']`. Example provider-adjacent test: tests/retriever-ranking.test.ts (instantiates HybridRetriever with a RerankerProvider at line 351). Model-cache test pattern (env save/restore in beforeEach/afterEach): tests/model-cache.test.ts. A tests/seed-data.ts helper exists for fixtures.
+All tests live in /home/ben/Documents/Projects/spacefolding/tests/ (flat directory, NOT co-located with src). Naming: <topic>.test.ts. vitest.config.ts:6 `include: ['tests/**/*.test.ts']`. Example provider-adjacent test: tests/retriever-ranking.test.ts (instantiates HybridRetriever with a RerankerProvider at line 351). Model-cache test pattern (env save/restore in beforeEach/afterEach): tests/model-cache.test.ts.
 
 **Provider registration:**
 

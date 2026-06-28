@@ -10,6 +10,7 @@
 import { readFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { errorMessage, isRecord } from './dataset-loaders.js';
 
 export interface CliOptions {
   retrievalJson?: string;
@@ -119,14 +120,6 @@ function readJson(path: string, label: 'retrieval' | 'e2e'): LoadedJson {
       },
     };
   }
-}
-
-function errorMessage(err: unknown): string {
-  return err instanceof Error ? err.message : String(err);
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
 function describeValue(value: unknown): string {

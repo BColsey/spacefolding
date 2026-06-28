@@ -2,7 +2,7 @@ import { afterAll, describe, expect, it } from 'vitest';
 import { existsSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { createRepository } from '../src/storage/repository.js';
+import { SQLiteRepository } from '../src/storage/repository.js';
 
 let dbCounter = 0;
 const dbPaths: string[] = [];
@@ -21,7 +21,7 @@ function cleanupDb(path: string): void {
   }
 }
 
-function storeTestChunk(repo: ReturnType<typeof createRepository>, id: string): void {
+function storeTestChunk(repo: SQLiteRepository, id: string): void {
   repo.storeChunk({
     id,
     source: 'test',
@@ -40,7 +40,7 @@ afterAll(() => {
 
 describe('SQLiteRepository vector index', () => {
   it('hydrates the vector index from embeddings that existed before initialization', () => {
-    const repo = createRepository(testDbPath());
+    const repo = new SQLiteRepository(testDbPath());
     storeTestChunk(repo, 'a');
     storeTestChunk(repo, 'b');
     repo.storeEmbedding('a', [1, 0, 0], 'test-3d');
@@ -54,7 +54,7 @@ describe('SQLiteRepository vector index', () => {
   });
 
   it('rebuilds the derived index when embedding dimensions change', () => {
-    const repo = createRepository(testDbPath());
+    const repo = new SQLiteRepository(testDbPath());
     storeTestChunk(repo, 'three-d');
     storeTestChunk(repo, 'two-d');
     repo.storeEmbedding('three-d', [1, 0, 0], 'test-3d');
@@ -70,7 +70,7 @@ describe('SQLiteRepository vector index', () => {
   });
 
   it('removes deleted chunks from the active vector index', () => {
-    const repo = createRepository(testDbPath());
+    const repo = new SQLiteRepository(testDbPath());
     storeTestChunk(repo, 'a');
     storeTestChunk(repo, 'b');
     repo.storeEmbedding('a', [1, 0, 0], 'test-3d');
@@ -86,7 +86,7 @@ describe('SQLiteRepository vector index', () => {
   });
 
   it('removes a chunk from the active vector index when stored text changes', () => {
-    const repo = createRepository(testDbPath());
+    const repo = new SQLiteRepository(testDbPath());
     storeTestChunk(repo, 'a');
     storeTestChunk(repo, 'b');
     repo.storeEmbedding('a', [1, 0, 0], 'test-3d');
@@ -116,7 +116,7 @@ describe('SQLiteRepository vector index', () => {
     // chunk_embeddings on every init, so reopening a 60k-vector index re-inserted
     // every vector on every startup. It must now persist and be reused.
     const path = testDbPath();
-    const repo = createRepository(path);
+    const repo = new SQLiteRepository(path);
     storeTestChunk(repo, 'a');
     repo.storeEmbedding('a', [1, 0, 0], 'test-3d');
     repo.initVectorIndex(3);
@@ -127,7 +127,7 @@ describe('SQLiteRepository vector index', () => {
 
     // Reopen the SAME db at the SAME dimension: the persisted vec0 must be reused,
     // not rebuilt (rebuildCount unchanged) and still searchable.
-    const reopened = createRepository(path);
+    const reopened = new SQLiteRepository(path);
     reopened.initVectorIndex(3);
     expect(reopened.getVectorIndexRebuildCount()).toBe(rebuildsAfterInit);
     expect(reopened.searchByVector([1, 0, 0], 1).map((r) => r.chunkId)).toEqual(['a']);
@@ -137,7 +137,7 @@ describe('SQLiteRepository vector index', () => {
 
   it('still rebuilds the vec0 cache when the embedding dimension changes', () => {
     const path = testDbPath();
-    const repo = createRepository(path);
+    const repo = new SQLiteRepository(path);
     storeTestChunk(repo, 'three-d');
     repo.storeEmbedding('three-d', [1, 0, 0], 'test-3d');
     repo.initVectorIndex(3);
@@ -256,7 +256,7 @@ describe('SqliteVecIndex.addMany batched inserts', () => {
 
 describe('SQLiteRepository storeEmbeddingsMany', () => {
   it('storeEmbeddingsMany batches embeddings into the vector index', () => {
-    const repo = createRepository(testDbPath());
+    const repo = new SQLiteRepository(testDbPath());
     storeTestChunk(repo, 'a'); storeTestChunk(repo, 'b'); storeTestChunk(repo, 'c');
     repo.initVectorIndex(2);
     repo.storeEmbeddingsMany(

@@ -19,6 +19,7 @@
 import { readFileSync } from 'node:fs';
 import { join, dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { errorMessage, isRecord, requireTaskString, requireTaskStringArray } from './dataset-loaders.js';
 import { projectRelativePath, walkBenchmarkSourceFiles } from './source-files.js';
 import { createBenchmarkSqliteArtifact } from './temp-artifacts.js';
 
@@ -100,58 +101,14 @@ function readOptionValue(argv: string[], index: number, flag: string): string {
   return value;
 }
 
-function errorMessage(error: unknown): string {
-  return error instanceof Error ? error.message : String(error);
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value);
-}
-
-function requireTaskString(
-  task: Record<string, unknown>,
-  field: string,
-  index: number,
-  datasetPath: string
-): string {
-  const value = task[field];
-  if (typeof value !== 'string' || value.length === 0) {
-    throw new Error(
-      `Ablation dataset task ${index + 1} field ${field} must be a non-empty string: ${datasetPath}`
-    );
-  }
-  return value;
-}
-
-function requireTaskStringArray(
-  task: Record<string, unknown>,
-  field: string,
-  index: number,
-  datasetPath: string
-): string[] {
-  const value = task[field];
-  if (!Array.isArray(value) || !value.every((item) => typeof item === 'string')) {
-    throw new Error(
-      `Ablation dataset task ${index + 1} field ${field} must be an array of strings: ${datasetPath}`
-    );
-  }
-  return value;
-}
-
 function optionalTaskStringArray(
   task: Record<string, unknown>,
   field: string,
   index: number,
   datasetPath: string
 ): string[] | undefined {
-  const value = task[field];
-  if (value === undefined) return undefined;
-  if (!Array.isArray(value) || !value.every((item) => typeof item === 'string')) {
-    throw new Error(
-      `Ablation dataset task ${index + 1} field ${field} must be an array of strings: ${datasetPath}`
-    );
-  }
-  return value;
+  if (task[field] === undefined) return undefined;
+  return requireTaskStringArray('Ablation', task, field, index, datasetPath);
 }
 
 function optionalTaskString(
@@ -160,14 +117,8 @@ function optionalTaskString(
   index: number,
   datasetPath: string
 ): string | undefined {
-  const value = task[field];
-  if (value === undefined) return undefined;
-  if (typeof value !== 'string' || value.length === 0) {
-    throw new Error(
-      `Ablation dataset task ${index + 1} field ${field} must be a non-empty string: ${datasetPath}`
-    );
-  }
-  return value;
+  if (task[field] === undefined) return undefined;
+  return requireTaskString('Ablation', task, field, index, datasetPath);
 }
 
 export function parseAblationDataset(data: unknown, datasetPath: string): AblationDataset {
@@ -185,10 +136,10 @@ export function parseAblationDataset(data: unknown, datasetPath: string): Ablati
       }
 
       return {
-        id: requireTaskString(task, 'id', index, datasetPath),
-        task: requireTaskString(task, 'task', index, datasetPath),
-        intent: requireTaskString(task, 'intent', index, datasetPath),
-        relevant_files: requireTaskStringArray(task, 'relevant_files', index, datasetPath),
+        id: requireTaskString('Ablation', task, 'id', index, datasetPath),
+        task: requireTaskString('Ablation', task, 'task', index, datasetPath),
+        intent: requireTaskString('Ablation', task, 'intent', index, datasetPath),
+        relevant_files: requireTaskStringArray('Ablation', task, 'relevant_files', index, datasetPath),
         relevant_types: optionalTaskStringArray(task, 'relevant_types', index, datasetPath),
         relevant_keywords: optionalTaskStringArray(task, 'relevant_keywords', index, datasetPath),
         irrelevant_files: optionalTaskStringArray(task, 'irrelevant_files', index, datasetPath),
@@ -332,8 +283,8 @@ async function runAblation(options: AblationCliOptions) {
   console.log(`${'═'.repeat(70)}\n`);
 
   // Build pipeline
-  const { createRepository } = await import('../dist/storage/repository.js');
-  const { DeterministicTokenEstimator } = await import('../dist/providers/token-estimator.js');
+  const { SQLiteRepository } = await import('../dist/storage/repository.js');
+  const { estimateTokens } = await import('../dist/providers/token-estimator.js');
   const { DeterministicEmbeddingProvider } = await import('../dist/providers/deterministic-embedding.js');
   const { DeterministicCompressionProvider } = await import('../dist/providers/deterministic-compression.js');
   const { SimpleDependencyAnalyzer } = await import('../dist/providers/dependency-analyzer.js');
@@ -364,11 +315,11 @@ async function runAblation(options: AblationCliOptions) {
   const dbArtifact = createBenchmarkSqliteArtifact('ablation-eval');
   const dbPath = dbArtifact.path;
 
-  const storage = createRepository(dbPath);
-  const tokenEstimator = new DeterministicTokenEstimator();
+  const storage = new SQLiteRepository(dbPath);
+  const tokenEstimator = estimateTokens;
   const pipeline = new PipelineOrchestrator(
     storage,
-    new ContextScorer(DEFAULT_ROUTING_CONFIG, embeddingProvider, tokenEstimator),
+    new ContextScorer(DEFAULT_ROUTING_CONFIG, embeddingProvider),
     new ContextRouter(DEFAULT_ROUTING_CONFIG),
     new DeterministicCompressionProvider(),
     new SimpleDependencyAnalyzer(),

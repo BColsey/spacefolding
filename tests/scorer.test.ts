@@ -1,7 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { ContextScorer } from '../src/core/scorer.js';
 import { DEFAULT_ROUTING_CONFIG } from '../src/core/router.js';
-import { DeterministicTokenEstimator } from '../src/providers/token-estimator.js';
 import { DeterministicEmbeddingProvider } from '../src/providers/deterministic-embedding.js';
 import type { ContextChunk } from '../src/types/index.js';
 
@@ -21,8 +20,7 @@ function makeChunk(overrides: Partial<ContextChunk> & { id: string }): ContextCh
 describe('ContextScorer', () => {
   const scorer = new ContextScorer(
     DEFAULT_ROUTING_CONFIG,
-    new DeterministicEmbeddingProvider(),
-    new DeterministicTokenEstimator()
+    new DeterministicEmbeddingProvider()
   );
 
   it('scores constraint chunks higher than background', async () => {

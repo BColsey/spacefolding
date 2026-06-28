@@ -35,7 +35,7 @@ import {
   type TokenCost,
 } from '../benchmarks/evaluate.ts';
 import { parseStructuralQuery } from '../src/core/query-planner.ts';
-import { DeterministicTokenEstimator } from '../src/providers/token-estimator.ts';
+import { estimateTokens } from '../src/providers/token-estimator.ts';
 import { materializeBenchmarkCorpus } from '../benchmarks/temp-artifacts.ts';
 
 type Chunk = { id: string; text: string; path?: string };
@@ -526,14 +526,14 @@ describe('agentic-grep baseline (Phase 8 head-to-head)', () => {
   });
 
   it('runs real ripgrep end-to-end: surfaces the gold file, gold-blind + deterministic', async () => {
-    const estimator = new DeterministicTokenEstimator();
+    const estimator = estimateTokens;
     const corpus = [
       { path: 'src/gold.ts', content: 'export function computeTokenCost(ranked, relevant) { return 0; }\n' },
       { path: 'src/distractor.ts', content: 'export function unrelatedThing() { return 1; }\n' },
       { path: 'src/other.ts', content: '// misc helpers for the app\n' },
     ];
     const sources = corpus.map((f) => ({ path: f.path, getContent: () => f.content }));
-    const dir = await materializeBenchmarkCorpus(sources, (t) => estimator.estimate(t));
+    const dir = await materializeBenchmarkCorpus(sources, (t) => estimator(t));
     try {
       const base = {
         id: 'g3', task: 'Find the computeTokenCost function', intent: 'feature',

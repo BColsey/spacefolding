@@ -190,28 +190,6 @@ export const RETRIEVAL_MODES = [
   'exhaustive',
 ] as const satisfies readonly RetrievalMode[];
 
-// --- Routing Configuration ---
-
-export interface RoutingWeights {
-  semantic: number;
-  constraint: number;
-  recency: number;
-  redundancy: number;
-  dependency: number;
-}
-
-export interface RoutingThresholds {
-  hot: number;
-  warm: number;
-}
-
-export interface RoutingConfig {
-  weights: RoutingWeights;
-  thresholds: RoutingThresholds;
-}
-
-export declare function cosineSimilarity(a: number[], b: number[]): number;
-
 // --- Provider Interfaces ---
 
 /** Quality tier of an embedding provider, used to choose retrieval strategy. */
@@ -235,37 +213,8 @@ export interface CompressionProvider {
   compress(task: TaskDescription, chunks: ContextChunk[]): Promise<CompressionResult>;
 }
 
-export interface TokenEstimator {
-  estimate(text: string): number;
-}
-
 export interface DependencyAnalyzer {
   analyze(chunks: ContextChunk[]): DependencyLink[];
-}
-
-export interface StorageProvider {
-  storeChunk(chunk: ContextChunk): void;
-  getChunk(id: string): ContextChunk | null;
-  queryChunks(filter: ContextFilter): ContextChunk[];
-  getAllChunks(): ContextChunk[];
-  updateChunk(chunk: ContextChunk): void;
-  deleteChunk(id: string): void;
-  storeDependency(link: DependencyLink): void;
-  removeDependency(fromId: string, toId: string, type: DependencyType): void;
-  removeAllDependenciesForChunk(chunkId: string): void;
-  getDependencies(chunkId: string): DependencyLink[];
-  storeEmbedding(chunkId: string, embedding: number[], model: string): void;
-  searchByVector(queryEmbedding: number[], topK?: number): { chunkId: string; score: number }[];
-  searchByText(query: string, topK?: number): { chunkId: string; score: number }[];
-  searchByLexical(query: string, topK?: number): { chunkId: string; score: number }[];
-  storeCodeStructure(chunkId: string, symbols: CodeSymbol[], references: CodeReference[]): void;
-  deleteCodeStructure(chunkId: string): void;
-  getCodeSymbols(chunkId: string): CodeSymbol[];
-  getCodeReferences(chunkId: string): CodeReference[];
-  getAllCodeSymbols(): CodeSymbol[];
-  getAllCodeReferences(): CodeReference[];
-  hasCodeStructure(): boolean;
-  searchByStructure(query: StructuralQuery, topK?: number): StructuralSearchResult[];
 }
 
 // --- MCP Tool Types ---
@@ -327,27 +276,12 @@ export interface MCPExplainOutput {
   summary: string;
 }
 
-// --- App Configuration ---
-
-export interface AppConfig {
-  dbPath: string;
-  transport: 'stdio' | 'sse';
-  port: number;
-  routing: RoutingConfig;
-}
-
 // --- Feature Types ---
 export interface SymbolInfo {
   name: string;
   kind: 'function' | 'class' | 'interface' | 'type' | 'variable' | 'method';
   line: number;
   filePath?: string;
-}
-
-export interface GitChange {
-  filePath: string;
-  changeType: 'added' | 'modified' | 'deleted';
-  hunks: number;
 }
 
 export interface ExportData {

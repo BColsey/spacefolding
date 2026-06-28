@@ -2,11 +2,10 @@ import type {
   ContextChunk,
   ContextTier,
   DependencyLink,
-  RoutingConfig,
   ScoreResult,
 } from '../types/index.js';
 
-export const DEFAULT_ROUTING_CONFIG: RoutingConfig = {
+export const DEFAULT_ROUTING_CONFIG = {
   weights: {
     semantic: 0.3,
     constraint: 0.25,
@@ -18,10 +17,10 @@ export const DEFAULT_ROUTING_CONFIG: RoutingConfig = {
     hot: 0.7,
     warm: 0.4,
   },
-};
+} as const;
 
 export class ContextRouter {
-  constructor(private config: RoutingConfig = DEFAULT_ROUTING_CONFIG) {}
+  constructor(private config: typeof DEFAULT_ROUTING_CONFIG) {}
 
   route(
     scores: Record<string, number>,

@@ -1,7 +1,6 @@
 import { createRequire } from 'node:module';
 import { dirname, join } from 'node:path';
 import { existsSync } from 'node:fs';
-import type { TokenEstimator } from '../types/index.js';
 import { buildChunksFromSymbolRanges, type SymbolRange } from './tree-sitter-chunker.js';
 
 /**
@@ -145,7 +144,7 @@ export async function splitCodeWithWebTreeSitter(
   text: string,
   maxTokens: number,
   overlapTokens: number,
-  tokenEstimator: TokenEstimator,
+  tokenEstimator: (text: string) => number,
   language?: string
 ): Promise<string[] | null> {
   if (!language) return null;

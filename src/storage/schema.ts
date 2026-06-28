@@ -1,4 +1,4 @@
-import { CURRENT_VERSION } from './current-version.js';
+export const CURRENT_VERSION = 5;
 
 export const CREATE_TABLE_CHUNKS = `
 CREATE TABLE IF NOT EXISTS chunks (
@@ -231,5 +231,3 @@ export const MIGRATIONS: Migration[] = [
     ],
   },
 ];
-
-export { CURRENT_VERSION };

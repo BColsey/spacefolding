@@ -20,6 +20,7 @@ import { join, dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { RetrievalStrategy } from '../src/types/index.js';
 import { RETRIEVAL_STRATEGIES } from '../src/types/index.js';
+import { errorMessage, isRecord, requireStringArrayField, requireStringField } from './dataset-loaders.js';
 import { projectRelativePath, walkBenchmarkSourceFiles } from './source-files.js';
 import { benchmarkSqlitePath, createBenchmarkSqliteArtifact } from './temp-artifacts.js';
 
@@ -265,19 +266,6 @@ function walkDir(dir: string): string[] {
   return walkBenchmarkSourceFiles(dir, { extensions: ['.ts'] });
 }
 
-interface TokenEstimatorLike {
-  estimate(text: string): number;
-}
-
-/**
- * Estimate tokens for a string using the same DeterministicTokenEstimator the
- * retrieval pipeline uses, so codebase totals and retrieval totals are
- * measured with one estimator (no apples-to-oranges comparison).
- */
-function estimateTokens(text: string, estimator: TokenEstimatorLike): number {
-  return estimator.estimate(text);
-}
-
 /** Format savings percentage: positive = less tokens used (good) */
 function fmtSavings(v: number): string {
   return v >= 0 ? `${v.toFixed(0)}% saved` : `+${Math.abs(v).toFixed(0)}% more`;
@@ -291,48 +279,10 @@ function readOptionValue(argv: string[], index: number, flag: string): string {
   return value;
 }
 
-function errorMessage(error: unknown): string {
-  return error instanceof Error ? error.message : String(error);
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value);
-}
-
-function requireStringField(
-  task: Record<string, unknown>,
-  field: string,
-  index: number,
-  datasetPath: string
-): string {
-  const value = task[field];
-  if (typeof value !== 'string' || value.length === 0) {
-    throw new Error(
-      `E2E dataset task ${index + 1} field ${field} must be a non-empty string: ${datasetPath}`
-    );
-  }
-  return value;
-}
-
 function optionalStringField(task: Record<string, unknown>, field: string): string | undefined {
   const value = task[field];
   if (value === undefined) return undefined;
   return typeof value === 'string' ? value : undefined;
-}
-
-function requireStringArrayField(
-  task: Record<string, unknown>,
-  field: string,
-  index: number,
-  datasetPath: string
-): string[] {
-  const value = task[field];
-  if (!Array.isArray(value) || !value.every((item) => typeof item === 'string')) {
-    throw new Error(
-      `E2E dataset task ${index + 1} field ${field} must be an array of strings: ${datasetPath}`
-    );
-  }
-  return value;
 }
 
 export function parseE2EDatasetTasks(data: unknown, datasetPath: string): E2ETask[] {
@@ -348,8 +298,8 @@ export function parseE2EDatasetTasks(data: unknown, datasetPath: string): E2ETas
       throw new Error(`E2E dataset task ${index + 1} must be an object: ${datasetPath}`);
     }
 
-    const id = requireStringField(task, 'id', index, datasetPath);
-    const intent = requireStringField(task, 'intent', index, datasetPath);
+    const id = requireStringField('E2E', task, 'id', index, datasetPath);
+    const intent = requireStringField('E2E', task, 'intent', index, datasetPath);
     const taskText = optionalStringField(task, 'task');
     const description = optionalStringField(task, 'description');
     const text = taskText || description;
@@ -363,7 +313,7 @@ export function parseE2EDatasetTasks(data: unknown, datasetPath: string): E2ETas
       id,
       name: `${intent}: ${text.slice(0, 40)}`,
       description: text,
-      expectedFiles: requireStringArrayField(task, 'relevant_files', index, datasetPath),
+      expectedFiles: requireStringArrayField('E2E', task, 'relevant_files', index, datasetPath),
       expectedChanges: `Complete the ${intent} task described above.`,
     };
   });
@@ -556,8 +506,8 @@ async function runE2EBenchmark(options: CliOptions) {
 
   // ── Build pipeline ──────────────────────────────────────────────
 
-  const { createRepository } = await import('../dist/storage/repository.js');
-  const { DeterministicTokenEstimator } = await import(
+  const { SQLiteRepository } = await import('../dist/storage/repository.js');
+  const { estimateTokens } = await import(
     '../dist/providers/token-estimator.js'
   );
   const { DeterministicEmbeddingProvider } = await import(
@@ -596,11 +546,11 @@ async function runE2EBenchmark(options: CliOptions) {
     embeddingProvider = new DeterministicEmbeddingProvider();
   }
 
-  const storage = createRepository(dbPath);
-  const tokenEstimator = new DeterministicTokenEstimator();
+  const storage = new SQLiteRepository(dbPath);
+  const tokenEstimator = estimateTokens;
   const pipeline = new PipelineOrchestrator(
     storage,
-    new ContextScorer(DEFAULT_ROUTING_CONFIG, embeddingProvider, tokenEstimator),
+    new ContextScorer(DEFAULT_ROUTING_CONFIG, embeddingProvider),
     new ContextRouter(DEFAULT_ROUTING_CONFIG),
     new DeterministicCompressionProvider(),
     new SimpleDependencyAnalyzer(),
@@ -628,9 +578,9 @@ async function runE2EBenchmark(options: CliOptions) {
   log(`Ingested ${allChunks.length} chunks\n`);
 
   // Compute total codebase tokens for baseline comparison using the same
-  // DeterministicTokenEstimator the retrieval pipeline uses.
+  // estimateTokens the retrieval pipeline uses.
   const totalCodebaseTokens = [...fileContents.values()].reduce(
-    (sum, content) => sum + estimateTokens(content, tokenEstimator),
+    (sum, content) => sum + tokenEstimator(content),
     0
   );
   const totalCodebaseFiles = fileContents.size;
@@ -656,7 +606,7 @@ async function runE2EBenchmark(options: CliOptions) {
     for (const expectedPath of task.expectedFiles) {
       const content = fileContents.get(expectedPath);
       if (content) {
-        baselineTotalTokens += estimateTokens(content, tokenEstimator);
+        baselineTotalTokens += tokenEstimator(content);
       }
     }
 

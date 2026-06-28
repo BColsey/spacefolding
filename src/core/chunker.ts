@@ -1,13 +1,13 @@
 import { createHash, randomUUID } from 'node:crypto';
-import type { ChunkType, ContextChunk, TokenEstimator } from '../types/index.js';
+import type { ChunkType, ContextChunk } from '../types/index.js';
 import { classifyChunk } from './classifier.js';
-import { splitCodeWithTreeSitter } from './tree-sitter-chunker.js';
+import { applyOverlap, codePrefix, findImportEnd, formatCodeChunk, splitCodeWithTreeSitter } from './tree-sitter-chunker.js';
 import { splitCodeWithWebTreeSitter } from './web-tree-sitter-chunker.js';
 
 export interface ChunkingConfig {
   maxTokens: number;
   overlapTokens: number;
-  strategy: 'auto' | 'recursive' | 'code' | 'markdown' | 'semantic';
+  strategy: 'auto' | 'recursive' | 'code' | 'markdown';
 }
 
 export const DEFAULT_CHUNKING_CONFIG: ChunkingConfig = {
@@ -30,7 +30,7 @@ export function maybeSplit(
   text: string,
   tokensEstimate: number,
   config: ChunkingConfig,
-  tokenEstimator: TokenEstimator,
+  tokenEstimator: (text: string) => number,
   overrides: {
     source: string;
     type?: ChunkType;
@@ -53,7 +53,7 @@ export async function maybeSplitAsync(
   text: string,
   tokensEstimate: number,
   config: ChunkingConfig,
-  tokenEstimator: TokenEstimator,
+  tokenEstimator: (text: string) => number,
   overrides: {
     source: string;
     type?: ChunkType;
@@ -94,7 +94,7 @@ export async function maybeSplitAsync(
 function doSplit(
   text: string,
   config: ChunkingConfig,
-  tokenEstimator: TokenEstimator,
+  tokenEstimator: (text: string) => number,
   overrides: {
     source: string;
     type?: ChunkType;
@@ -116,7 +116,7 @@ function buildSplitResult(
   text: string,
   pieces: string[],
   _config: ChunkingConfig,
-  tokenEstimator: TokenEstimator,
+  tokenEstimator: (text: string) => number,
   overrides: {
     source: string;
     type?: ChunkType;
@@ -135,7 +135,7 @@ function buildSplitResult(
     timestamp: Date.now(),
     path: overrides.path,
     language: overrides.language,
-    tokensEstimate: tokenEstimator.estimate(parentText),
+    tokensEstimate: tokenEstimator(parentText),
     childrenIds: [],
     metadata: { split: true, childCount: pieces.length, strategy, contentHash: hashContent(text) },
   };
@@ -148,7 +148,7 @@ function buildSplitResult(
     timestamp: Date.now(),
     path: overrides.path,
     language: overrides.language,
-    tokensEstimate: tokenEstimator.estimate(piece),
+    tokensEstimate: tokenEstimator(piece),
     parentId,
     childrenIds: [],
     metadata: { splitIndex: index, splitTotal: pieces.length, contentHash: hashContent(piece) },
@@ -176,7 +176,7 @@ function split(
   strategy: ChunkingConfig['strategy'],
   maxTokens: number,
   overlapTokens: number,
-  tokenEstimator: TokenEstimator,
+  tokenEstimator: (text: string) => number,
   language?: string
 ): string[] {
   switch (strategy) {
@@ -184,7 +184,6 @@ function split(
       return splitCode(text, maxTokens, overlapTokens, tokenEstimator, language);
     case 'markdown':
       return splitMarkdown(text, maxTokens, overlapTokens, tokenEstimator);
-    case 'semantic':
     case 'recursive':
     default:
       return splitRecursive(text, maxTokens, overlapTokens, tokenEstimator);
@@ -197,7 +196,7 @@ function splitRecursive(
   text: string,
   maxTokens: number,
   overlapTokens: number,
-  tokenEstimator: TokenEstimator
+  tokenEstimator: (text: string) => number
 ): string[] {
   const separators = ['\n\n', '\n', '. ', '? ', '! ', '; ', ', ', ' '];
   return splitWithSeparators(text, separators, maxTokens, overlapTokens, tokenEstimator);
@@ -208,9 +207,9 @@ function splitWithSeparators(
   separators: string[],
   maxTokens: number,
   overlapTokens: number,
-  tokenEstimator: TokenEstimator
+  tokenEstimator: (text: string) => number
 ): string[] {
-  if (tokenEstimator.estimate(text) <= maxTokens) return [text];
+  if (tokenEstimator(text) <= maxTokens) return [text];
   if (separators.length === 0) return splitByChars(text, maxTokens, overlapTokens);
 
   const sep = separators[0];
@@ -222,12 +221,12 @@ function splitWithSeparators(
   for (let i = 0; i < parts.length; i++) {
     const candidate = current ? current + sep + parts[i] : parts[i];
 
-    if (tokenEstimator.estimate(candidate) <= maxTokens) {
+    if (tokenEstimator(candidate) <= maxTokens) {
       current = candidate;
     } else {
       if (current) chunks.push(current);
       // If a single part is too large, split it further
-      if (tokenEstimator.estimate(parts[i]) > maxTokens) {
+      if (tokenEstimator(parts[i]) > maxTokens) {
         const subChunks = splitWithSeparators(parts[i], remaining, maxTokens, overlapTokens, tokenEstimator);
         chunks.push(...subChunks);
         current = '';
@@ -270,7 +269,7 @@ function splitCode(
   text: string,
   maxTokens: number,
   overlapTokens: number,
-  tokenEstimator: TokenEstimator,
+  tokenEstimator: (text: string) => number,
   _language?: string
 ): string[] {
   const lines = text.split('\n');
@@ -281,7 +280,7 @@ function splitCode(
   const body = lines.slice(importEnd);
   const bodyText = body.join('\n').trim();
 
-  if (tokenEstimator.estimate(formatCodeChunk(importBlock, bodyText)) <= maxTokens) return [text];
+  if (tokenEstimator(formatCodeChunk(importBlock, bodyText)) <= maxTokens) return [text];
 
   // Split at function/class boundaries
   const segments = findCodeSegments(body);
@@ -303,23 +302,6 @@ function splitCode(
 interface CodeSegment {
   text: string;
   isBoundary: boolean;
-}
-
-function findImportEnd(lines: string[]): number {
-  let end = 0;
-  for (let i = 0; i < lines.length; i++) {
-    const trimmed = lines[i].trim();
-    if (trimmed.length === 0 && end === i) {
-      end = i + 1;
-      continue;
-    }
-    if (/^\s*(import\s|from\s|require\s*\(|#include\s|use\s)/.test(lines[i])) {
-      end = i + 1;
-    } else {
-      break;
-    }
-  }
-  return end;
 }
 
 function findCodeSegments(lines: string[]): CodeSegment[] {
@@ -392,7 +374,7 @@ function packCodeSegments(
   segments: string[],
   importBlock: string,
   maxTokens: number,
-  tokenEstimator: TokenEstimator
+  tokenEstimator: (text: string) => number
 ): string[] {
   const chunks: string[] = [];
   let current: string[] = [];
@@ -407,13 +389,13 @@ function packCodeSegments(
     if (!segment.trim()) continue;
 
     const candidate = [...current, segment].join('\n\n');
-    if (tokenEstimator.estimate(formatCodeChunk(importBlock, candidate)) <= maxTokens) {
+    if (tokenEstimator(formatCodeChunk(importBlock, candidate)) <= maxTokens) {
       current.push(segment);
       continue;
     }
 
     flushCurrent();
-    if (tokenEstimator.estimate(formatCodeChunk(importBlock, segment)) <= maxTokens) {
+    if (tokenEstimator(formatCodeChunk(importBlock, segment)) <= maxTokens) {
       current.push(segment);
       continue;
     }
@@ -429,28 +411,16 @@ function splitOversizedCodeSegment(
   segment: string,
   importBlock: string,
   maxTokens: number,
-  tokenEstimator: TokenEstimator
+  tokenEstimator: (text: string) => number
 ): string[] {
   const prefix = codePrefix(importBlock);
-  if (!prefix || tokenEstimator.estimate(prefix) >= maxTokens) {
+  if (!prefix || tokenEstimator(prefix) >= maxTokens) {
     return splitRecursive(segment, maxTokens, 0, tokenEstimator);
   }
 
-  const bodyMaxTokens = Math.max(1, maxTokens - tokenEstimator.estimate(prefix));
+  const bodyMaxTokens = Math.max(1, maxTokens - tokenEstimator(prefix));
   const pieces = splitRecursive(segment, bodyMaxTokens, 0, tokenEstimator);
   return pieces.map((piece) => formatCodeChunk(importBlock, piece));
-}
-
-function codePrefix(importBlock: string): string {
-  const trimmed = importBlock.trim();
-  return trimmed ? `${trimmed}\n\n` : '';
-}
-
-function formatCodeChunk(importBlock: string, body: string): string {
-  const prefix = codePrefix(importBlock);
-  const trimmedBody = body.trim();
-  if (!prefix) return trimmedBody;
-  return trimmedBody ? `${prefix}${trimmedBody}` : importBlock.trim();
 }
 
 function hashContent(text: string): string {
@@ -463,7 +433,7 @@ function splitMarkdown(
   text: string,
   maxTokens: number,
   overlapTokens: number,
-  tokenEstimator: TokenEstimator
+  tokenEstimator: (text: string) => number
 ): string[] {
   // Split on ## or ### headers, keep the header with the section
   const sections = text.split(/(?=^#{1,3}\s)/m);
@@ -474,12 +444,12 @@ function splitMarkdown(
 
   for (const section of sections) {
     const candidate = current ? current + '\n\n' + section.trim() : section.trim();
-    if (tokenEstimator.estimate(candidate) <= maxTokens) {
+    if (tokenEstimator(candidate) <= maxTokens) {
       current = candidate;
     } else {
       if (current) chunks.push(current);
       // If a single section is too large, split it recursively
-      if (tokenEstimator.estimate(section) > maxTokens) {
+      if (tokenEstimator(section) > maxTokens) {
         const subChunks = splitRecursive(section.trim(), maxTokens, overlapTokens, tokenEstimator);
         chunks.push(...subChunks);
         current = '';
@@ -492,32 +462,4 @@ function splitMarkdown(
   if (current) chunks.push(current);
 
   return applyOverlap(chunks, overlapTokens);
-}
-
-// ── Overlap ────────────────────────────────────────────────────
-
-function applyOverlap(
-  chunks: string[],
-  overlapTokens: number
-): string[] {
-  if (chunks.length <= 1 || overlapTokens <= 0) return chunks;
-
-  const result: string[] = [];
-  for (let i = 0; i < chunks.length; i++) {
-    let chunk = chunks[i];
-    if (i > 0) {
-      // Prepend overlap from previous chunk
-      const prev = chunks[i - 1];
-      const overlapChars = overlapTokens * 4;
-      const overlap = prev.slice(-overlapChars);
-      const lastNewline = overlap.indexOf('\n');
-      const trimmedOverlap = lastNewline >= 0 ? overlap.slice(lastNewline + 1) : overlap;
-      if (trimmedOverlap.trim()) {
-        chunk = `[…]\n${trimmedOverlap}${chunk}`;
-      }
-    }
-    result.push(chunk);
-  }
-
-  return result;
 }

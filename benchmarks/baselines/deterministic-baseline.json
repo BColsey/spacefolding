@@ -8,43 +8,43 @@
   "margin": 0.03,
   "strategies": {
     "structural": {
-      "recallAt10": 0.885965,
-      "recallAt20": 0.947368,
+      "recallAt10": 0.868421,
+      "recallAt20": 0.929825,
       "hitsAt1": 0.526316
     },
     "fts": {
-      "recallAt10": 0.675439,
+      "recallAt10": 0.631579,
       "recallAt20": 0.929825,
-      "hitsAt1": 0.210526
+      "hitsAt1": 0.157895
     },
     "bm25": {
-      "recallAt10": 0.662281,
-      "recallAt20": 0.842105,
-      "hitsAt1": 0.315789
+      "recallAt10": 0.614035,
+      "recallAt20": 0.789474,
+      "hitsAt1": 0.210526
     },
     "bm25body": {
-      "recallAt10": 0.557018,
-      "recallAt20": 0.723684,
+      "recallAt10": 0.526316,
+      "recallAt20": 0.684211,
       "hitsAt1": 0.210526
     },
     "keyword": {
-      "recallAt10": 0.837719,
-      "recallAt20": 0.916667,
-      "hitsAt1": 0.368421
+      "recallAt10": 0.798246,
+      "recallAt20": 0.912281,
+      "hitsAt1": 0.421053
     },
     "vector": {
-      "recallAt10": 0.052632,
-      "recallAt20": 0.052632,
-      "hitsAt1": 0.052632
+      "recallAt10": 0.122807,
+      "recallAt20": 0.122807,
+      "hitsAt1": 0.157895
     },
     "symbol-only": {
-      "recallAt10": 0.70614,
-      "recallAt20": 0.70614,
-      "hitsAt1": 0.210526
+      "recallAt10": 0.675439,
+      "recallAt20": 0.675439,
+      "hitsAt1": 0.157895
     },
     "path-match": {
-      "recallAt10": 0.442982,
-      "recallAt20": 0.442982,
+      "recallAt10": 0.447368,
+      "recallAt20": 0.447368,
       "hitsAt1": 0.263158
     }
   }

@@ -20,6 +20,7 @@ import { performance } from 'node:perf_hooks';
 import { fileURLToPath } from 'node:url';
 import type { RetrievalStrategy } from '../src/types/index.js';
 import { RETRIEVAL_STRATEGIES } from '../src/types/index.js';
+import { errorMessage, isRecord, requireTaskString } from './dataset-loaders.js';
 import { projectRelativePath, walkBenchmarkSourceFiles } from './source-files.js';
 import { createBenchmarkSqliteArtifact } from './temp-artifacts.js';
 
@@ -108,25 +109,6 @@ function parsePositiveInt(value: string, name: string): number {
   return parsed;
 }
 
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value);
-}
-
-function requireTaskString(
-  task: Record<string, unknown>,
-  field: string,
-  index: number,
-  datasetPath: string
-): string {
-  const value = task[field];
-  if (typeof value !== 'string' || value.length === 0) {
-    throw new Error(
-      `Profiler dataset task ${index + 1} field ${field} must be a non-empty string: ${datasetPath}`
-    );
-  }
-  return value;
-}
-
 export function parseProfileDataset(data: unknown, datasetPath: string): BenchmarkDataset {
   if (!isRecord(data) || !Array.isArray(data.tasks)) {
     throw new Error(`Profiler dataset must contain a tasks array: ${datasetPath}`);
@@ -141,15 +123,11 @@ export function parseProfileDataset(data: unknown, datasetPath: string): Benchma
         throw new Error(`Profiler dataset task ${index + 1} must be an object: ${datasetPath}`);
       }
       return {
-        id: requireTaskString(task, 'id', index, datasetPath),
-        task: requireTaskString(task, 'task', index, datasetPath),
+        id: requireTaskString('Profiler', task, 'id', index, datasetPath),
+        task: requireTaskString('Profiler', task, 'task', index, datasetPath),
       };
     }),
   };
-}
-
-function errorMessage(error: unknown): string {
-  return error instanceof Error ? error.message : String(error);
 }
 
 export function loadProfileDataset(datasetPath: string): BenchmarkDataset {
@@ -203,8 +181,8 @@ async function main(argv = process.argv.slice(2)): Promise<void> {
     if (!options.json) console.log(...args);
   };
 
-  const { createRepository } = await import('../dist/storage/repository.js');
-  const { DeterministicTokenEstimator } = await import('../dist/providers/token-estimator.js');
+  const { SQLiteRepository } = await import('../dist/storage/repository.js');
+  const { estimateTokens } = await import('../dist/providers/token-estimator.js');
   const { DeterministicEmbeddingProvider } = await import('../dist/providers/deterministic-embedding.js');
   const { DeterministicCompressionProvider } = await import('../dist/providers/deterministic-compression.js');
   const { SimpleDependencyAnalyzer } = await import('../dist/providers/dependency-analyzer.js');
@@ -216,12 +194,12 @@ async function main(argv = process.argv.slice(2)): Promise<void> {
   const dbArtifact = createBenchmarkSqliteArtifact('profile');
   const dbPath = dbArtifact.path;
 
-  const storage = createRepository(dbPath);
-  const tokenEstimator = new DeterministicTokenEstimator();
+  const storage = new SQLiteRepository(dbPath);
+  const tokenEstimator = estimateTokens;
   const embeddingProvider = new DeterministicEmbeddingProvider();
   const pipeline = new PipelineOrchestrator(
     storage,
-    new ContextScorer(DEFAULT_ROUTING_CONFIG, embeddingProvider, tokenEstimator),
+    new ContextScorer(DEFAULT_ROUTING_CONFIG, embeddingProvider),
     new ContextRouter(DEFAULT_ROUTING_CONFIG),
     new DeterministicCompressionProvider(),
     new SimpleDependencyAnalyzer(),

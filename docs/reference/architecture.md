@@ -39,7 +39,7 @@ flowchart TB
 | --- | --- |
 | `src/main.ts` | CLI entrypoint. |
 | `src/cli/` | Commander.js commands and import/export helpers. |
-| `src/core/` | Chunking, classification, scoring, routing, retrieval, query planning, file watching, and git-aware logic. |
+| `src/core/` | Chunking, classification, scoring, routing, retrieval, query planning, and file watching. |
 | `src/pipeline/` | End-to-end orchestration for ingest, score, route, compress, retrieve, and persist. |
 | `src/providers/` | Embeddings, compression providers, symbol extraction, token estimation, and dependency analysis. |
 | `src/storage/` | SQLite schema, migrations, repository, FTS5, code structure, and vector index cache. |

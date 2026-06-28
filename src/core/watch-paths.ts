@@ -48,7 +48,7 @@ export function loadGitignorePatterns(root: string): string[] {
 }
 
 /** True if `filePath` is itself a symlink (lstat, so it does NOT follow). */
-export function isSymlinkPath(filePath: string): boolean {
+function isSymlinkPath(filePath: string): boolean {
   try {
     return lstatSync(filePath).isSymbolicLink();
   } catch {

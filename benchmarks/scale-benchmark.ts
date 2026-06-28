@@ -15,7 +15,7 @@
 import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { join, relative } from 'node:path';
 import { createRequire } from 'node:module';
-import { createRepository } from '../src/storage/repository.js';
+import { SQLiteRepository } from '../src/storage/repository.js';
 
 const CODE_EXT = new Set(['.ts', '.tsx', '.js', '.jsx', '.mjs', '.py', '.rs', '.go', '.java', '.kt', '.rb', '.php', '.c', '.cc', '.cpp', '.h', '.hpp', '.cs', '.swift', '.scala']);
 
@@ -60,7 +60,7 @@ async function main() {
 
   // Cold ingest
   const coldStart = Date.now();
-  const repo = createRepository(dbPath);
+  const repo = new SQLiteRepository(dbPath);
   let chunks = 0;
   let dim = 0;
   for (const file of files) {
@@ -82,7 +82,7 @@ async function main() {
   // Reopen — this is the P4 payoff: must NOT rebuild vec0 (rebuildCount stays at 1).
   repo.close();
   const reopenStart = Date.now();
-  const reopened = createRepository(dbPath);
+  const reopened = new SQLiteRepository(dbPath);
   reopened.initVectorIndex(dim);
   const reopenMs = Date.now() - reopenStart;
   const rebuildCount = reopened.getVectorIndexRebuildCount();

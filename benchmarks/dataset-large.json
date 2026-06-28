@@ -226,8 +226,7 @@
         "src/core/budget.ts",
         "benchmarks/fixtures/python/cache.py",
         "src/main.ts",
-        "src/providers/symbol-extractor.ts",
-        "src/providers/index.ts"
+        "src/providers/symbol-extractor.ts"
       ],
       "relevant_types": [
         "code"
@@ -327,7 +326,6 @@
       "intent": "code_search",
       "relevant_files": [
         "src/core/chunker.ts",
-        "src/core/git-aware.ts",
         "src/core/scorer.ts"
       ],
       "relevant_types": [
@@ -446,90 +444,6 @@
       "source": "generated"
     },
     {
-      "id": "G022",
-      "task": "grep for classifyChunks",
-      "intent": "code_search",
-      "relevant_files": [
-        "src/core/classifier.ts",
-        "src/pipeline/orchestrator.ts",
-        "src/core/index.ts",
-        "src/storage/index.ts",
-        "src/providers/index.ts"
-      ],
-      "relevant_types": [
-        "code"
-      ],
-      "relevant_keywords": [
-        "classifyChunks",
-        "function",
-        "grep",
-        "classifychunks"
-      ],
-      "difficulty": "hard",
-      "source": "generated"
-    },
-    {
-      "id": "G023",
-      "task": "grep for parseGitDiff",
-      "intent": "code_search",
-      "relevant_files": [
-        "src/core/git-aware.ts"
-      ],
-      "relevant_types": [
-        "code"
-      ],
-      "relevant_keywords": [
-        "parseGitDiff",
-        "function",
-        "grep",
-        "parsegitdiff"
-      ],
-      "difficulty": "easy",
-      "source": "generated"
-    },
-    {
-      "id": "G024",
-      "task": "find where scoreGitChanges is used",
-      "intent": "code_search",
-      "relevant_files": [
-        "src/core/git-aware.ts",
-        "src/core/budget.ts",
-        "src/core/tree-sitter-chunker.ts"
-      ],
-      "relevant_types": [
-        "code"
-      ],
-      "relevant_keywords": [
-        "scoreGitChanges",
-        "function",
-        "find",
-        "where",
-        "scoregitchanges",
-        "used"
-      ],
-      "difficulty": "medium",
-      "source": "generated"
-    },
-    {
-      "id": "G025",
-      "task": "find the getRecentGitChanges function",
-      "intent": "code_search",
-      "relevant_files": [
-        "src/core/git-aware.ts"
-      ],
-      "relevant_types": [
-        "code"
-      ],
-      "relevant_keywords": [
-        "getRecentGitChanges",
-        "function",
-        "find",
-        "getrecentgitchanges"
-      ],
-      "difficulty": "easy",
-      "source": "generated"
-    },
-    {
       "id": "G026",
       "task": "find the ContextIngester class",
       "intent": "code_search",
@@ -619,8 +533,7 @@
         "src/core/query-planner.ts",
         "src/storage/index.ts",
         "src/providers/llmlingua-compression.ts",
-        "src/core/budget.ts",
-        "src/core/git-aware.ts"
+        "src/core/budget.ts"
       ],
       "relevant_types": [
         "code"
@@ -729,7 +642,6 @@
       "relevant_files": [
         "src/core/query-planner.ts",
         "benchmarks/fixtures/java/src/main/java/com/example/AuthController.java",
-        "src/storage/current-version.ts",
         "src/core/chunker.ts",
         "src/providers/gpu-embedding.ts"
       ],
@@ -981,8 +893,7 @@
         "src/core/retriever.ts",
         "src/storage/vector-index.ts",
         "benchmarks/fixtures/javascript/listeners.js",
-        "src/core/router.ts",
-        "src/storage/current-version.ts"
+        "src/core/router.ts"
       ],
       "relevant_types": [
         "code"
@@ -1071,7 +982,6 @@
       "intent": "code_search",
       "relevant_files": [
         "src/core/router.ts",
-        "src/core/git-aware.ts",
         "src/core/retriever.ts"
       ],
       "relevant_types": [
@@ -1106,29 +1016,6 @@
         "used"
       ],
       "difficulty": "easy",
-      "source": "generated"
-    },
-    {
-      "id": "G053",
-      "task": "find where resetTreeSitterChunker is used",
-      "intent": "code_search",
-      "relevant_files": [
-        "src/core/tree-sitter-chunker.ts",
-        "src/core/classifier.ts",
-        "src/core/retrieval-policy.ts"
-      ],
-      "relevant_types": [
-        "code"
-      ],
-      "relevant_keywords": [
-        "resetTreeSitterChunker",
-        "function",
-        "find",
-        "where",
-        "resettreesitterchunker",
-        "used"
-      ],
-      "difficulty": "medium",
       "source": "generated"
     },
     {
@@ -1710,7 +1597,6 @@
         "src/core/chunker.ts",
         "src/cli/index.ts",
         "benchmarks/fixtures/typescript/auth-service.ts",
-        "src/core/git-aware.ts",
         "src/types/index.ts"
       ],
       "relevant_types": [
@@ -1790,91 +1676,6 @@
       "source": "generated"
     },
     {
-      "id": "G083",
-      "task": "there is an error in the classifyChunks function",
-      "intent": "debug",
-      "relevant_files": [
-        "src/core/classifier.ts",
-        "src/core/index.ts",
-        "src/core/ingester.ts"
-      ],
-      "relevant_types": [
-        "code"
-      ],
-      "relevant_keywords": [
-        "classifyChunks",
-        "function",
-        "there",
-        "error",
-        "classifychunks"
-      ],
-      "difficulty": "medium",
-      "source": "generated"
-    },
-    {
-      "id": "G084",
-      "task": "the parseGitDiff function throws an exception",
-      "intent": "debug",
-      "relevant_files": [
-        "src/core/git-aware.ts",
-        "src/core/retriever.ts",
-        "src/core/ingester.ts"
-      ],
-      "relevant_types": [
-        "code"
-      ],
-      "relevant_keywords": [
-        "parseGitDiff",
-        "function",
-        "parsegitdiff",
-        "throws",
-        "exception"
-      ],
-      "difficulty": "medium",
-      "source": "generated"
-    },
-    {
-      "id": "G085",
-      "task": "there is an error in the scoreGitChanges function",
-      "intent": "debug",
-      "relevant_files": [
-        "src/core/git-aware.ts",
-        "src/core/watcher.ts",
-        "src/core/scorer.ts"
-      ],
-      "relevant_types": [
-        "code"
-      ],
-      "relevant_keywords": [
-        "scoreGitChanges",
-        "function",
-        "there",
-        "error",
-        "scoregitchanges"
-      ],
-      "difficulty": "medium",
-      "source": "generated"
-    },
-    {
-      "id": "G086",
-      "task": "debug the getRecentGitChanges function",
-      "intent": "debug",
-      "relevant_files": [
-        "src/core/git-aware.ts"
-      ],
-      "relevant_types": [
-        "code"
-      ],
-      "relevant_keywords": [
-        "getRecentGitChanges",
-        "function",
-        "debug",
-        "getrecentgitchanges"
-      ],
-      "difficulty": "easy",
-      "source": "generated"
-    },
-    {
       "id": "G087",
       "task": "debug the ContextIngester function",
       "intent": "debug",
@@ -1945,8 +1746,7 @@
       "intent": "debug",
       "relevant_files": [
         "src/core/query-planner.ts",
-        "src/core/watcher.ts",
-        "src/core/git-aware.ts"
+        "src/core/watcher.ts"
       ],
       "relevant_types": [
         "code"
@@ -2398,8 +2198,7 @@
       "intent": "debug",
       "relevant_files": [
         "src/core/router.ts",
-        "src/core/query-planner.ts",
-        "src/core/git-aware.ts"
+        "src/core/query-planner.ts"
       ],
       "relevant_types": [
         "code"
@@ -2456,31 +2255,6 @@
         "values"
       ],
       "difficulty": "medium",
-      "source": "generated"
-    },
-    {
-      "id": "G114",
-      "task": "resetTreeSitterChunker is returning wrong values",
-      "intent": "debug",
-      "relevant_files": [
-        "src/core/tree-sitter-chunker.ts",
-        "src/cli/index.ts",
-        "src/core/chunker.ts",
-        "src/providers/index.ts",
-        "src/core/ingester.ts"
-      ],
-      "relevant_types": [
-        "code"
-      ],
-      "relevant_keywords": [
-        "resetTreeSitterChunker",
-        "function",
-        "resettreesitterchunker",
-        "returning",
-        "wrong",
-        "values"
-      ],
-      "difficulty": "hard",
       "source": "generated"
     },
     {
@@ -2577,7 +2351,6 @@
       "intent": "debug",
       "relevant_files": [
         "src/pipeline/orchestrator.ts",
-        "src/core/git-aware.ts",
         "src/core/router.ts",
         "src/core/tree-sitter-chunker.ts",
         "src/core/budget.ts"
@@ -2731,7 +2504,6 @@
       "relevant_files": [
         "src/providers/deterministic-embedding.ts",
         "src/core/query-planner.ts",
-        "src/storage/current-version.ts",
         "src/mcp/server.ts",
         "benchmarks/fixtures/python/cache.py"
       ],
@@ -2806,8 +2578,7 @@
       "intent": "explain",
       "relevant_files": [
         "src/storage/schema.ts",
-        "src/storage/repository.ts",
-        "src/storage/current-version.ts"
+        "src/storage/repository.ts"
       ],
       "relevant_types": [
         "code",
@@ -3017,7 +2788,6 @@
       "relevant_files": [
         "src/core/budget.ts",
         "src/pipeline/orchestrator.ts",
-        "src/storage/current-version.ts",
         "benchmarks/fixtures/rust/src/tokens.rs",
         "src/core/classifier.ts"
       ],
@@ -3044,8 +2814,7 @@
         "src/core/budget.ts",
         "src/mcp/index.ts",
         "benchmarks/fixtures/javascript/event-bus.js",
-        "src/providers/dependency-analyzer.ts",
-        "src/providers/index.ts"
+        "src/providers/dependency-analyzer.ts"
       ],
       "relevant_types": [
         "code"
@@ -3219,7 +2988,6 @@
       "intent": "explain",
       "relevant_files": [
         "src/core/chunker.ts",
-        "src/core/git-aware.ts",
         "src/core/ingester.ts"
       ],
       "relevant_types": [
@@ -3241,7 +3009,6 @@
       "intent": "explain",
       "relevant_files": [
         "src/core/classifier.ts",
-        "src/core/git-aware.ts",
         "src/pipeline/index.ts",
         "benchmarks/fixtures/java/src/main/java/com/example/tokens/TokenVerifier.java",
         "benchmarks/fixtures/go/auth/service.go"
@@ -3256,95 +3023,6 @@
         "classifychunk"
       ],
       "difficulty": "hard",
-      "source": "generated"
-    },
-    {
-      "id": "G149",
-      "task": "what does classifyChunks do",
-      "intent": "explain",
-      "relevant_files": [
-        "src/core/classifier.ts"
-      ],
-      "relevant_types": [
-        "code"
-      ],
-      "relevant_keywords": [
-        "classifyChunks",
-        "function",
-        "what",
-        "does",
-        "classifychunks"
-      ],
-      "difficulty": "easy",
-      "source": "generated"
-    },
-    {
-      "id": "G150",
-      "task": "what does parseGitDiff do",
-      "intent": "explain",
-      "relevant_files": [
-        "src/core/git-aware.ts",
-        "src/core/budget.ts",
-        "src/core/query-planner.ts"
-      ],
-      "relevant_types": [
-        "code"
-      ],
-      "relevant_keywords": [
-        "parseGitDiff",
-        "function",
-        "what",
-        "does",
-        "parsegitdiff"
-      ],
-      "difficulty": "medium",
-      "source": "generated"
-    },
-    {
-      "id": "G151",
-      "task": "explain the scoreGitChanges function",
-      "intent": "explain",
-      "relevant_files": [
-        "src/core/git-aware.ts",
-        "src/core/chunker.ts",
-        "src/storage/vector-index.ts",
-        "src/types/index.ts",
-        "src/providers/index.ts"
-      ],
-      "relevant_types": [
-        "code"
-      ],
-      "relevant_keywords": [
-        "scoreGitChanges",
-        "function",
-        "explain",
-        "scoregitchanges"
-      ],
-      "difficulty": "hard",
-      "source": "generated"
-    },
-    {
-      "id": "G152",
-      "task": "understand how getRecentGitChanges interacts with the system",
-      "intent": "explain",
-      "relevant_files": [
-        "src/core/git-aware.ts",
-        "src/core/watcher.ts",
-        "src/core/retrieval-policy.ts"
-      ],
-      "relevant_types": [
-        "code"
-      ],
-      "relevant_keywords": [
-        "getRecentGitChanges",
-        "function",
-        "understand",
-        "getrecentgitchanges",
-        "interacts",
-        "with",
-        "system"
-      ],
-      "difficulty": "medium",
       "source": "generated"
     },
     {
@@ -3393,8 +3071,7 @@
       "intent": "explain",
       "relevant_files": [
         "src/core/query-planner.ts",
-        "src/core/scorer.ts",
-        "src/core/git-aware.ts"
+        "src/core/scorer.ts"
       ],
       "relevant_types": [
         "code"
@@ -3527,8 +3204,7 @@
         "src/core/query-planner.ts",
         "src/providers/deterministic-compression.ts",
         "benchmarks/fixtures/python/storage/backend.py",
-        "src/core/ingester.ts",
-        "src/providers/index.ts"
+        "src/core/ingester.ts"
       ],
       "relevant_types": [
         "code"
@@ -3696,7 +3372,6 @@
       "intent": "explain",
       "relevant_files": [
         "src/core/retrieval-policy.ts",
-        "src/core/git-aware.ts",
         "src/core/classifier.ts"
       ],
       "relevant_types": [
@@ -3843,7 +3518,6 @@
         "src/core/retriever.ts",
         "src/storage/vector-index.ts",
         "src/providers/symbol-extractor.ts",
-        "src/storage/current-version.ts",
         "src/providers/gpu-embedding.ts"
       ],
       "relevant_types": [
@@ -3925,25 +3599,6 @@
       "source": "generated"
     },
     {
-      "id": "G180",
-      "task": "explain the resetTreeSitterChunker function",
-      "intent": "explain",
-      "relevant_files": [
-        "src/core/tree-sitter-chunker.ts"
-      ],
-      "relevant_types": [
-        "code"
-      ],
-      "relevant_keywords": [
-        "resetTreeSitterChunker",
-        "function",
-        "explain",
-        "resettreesitterchunker"
-      ],
-      "difficulty": "easy",
-      "source": "generated"
-    },
-    {
       "id": "G181",
       "task": "understand how splitCodeWithTreeSitter interacts with the system",
       "intent": "explain",
@@ -3951,7 +3606,6 @@
         "src/core/tree-sitter-chunker.ts",
         "src/providers/llmlingua-compression.ts",
         "src/providers/symbol-extractor.ts",
-        "src/storage/current-version.ts",
         "benchmarks/fixtures/python/storage/backend.py"
       ],
       "relevant_types": [
@@ -4063,7 +3717,6 @@
         "src/pipeline/orchestrator.ts",
         "src/core/retrieval-policy.ts",
         "src/providers/llmlingua-compression.ts",
-        "src/core/git-aware.ts",
         "src/providers/token-estimator.ts"
       ],
       "relevant_types": [
@@ -4152,8 +3805,7 @@
       "relevant_files": [
         "src/providers/deterministic-embedding.ts",
         "src/providers/local-embedding.ts",
-        "src/types/index.ts",
-        "src/providers/index.ts"
+        "src/types/index.ts"
       ],
       "relevant_types": [
         "code",
@@ -4382,9 +4034,7 @@
       "intent": "implement",
       "relevant_files": [
         "src/core/budget.ts",
-        "src/storage/current-version.ts",
         "src/core/chunker.ts",
-        "src/core/git-aware.ts",
         "src/core/router.ts"
       ],
       "relevant_types": [
@@ -4451,7 +4101,6 @@
       "intent": "implement",
       "relevant_files": [
         "src/core/chunker.ts",
-        "src/core/git-aware.ts",
         "src/core/tree-sitter-chunker.ts"
       ],
       "relevant_types": [
@@ -4572,94 +4221,6 @@
         "features"
       ],
       "difficulty": "easy",
-      "source": "generated"
-    },
-    {
-      "id": "G209",
-      "task": "add tests for classifyChunks",
-      "intent": "implement",
-      "relevant_files": [
-        "src/core/classifier.ts",
-        "src/providers/llmlingua-compression.ts",
-        "benchmarks/fixtures/java/src/main/java/com/example/AuthController.java",
-        "src/web/server.ts",
-        "src/providers/deterministic-reranker.ts"
-      ],
-      "relevant_types": [
-        "code"
-      ],
-      "relevant_keywords": [
-        "classifyChunks",
-        "function",
-        "tests",
-        "classifychunks"
-      ],
-      "difficulty": "hard",
-      "source": "generated"
-    },
-    {
-      "id": "G210",
-      "task": "add tests for parseGitDiff",
-      "intent": "implement",
-      "relevant_files": [
-        "src/core/git-aware.ts",
-        "src/providers/token-estimator.ts",
-        "src/core/classifier.ts",
-        "src/mcp/index.ts",
-        "src/providers/llmlingua-compression.ts"
-      ],
-      "relevant_types": [
-        "code"
-      ],
-      "relevant_keywords": [
-        "parseGitDiff",
-        "function",
-        "tests",
-        "parsegitdiff"
-      ],
-      "difficulty": "hard",
-      "source": "generated"
-    },
-    {
-      "id": "G211",
-      "task": "extend scoreGitChanges to support new features",
-      "intent": "implement",
-      "relevant_files": [
-        "src/core/git-aware.ts"
-      ],
-      "relevant_types": [
-        "code"
-      ],
-      "relevant_keywords": [
-        "scoreGitChanges",
-        "function",
-        "extend",
-        "scoregitchanges",
-        "support",
-        "features"
-      ],
-      "difficulty": "easy",
-      "source": "generated"
-    },
-    {
-      "id": "G212",
-      "task": "add caching to getRecentGitChanges",
-      "intent": "implement",
-      "relevant_files": [
-        "src/core/git-aware.ts",
-        "src/core/watcher.ts",
-        "src/core/retriever.ts"
-      ],
-      "relevant_types": [
-        "code"
-      ],
-      "relevant_keywords": [
-        "getRecentGitChanges",
-        "function",
-        "caching",
-        "getrecentgitchanges"
-      ],
-      "difficulty": "medium",
       "source": "generated"
     },
     {
@@ -4931,7 +4492,6 @@
       "intent": "implement",
       "relevant_files": [
         "src/core/retrieval-policy.ts",
-        "src/core/git-aware.ts",
         "src/core/index.ts"
       ],
       "relevant_types": [
@@ -4953,7 +4513,6 @@
       "relevant_files": [
         "src/core/retrieval-policy.ts",
         "src/types/index.ts",
-        "src/providers/index.ts",
         "src/core/query-planner.ts",
         "src/core/index.ts"
       ],
@@ -5169,7 +4728,6 @@
         "src/core/retriever.ts",
         "src/providers/local-embedding.ts",
         "benchmarks/fixtures/java/src/main/java/com/example/AuthController.java",
-        "src/providers/index.ts",
         "src/providers/gpu-embedding.ts"
       ],
       "relevant_types": [
@@ -5252,36 +4810,12 @@
       "source": "generated"
     },
     {
-      "id": "G240",
-      "task": "extend resetTreeSitterChunker to support new features",
-      "intent": "implement",
-      "relevant_files": [
-        "src/core/tree-sitter-chunker.ts",
-        "src/core/scorer.ts",
-        "src/core/retrieval-policy.ts"
-      ],
-      "relevant_types": [
-        "code"
-      ],
-      "relevant_keywords": [
-        "resetTreeSitterChunker",
-        "function",
-        "extend",
-        "resettreesitterchunker",
-        "support",
-        "features"
-      ],
-      "difficulty": "medium",
-      "source": "generated"
-    },
-    {
       "id": "G241",
       "task": "extend splitCodeWithTreeSitter to support new features",
       "intent": "implement",
       "relevant_files": [
         "src/core/tree-sitter-chunker.ts",
-        "src/core/scorer.ts",
-        "src/core/git-aware.ts"
+        "src/core/scorer.ts"
       ],
       "relevant_types": [
         "code"
@@ -5364,8 +4898,7 @@
         "src/pipeline/orchestrator.ts",
         "benchmarks/fixtures/java/src/main/java/com/example/AuthController.java",
         "src/providers/symbol-extractor.ts",
-        "benchmarks/fixtures/javascript/event-bus.js",
-        "src/providers/index.ts"
+        "benchmarks/fixtures/javascript/event-bus.js"
       ],
       "relevant_types": [
         "code"

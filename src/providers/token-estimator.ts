@@ -1,12 +1,3 @@
-import type { TokenEstimator } from '../types/index.js';
-
-export class DeterministicTokenEstimator implements TokenEstimator {
-  estimate(text: string): number {
-    if (!text) return 0;
-    return Math.ceil(text.length / 4);
-  }
-
-  estimateBatch(texts: string[]): number[] {
-    return texts.map((t) => this.estimate(t));
-  }
-}
+// ponytail: was an interface + class + dead estimateBatch; one impl, one formula (len/4).
+export const estimateTokens = (text: string): number =>
+  text ? Math.ceil(text.length / 4) : 0;

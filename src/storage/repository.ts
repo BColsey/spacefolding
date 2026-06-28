@@ -8,18 +8,16 @@ import type {
   CompressionResult,
   StructuralQuery,
   StructuralSearchResult,
-  StorageProvider,
 } from '../types/index.js';
 import { randomUUID } from 'node:crypto';
 import Database from 'better-sqlite3';
 import { mkdirSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { MIGRATIONS, CURRENT_VERSION } from './schema.js';
-import { cosineSimilarity } from '../providers/deterministic-embedding.js';
 import type { VectorIndex } from './vector-index.js';
 import { BruteForceVectorIndex, tryCreateSqliteVecIndex, VEC_META_TABLE } from './vector-index.js';
 
-export class SQLiteRepository implements StorageProvider {
+export class SQLiteRepository {
   private db: Database.Database;
   private vectorIndex: VectorIndex | null = null;
 
@@ -34,14 +32,8 @@ export class SQLiteRepository implements StorageProvider {
     // retries for up to 5s before giving up. Set first, before any migration
     // write, so the very first transaction is already protected.
     this.db.pragma('busy_timeout = 5000');
-  }
 
-  /** Read a connection-level PRAGMA value (e.g. 'busy_timeout'). Diagnostics/tests. */
-  pragma(name: string): unknown {
-    return this.db.pragma(name, { simple: true });
-  }
-
-  init(): void {
+    // Migrations run at construction. The version-gated loop is idempotent.
     const userVersion = this.db.pragma('user_version', { simple: true }) as number;
     for (const migration of MIGRATIONS) {
       if (migration.version > userVersion) {
@@ -51,6 +43,11 @@ export class SQLiteRepository implements StorageProvider {
       }
     }
     this.db.pragma(`user_version = ${CURRENT_VERSION}`);
+  }
+
+  /** Read a connection-level PRAGMA value (e.g. 'busy_timeout'). Diagnostics/tests. */
+  pragma(name: string): unknown {
+    return this.db.pragma(name, { simple: true });
   }
 
   /** Initialise the vector index. Tries sqlite-vec first, falls back to in-memory brute-force. */
@@ -164,10 +161,6 @@ export class SQLiteRepository implements StorageProvider {
     return rows.map(rowToChunk);
   }
 
-  updateChunk(chunk: ContextChunk): void {
-    this.storeChunk(chunk); // INSERT OR REPLACE
-  }
-
   deleteChunk(id: string): void {
     this.deleteCodeStructure(id);
     this.deleteEmbedding(id);
@@ -260,20 +253,6 @@ export class SQLiteRepository implements StorageProvider {
       count: number;
     };
     return row.count;
-  }
-
-  /** Find a chunk by a key-value pair in its JSON metadata */
-  findChunkByMetadata(key: string, value: string): ContextChunk | null {
-    const rows = this.db
-      .prepare('SELECT * FROM chunks')
-      .all() as Row[];
-    for (const row of rows) {
-      try {
-        const meta = JSON.parse(row.metadata);
-        if (meta[key] === value) return rowToChunk(row);
-      } catch { continue; }
-    }
-    return null;
   }
 
   /** Find a previously ingested chunk by content hash, scoped by path for files. */
@@ -645,30 +624,13 @@ export class SQLiteRepository implements StorageProvider {
     return { embedding: Array.from(float32), model: row.model };
   }
 
-  /** Vector similarity search — uses the ANN index if available, otherwise falls back to brute-force */
+  /** Vector similarity search via the ANN index (sqlite-vec, or in-memory brute-force initialized by initVectorIndex). */
   searchByVector(queryEmbedding: number[], topK: number = 50): { chunkId: string; score: number }[] {
     if (queryEmbedding.length === 0) return [];
     if (!this.vectorIndex || this.vectorIndex.dimensions() !== queryEmbedding.length) {
       this.initVectorIndex(queryEmbedding.length);
     }
-    if (this.vectorIndex) {
-      return this.vectorIndex.search(queryEmbedding, topK);
-    }
-
-    // Legacy brute-force: loads ALL embeddings from DB each time
-    const rows = this.db
-      .prepare('SELECT chunkId, embedding, dimensions FROM chunk_embeddings')
-      .all() as Array<{ chunkId: string; embedding: Buffer; dimensions: number }>;
-
-    const results: { chunkId: string; score: number }[] = [];
-    for (const row of rows) {
-      const vec = Array.from(new Float32Array(row.embedding.buffer, row.embedding.byteOffset, row.dimensions));
-      const score = cosineSimilarity(queryEmbedding, vec);
-      results.push({ chunkId: row.chunkId, score });
-    }
-
-    results.sort((a, b) => b.score - a.score);
-    return results.slice(0, topK);
+    return this.vectorIndex!.search(queryEmbedding, topK);
   }
 
   /** Check if embeddings exist for a model */
@@ -939,10 +901,4 @@ function commonPrefixLength(a: string, b: string): number {
   let count = 0;
   while (count < max && a[count] === b[count]) count++;
   return count;
-}
-
-export function createRepository(dbPath?: string): SQLiteRepository {
-  const repo = new SQLiteRepository(dbPath);
-  repo.init();
-  return repo;
 }

@@ -10,7 +10,6 @@ export interface QueryPlan {
   maxHops: number;
   tokenBudgetRatio: number; // fraction of max tokens to use
   complexity: 'narrow' | 'moderate' | 'broad'; // query scope estimate
-  structuralQuery: StructuralQuery;
   recommendedTopK: number;
 }
 
@@ -263,7 +262,6 @@ export function planQuery(query: string): QueryPlan {
   const intent = detectIntent(query);
   const expandedTerms = expandQuery(query);
   const complexity = estimateComplexity(query, expandedTerms);
-  const structuralQuery = parseStructuralQuery(query);
 
   // Strategy is adaptive based on the embedding provider — see getAdaptiveStrategy
   // for the honest, commit-derived justification (gpu → calibrated structural
@@ -277,7 +275,6 @@ export function planQuery(query: string): QueryPlan {
     maxHops: 0,
     tokenBudgetRatio,
     complexity,
-    structuralQuery,
     recommendedTopK: adaptiveTopK(intent, complexity),
   };
 }
