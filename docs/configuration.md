@@ -40,6 +40,7 @@ Spacefolding is configured with environment variables. The default Docker setup 
 | `SPACEFOLDING_DISABLE_AST_SUBPROCESS` | unset | Set to `1` to disable AST subprocess indexing. |
 | `WEB_PORT` | `0` | Web UI port. `0` disables the web UI. |
 | `WEB_HOST` | `127.0.0.1` | Web UI bind address. Use `0.0.0.0` for Docker exposure. |
+| `SPACEFOLDING_BIND_HOST` | `127.0.0.1` in Compose | Host interface for Docker-published ports. Set `0.0.0.0` only when you intentionally want LAN exposure. |
 | `TRANSPORT` | `stdio` | MCP transport: `stdio` or `sse`. |
 | `PORT` | `3000` | SSE transport port. |
 | `MAX_CHUNKS` | `10000` | Max chunk count before oldest chunks are evicted. |
@@ -138,6 +139,8 @@ node dist/main.js serve
 The subprocess communicates with the Node process over JSON-RPC on stdin/stdout. The
 first run downloads the model into the HuggingFace cache (multi-hundred-MB), so it is
 not used in CI/tests — the deterministic provider is used there instead.
+The npm package ships the runtime Python sidecar scripts; Python model packages
+remain optional user-installed dependencies.
 
 ### Deterministic Fallback
 
@@ -252,6 +255,13 @@ WEB_PORT=8080
 WEB_HOST=0.0.0.0
 ```
 
+The included Compose file publishes the port on `127.0.0.1` by default. To expose
+it beyond the local machine, run:
+
+```bash
+SPACEFOLDING_BIND_HOST=0.0.0.0 docker compose up --build
+```
+
 Then open `http://127.0.0.1:8080`.
 
 ## MCP Transport
@@ -314,8 +324,8 @@ services:
       - ./data:/app/data
       - ./workspace:/workspace:ro
     ports:
-      - "3000:3000"
-      - "8080:8080"
+      - "${SPACEFOLDING_BIND_HOST:-127.0.0.1}:3000:3000"
+      - "${SPACEFOLDING_BIND_HOST:-127.0.0.1}:8080:8080"
     environment:
       - DB_PATH=/app/data/spacefolding.db
       - MODEL_PATH=/app/data/models

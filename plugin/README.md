@@ -15,7 +15,7 @@ The MCP server is the **engine** (ingest / score / retrieve / re-index). This pl
 
 ## Prerequisites
 
-1. **Node.js 18+** (for `npx`).
+1. **Node.js 20.19+** (for `npx` and the current runtime dependency set).
 2. **Run `spacefolding init` once in the project** — this writes the `.mcp.json` entry that connects the Spacefolding MCP server to Claude Code and pre-warms the embedding model:
    ```bash
    npx -y spacefolding init

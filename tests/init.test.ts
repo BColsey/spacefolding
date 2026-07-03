@@ -9,6 +9,7 @@ import {
   mergeServerEntry,
 } from '../src/cli/commands/init.js';
 import { buildCLI } from '../src/cli/index.js';
+import { normalizeArgsForDefaultCommand } from '../src/main.js';
 import { Command } from 'commander';
 
 function tmpDir(prefix: string): string {
@@ -170,11 +171,8 @@ describe('init: CLI dispatch (not swallowed by serve-default)', () => {
     expect(initIdx).toBeLessThan(ingestIdx);
   });
 
-  it('knownCommands in src/main.ts includes init (serve-default shim)', () => {
-    // Directly exercise the shim's knownCommands membership rule by reading
-    // the source — the runtime contract is "init must be in the list or it is
-    // swallowed". Asserting at the source level keeps the test offline + fast.
-    const src = readFileSync(join(process.cwd(), 'src', 'main.ts'), 'utf-8');
-    expect(src).toMatch(/'init'/);
+  it('entrypoint normalization preserves init instead of rewriting it to serve', () => {
+    expect(normalizeArgsForDefaultCommand(['init'])).toEqual(['init']);
+    expect(normalizeArgsForDefaultCommand([])).toEqual(['serve']);
   });
 });

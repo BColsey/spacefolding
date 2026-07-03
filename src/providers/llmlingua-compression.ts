@@ -8,6 +8,7 @@
  */
 
 import { spawn, type ChildProcess } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
 import type { CompressionProvider, CompressionResult, TaskDescription, ContextChunk } from '../types/index.js';
 
 interface PendingRequest {
@@ -32,12 +33,13 @@ export class LlmLinguaCompressionProvider implements CompressionProvider {
     if (this.process && this.ready) return Promise.resolve();
 
     return new Promise((resolve, reject) => {
+      const scriptPath = fileURLToPath(new URL('../../scripts/llmlingua-compressor.py', import.meta.url));
       const timeout = setTimeout(() => {
         reject(new Error('LLMLingua compressor timed out waiting for ready signal'));
       }, 60_000);
 
       this.process = spawn(this.pythonPath, [
-        'scripts/llmlingua-compressor.py',
+        scriptPath,
         '--model', this.model,
       ], {
         stdio: ['pipe', 'pipe', 'pipe'],

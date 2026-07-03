@@ -175,4 +175,22 @@ describe('ingest-root allowlist — CLI boundary', () => {
       else process.env.SF_INGEST_ROOTS = previous;
     }
   });
+
+  it('watch command refuses a path outside the allowed roots before starting a watcher', async () => {
+    const allowed = track(mkdtempSync(join(tmpdir(), 'sf-cli-allow-')));
+    const secret = track(mkdtempSync(join(tmpdir(), 'sf-cli-secret-')));
+    const dbPath = join(track(mkdtempSync(join(tmpdir(), 'sf-cli-db-'))), 'spacefolding.db');
+    const previous = process.env.SF_INGEST_ROOTS;
+    process.env.SF_INGEST_ROOTS = allowed;
+    try {
+      const cli = buildCLI();
+      exitOverrideTree(cli);
+      await expect(
+        cli.parseAsync(['node', 'spacefolding', '--db', dbPath, 'watch', secret])
+      ).rejects.toThrow(/outside the allowed roots/);
+    } finally {
+      if (previous === undefined) delete process.env.SF_INGEST_ROOTS;
+      else process.env.SF_INGEST_ROOTS = previous;
+    }
+  });
 });

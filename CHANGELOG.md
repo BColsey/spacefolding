@@ -9,6 +9,13 @@ All notable changes to Spacefolding are documented here. This project adheres to
 
 - **Launch positioning (D5).** README now leads with the durable top-1-localization edge (not grep efficiency), names context rot, states the local-first x invisible-plugin x structural+vector triple, frames the license as source-available FSL-1.1-ALv2 (converts to Apache-2.0 in 2y, modeled on sqlite-vec v0.1.0), and pins the honest no-universal-winner caveat. Taglines converged across README, CLAUDE.md, docs/index.md, package.json.
 
+### Packaging & hardening
+
+- **Publishable npm package.** `package.json` now declares `engines.node >=20.19.0` (the actual runtime floor) and ships the three runtime Python sidecars (`scripts/gpu-embedder.py`, `scripts/llmlingua-compressor.py`, `scripts/structural-indexer.py`) in the `files` allowlist — without bundling `src/`, `tests/`, or `benchmarks/`. Added `npm run smoke:package` (pack → install-from-tarball → verify the bin, the sidecars, and that no source/tests/benchmarks leak into the tarball) alongside the existing `smoke:install`. The Node floor is reflected in README, the quick-start tutorial, and `plugin/README.md`.
+- **Sidecar paths survive packaging.** `gpu-embedding.ts` and `llmlingua-compression.ts` resolve their Python scripts via `fileURLToPath(new URL('...', import.meta.url))` instead of a bare relative path / `.pathname`, so the sidecars are found from an installed `node_modules/spacefolding` (and on Windows).
+- **Compose defaults to localhost-bound ports.** `docker-compose.yml` publishes ports on `${SPACEFOLDING_BIND_HOST:-127.0.0.1}` instead of all interfaces; set `SPACEFOLDING_BIND_HOST=0.0.0.0` only for intentional LAN exposure. Documented in `docs/configuration.md` and the quick-start.
+- **CLI no longer swallows unknown commands into `serve`.** `src/main.ts` guards `program.parse` behind an `isMainEntry()` realpath check (so importing the module has no side effects) and `normalizeArgsForDefaultCommand` prepends `serve` only for a genuinely empty invocation — an unknown command now errors (`unknown command '<x>'`) instead of silently starting the server. `src/cli/index.ts` adds the matching argument error, and the `watch` command now calls `assertIngestAllowed(watchPath)` so it refuses a path outside `SF_INGEST_ROOTS` before starting a watcher.
+
 ### Retrieval credibility & correctness (Phase 0)
 
 - **Removed benchmark contamination.** Deleted the hardcoded `TERM_EXPANSIONS` /

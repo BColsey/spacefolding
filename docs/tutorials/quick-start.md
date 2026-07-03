@@ -21,7 +21,7 @@ This tutorial gets Spacefolding running, indexes a project, and retrieves contex
 
 ## Prerequisites
 
-- Docker with Compose, or Node.js with npm.
+- Docker with Compose, or Node.js 20.19+ with npm.
 - A checkout of this repository.
 
 ## Option A: Docker
@@ -120,6 +120,9 @@ WEB_PORT=8080 node dist/main.js serve
 ```
 
 Open `http://127.0.0.1:8080` to inspect chunks and routing state.
+
+Docker binds the web UI to localhost by default. To expose it on a LAN, start
+Compose with `SPACEFOLDING_BIND_HOST=0.0.0.0 docker compose up --build`.
 
 ## Connect Claude Code
 

@@ -157,6 +157,8 @@ node dist/main.js retrieve --query "how does routing work" --mode focused
 node dist/main.js retrieve --query "fix auth timeout" --format pack
 ```
 
+Local Node usage requires Node.js 20.19 or newer.
+
 For the full setup path, see the [quick-start tutorial](docs/tutorials/quick-start.md).
 
 ## Core Surfaces
@@ -285,6 +287,7 @@ the full tables, commands, and caveats.
 npm run build
 npm run lint
 npm test
+npm run smoke:package
 ```
 
 Benchmark commands and acceptance criteria are documented in [run benchmarks](docs/howto/run-benchmarks.md). Current, honest benchmark numbers live in [benchmarks/COMMIT-DERIVED-FINDINGS.md](benchmarks/COMMIT-DERIVED-FINDINGS.md) ([RESULTS.md](benchmarks/RESULTS.md) / [E2E-RESULTS.md](benchmarks/E2E-RESULTS.md) are retired redirects).

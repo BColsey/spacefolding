@@ -322,7 +322,11 @@ export function buildCLI(): Command {
     .description('Spacefolding — local codebase context engine for coding agents')
     .version('0.1.0')
     .option('--db <path>', 'Database path', process.env.DB_PATH ?? './data/spacefolding.db')
-    .action(async () => {
+    .argument('[command]', 'Command to run')
+    .action(async (command?: string) => {
+      if (command) {
+        program.error(`unknown command '${command}'`);
+      }
       await startServe(
         program.opts().db,
         (process.env.TRANSPORT ?? 'stdio') as 'stdio' | 'sse',
@@ -590,6 +594,7 @@ export function buildCLI(): Command {
     .description('Watch a path and ingest file changes automatically')
     .argument('<path>', 'Path to watch')
     .action((watchPath, _opts, cmd) => {
+      assertIngestAllowed(watchPath, cmd);
       const dbPath = cmd.parent?.opts().db ?? process.env.DB_PATH ?? './data/spacefolding.db';
       const pipeline = createPipeline(dbPath);
       const watcher = new FileWatcher(watchPath, pipeline);

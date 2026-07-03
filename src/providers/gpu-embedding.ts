@@ -1,6 +1,7 @@
 import type { EmbeddingProvider } from '../types/index.js';
 import { spawn, type ChildProcess } from 'node:child_process';
 import { createInterface } from 'node:readline';
+import { fileURLToPath } from 'node:url';
 
 /**
  * High-quality embedding provider using a Python subprocess (sentence-transformers).
@@ -47,7 +48,7 @@ export class GpuEmbeddingProvider implements EmbeddingProvider {
 
   private launch(): Promise<void> {
     return new Promise((resolve, reject) => {
-      const scriptPath = new URL('../../scripts/gpu-embedder.py', import.meta.url).pathname;
+      const scriptPath = fileURLToPath(new URL('../../scripts/gpu-embedder.py', import.meta.url));
 
       this.process = spawn(this.pythonPath, [
         scriptPath,

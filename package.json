@@ -13,11 +13,17 @@
   "homepage": "https://github.com/BColsey/spacefolding#readme",
   "type": "module",
   "main": "dist/main.js",
+  "engines": {
+    "node": ">=20.19.0"
+  },
   "bin": {
     "spacefolding": "dist/main.js"
   },
   "files": [
     "dist",
+    "scripts/gpu-embedder.py",
+    "scripts/llmlingua-compressor.py",
+    "scripts/structural-indexer.py",
     "README.md",
     "LICENSE",
     "CHANGELOG.md",
@@ -38,7 +44,9 @@
     "start": "node dist/main.js serve",
     "dev": "tsx src/main.ts serve",
     "lint": "tsc --noEmit",
-    "serve": "node dist/main.js serve"
+    "serve": "node dist/main.js serve",
+    "smoke:package": "bash scripts/smoke-package.sh",
+    "smoke:install": "bash scripts/smoke-install.sh"
   },
   "dependencies": {
     "@huggingface/transformers": "^4.1.0",

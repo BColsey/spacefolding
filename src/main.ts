@@ -1,18 +1,27 @@
 #!/usr/bin/env node
 
+import { realpathSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 import { buildCLI } from './cli/index.js';
 
-const program = buildCLI();
-
-// If no subcommand given, default to 'serve'
-const args = process.argv.slice(2);
-const knownCommands = ['serve', 'init', 'ingest', 'ingest-project', 'score', 'explain', 'graph', 'watch', 'export', 'import', 'symbols', 'health', 'download-model', 'retrieve', 'backfill-embeddings', 'hook', 'help'];
-const hasCommand = args.some((a) => knownCommands.includes(a) || a === '--help' || a === '-h' || a === '-V' || a === '--version');
-
-if (args.length === 0) {
-  args.unshift('serve');
-} else if (!hasCommand && !args[0].startsWith('-')) {
-  args.unshift('serve');
+export function normalizeArgsForDefaultCommand(args: string[]): string[] {
+  return args.length === 0 ? ['serve'] : [...args];
 }
 
-program.parse(args, { from: 'user' });
+export function isMainEntryPath(entry: string | undefined, moduleUrl: string = import.meta.url): boolean {
+  if (!entry) return false;
+  try {
+    return realpathSync(entry) === realpathSync(fileURLToPath(moduleUrl));
+  } catch {
+    return false;
+  }
+}
+
+function isMainEntry(): boolean {
+  return isMainEntryPath(process.argv[1]);
+}
+
+if (isMainEntry()) {
+  const program = buildCLI();
+  program.parse(normalizeArgsForDefaultCommand(process.argv.slice(2)), { from: 'user' });
+}
