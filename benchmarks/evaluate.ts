@@ -302,7 +302,7 @@ interface BenchmarkRuntime {
     identifierParts: string[];
   };
   allSymbols?: BenchmarkSymbolRow[];
-  tokenEstimator: { estimate: (text: string) => number };
+  tokenEstimator: (text: string) => number;
   grep: BenchmarkGrepContext;
   benchmarkRerankers: Map<string, RerankerProvider>;
   strategyMetadata: Map<string, StrategyMetadata>;
