@@ -105,6 +105,12 @@ describe('held-out benchmark dataset generator', () => {
     expect(JSON.stringify(secondDataset)).toBe(firstSerialized);
     expect(firstDataset).toMatchObject({
       generated_at: '1970-01-01T00:00:00.000Z',
+      generator: {
+        name: 'generate-heldout',
+        seed: 'vitest-heldout',
+        limit: 5,
+        includeTests: true,
+      },
       source_file_count: expect.any(Number),
       symbol_count: expect.any(Number),
     });

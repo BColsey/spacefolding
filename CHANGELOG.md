@@ -84,6 +84,7 @@ All notable changes to Spacefolding are documented here. This project adheres to
   query with no corresponding code in this repository).
 - Unified E2E token accounting to use `DeterministicTokenEstimator` on both sides of the
   savings comparison (was `words × 1.3` vs the estimator).
+- Added an **additive report manifest** (`benchmarks/manifest.ts`) embedded in every `evaluate.ts` and `e2e-benchmark.ts` report — corpus git state (commit/branch/dirty), dataset metadata, the embedding regime/provider/model resolved from `BENCH_EMBEDDING` vs `EMBEDDING_PROVIDER`, and the cache key + hit/miss — so a saved report is self-describing for reproducibility. The dataset generators (`generate-commit-tasks`, `generate-heldout`) also stamp a `generator` block (name + seed + params). Existing `provenance` is preserved alongside.
 
 ### Continuous integration
 

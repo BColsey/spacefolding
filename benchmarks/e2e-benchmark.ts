@@ -21,6 +21,11 @@ import { fileURLToPath } from 'node:url';
 import type { RetrievalStrategy } from '../src/types/index.js';
 import { RETRIEVAL_STRATEGIES } from '../src/types/index.js';
 import { errorMessage, isRecord, requireStringArrayField, requireStringField } from './dataset-loaders.js';
+import {
+  buildBenchmarkReportManifest,
+  resolveEmbeddingManifest,
+  type BenchmarkReportManifest,
+} from './manifest.js';
 import { projectRelativePath, walkBenchmarkSourceFiles } from './source-files.js';
 import { benchmarkSqlitePath, createBenchmarkSqliteArtifact } from './temp-artifacts.js';
 
@@ -124,6 +129,7 @@ export interface E2EReport {
   summary: E2ESummary;
   comparisons: TaskComparison[];
   successGate: E2ESuccessGate;
+  manifest?: BenchmarkReportManifest;
 }
 
 export function resolveBenchmarkDbPath(): string {
@@ -397,6 +403,7 @@ const FOCUSED_AVERAGE_TOKENS_CEILING = 13_000;
 export function buildE2EReport(input: {
   strategy: CliOptions['strategy'];
   comparisons: TaskComparison[];
+  manifest?: BenchmarkReportManifest;
 }): E2EReport {
   if (input.comparisons.length === 0) {
     throw new Error('Cannot build E2E benchmark report for an empty comparison set');
@@ -459,6 +466,7 @@ export function buildE2EReport(input: {
       tasksReturningMoreThanCodebase,
     },
     comparisons: input.comparisons,
+    manifest: input.manifest,
     successGate: {
       focusedRetrievalPasses:
         averageRecall >= FOCUSED_RECALL_THRESHOLD &&
@@ -970,6 +978,24 @@ async function runE2EBenchmark(options: CliOptions) {
   const report = buildE2EReport({
     strategy: options.strategy,
     comparisons,
+    manifest: buildBenchmarkReportManifest({
+      generatedAt: new Date().toISOString(),
+      datasetPath: options.dataset ?? 'built-in-e2e-tasks',
+      corpusPath: projectRoot,
+      corpusSnapshotPath: null,
+      cli: {
+        strategy: options.strategy,
+        json: options.json,
+        dataset: options.dataset ?? null,
+      },
+      embedding: resolveEmbeddingManifest('production'),
+      cache: {
+        enabled: false,
+        dir: null,
+        key: null,
+        hit: null,
+      },
+    }),
   });
 
   if (options.json) {

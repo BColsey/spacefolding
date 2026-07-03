@@ -64,6 +64,16 @@ export interface CommitDataset {
   codebase: string;
   description: string;
   generated_at: string;
+  generator: {
+    name: 'generate-commit-tasks';
+    seed: string;
+    maxCommits: number;
+    includeMerges: boolean;
+    includeTests: boolean;
+    minFiles: number;
+    maxFiles: number;
+    limit: number;
+  };
   commits_scanned: number;
   task_count: number;
   tasks: CommitTask[];
@@ -569,6 +579,16 @@ export function buildCommitDataset(
     description:
       'Commit-derived benchmark dataset. Queries are commit/PR messages; relevant files are the code files each patch touched (paths relative to the Spacefolding project root). Each task carries a symbol-removed ablation variant.',
     generated_at: new Date(0).toISOString(),
+    generator: {
+      name: 'generate-commit-tasks',
+      seed: options.seed,
+      maxCommits: options.maxCommits,
+      includeMerges: options.includeMerges,
+      includeTests: options.includeTests,
+      minFiles: options.minFiles,
+      maxFiles: options.maxFiles,
+      limit: options.limit,
+    },
     commits_scanned: commits.length,
     task_count: tasks.length,
     tasks,

@@ -226,6 +226,16 @@ describe('buildCommitDataset with injected commits (no git)', () => {
     expect(summary.tasks).toBe(1);
     expect(summary.excludedNamedFile).toBe(1); // bbbb222
     expect(summary.excludedNoCodeFiles).toBeGreaterThanOrEqual(2); // cccc333 + dddd444
+    expect(dataset.generator).toMatchObject({
+      name: 'generate-commit-tasks',
+      seed: 'test',
+      maxCommits: 200,
+      includeTests: false,
+      includeMerges: false,
+      minFiles: 1,
+      maxFiles: 5,
+      limit: 100,
+    });
 
     const task = dataset.tasks[0];
     expect(task.id).toBe('C001');

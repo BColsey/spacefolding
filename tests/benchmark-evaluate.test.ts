@@ -34,6 +34,11 @@ import {
   type StrategySummary,
   type TokenCost,
 } from '../benchmarks/evaluate.ts';
+import {
+  buildBenchmarkReportManifest,
+  readBenchmarkDatasetMetadata,
+  resolveEmbeddingManifest,
+} from '../benchmarks/manifest.ts';
 import { parseStructuralQuery } from '../src/core/query-planner.ts';
 import { estimateTokens } from '../src/providers/token-estimator.ts';
 import { materializeBenchmarkCorpus } from '../benchmarks/temp-artifacts.ts';
@@ -659,6 +664,90 @@ describe('run provenance', () => {
     expect(p.nodeVersion).toBe(process.version);
     expect(p.platform).toBe(process.platform);
     expect(p.generatedAt).toMatch(/^\d{4}-\d{2}-\d{2}T.*Z$/);
+  });
+
+  it('adds an additive benchmark manifest without replacing legacy provenance', () => {
+    const tempDir = mkdtempSync(join(tmpdir(), 'spacefolding-manifest-test-'));
+    const datasetPath = join(tempDir, 'dataset.json');
+    writeFileSync(datasetPath, JSON.stringify({
+      codebase: 'manifest-fixture',
+      generated_at: '1970-01-01T00:00:00.000Z',
+      source_file_count: 2,
+      generator: { name: 'fixture', seed: 'test' },
+      tasks: [{
+        id: 'M01',
+        task: 'Find manifest code',
+        intent: 'code_search',
+        relevant_files: ['src/manifest.ts'],
+      }],
+    }));
+
+    try {
+      const provenance = buildProvenance();
+      const manifest = buildBenchmarkReportManifest({
+        generatedAt: provenance.generatedAt,
+        datasetPath,
+        corpusPath: tempDir,
+        corpusSnapshotPath: null,
+        cli: { strategy: 'structural', requestedStrategies: ['structural'] },
+        embedding: resolveEmbeddingManifest('benchmark', {
+          BENCH_EMBEDDING: 'local',
+          EMBEDDING_MODEL: 'fixture-model',
+        }),
+        cache: { enabled: true, dir: '/tmp/cache', key: 'cache-key', hit: false },
+      });
+      const report = buildEvaluationReport({
+        dataset: datasetPath,
+        corpus: tempDir,
+        requestedStrategies: ['structural'],
+        strategies: [summary('structural', { recallAt10: 1 })],
+        provenance,
+        manifest,
+      });
+
+      expect(report.provenance).toBe(provenance);
+      expect(report.manifest?.schemaVersion).toBe(1);
+      expect(report.manifest?.dataset.metadata).toMatchObject({
+        codebase: 'manifest-fixture',
+        generatedAt: '1970-01-01T00:00:00.000Z',
+        sourceFileCount: 2,
+        taskCount: 1,
+        generator: { name: 'fixture', seed: 'test' },
+      });
+      expect(report.manifest?.embedding).toMatchObject({
+        source: 'benchmark',
+        providerEnv: 'BENCH_EMBEDDING',
+        regime: 'local',
+        modelId: 'fixture-model',
+        deterministic: false,
+      });
+      expect(report.manifest?.cache).toEqual({
+        enabled: true,
+        dir: '/tmp/cache',
+        key: 'cache-key',
+        hit: false,
+      });
+    } finally {
+      rmSync(tempDir, { recursive: true, force: true });
+    }
+  });
+
+  it('extracts legacy dataset metadata conservatively', () => {
+    const tempDir = mkdtempSync(join(tmpdir(), 'spacefolding-dataset-metadata-'));
+    const datasetPath = join(tempDir, 'dataset.json');
+    writeFileSync(datasetPath, JSON.stringify({
+      codebase: 'legacy-fixture',
+      tasks: [{ id: 'L01' }, { id: 'L02' }],
+    }));
+
+    try {
+      expect(readBenchmarkDatasetMetadata(datasetPath)).toMatchObject({
+        codebase: 'legacy-fixture',
+        taskCount: 2,
+      });
+    } finally {
+      rmSync(tempDir, { recursive: true, force: true });
+    }
   });
 });
 

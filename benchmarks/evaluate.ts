@@ -18,6 +18,11 @@ import type { EmbeddingProvider, RerankerProvider, RetrievalStrategy } from '../
 import { errorMessage, isRecord, requireStringArrayField, requireStringField } from './dataset-loaders.js';
 import { projectRelativePath, walkBenchmarkSourceFiles } from './source-files.js';
 import {
+  buildBenchmarkReportManifest,
+  resolveEmbeddingManifest,
+  type BenchmarkReportManifest,
+} from './manifest.js';
+import {
   createBenchmarkSqliteArtifact,
   materializeBenchmarkCorpus,
   type BenchmarkCorpusDir,
@@ -174,6 +179,8 @@ export interface EvaluationReport {
   };
   /** Run-level provenance so a report is reproducible and auditable. */
   provenance?: RunProvenance;
+  /** Additive manifest for corpus, dataset, embedding regime, and cache identity. */
+  manifest?: BenchmarkReportManifest;
 }
 
 export interface RunProvenance {
@@ -1683,6 +1690,7 @@ export function buildEvaluationReport(input: {
   requestedStrategies: string[];
   strategies: StrategySummary[];
   provenance?: RunProvenance;
+  manifest?: BenchmarkReportManifest;
 }): EvaluationReport {
   const byStrategy = Object.fromEntries(
     input.strategies.map((summary) => [summary.strategy, summary])
@@ -1733,6 +1741,7 @@ export function buildEvaluationReport(input: {
     strategies: input.strategies,
     successGate,
     provenance: input.provenance,
+    manifest: input.manifest,
   };
 }
 
@@ -2161,7 +2170,8 @@ async function runEvaluation(options: CliOptions) {
   // set + embedding config (model/device/seed) — deliberately NOT by --symbol-removed
   // (ablation reuses) or retrieval depth (eval-only). OFF by default → gate unaffected.
   const cacheDir = benchCacheDir();
-  const cachePath = cacheDir ? join(cacheDir, `${benchCacheKey(sources.map((s) => s.path))}.db`) : null;
+  const cacheKey = benchCacheKey(sources.map((s) => s.path));
+  const cachePath = cacheDir ? join(cacheDir, `${cacheKey}.db`) : null;
   const cacheHit = cachePath ? existsSync(cachePath) : false;
 
   const dbArtifact = createBenchmarkSqliteArtifact('benchmark-eval');
@@ -2281,12 +2291,40 @@ async function runEvaluation(options: CliOptions) {
   runtime.close();
   dbArtifact.cleanup();
 
+  const provenance = buildProvenance();
   const report = buildEvaluationReport({
     dataset: options.dataset,
     corpus: options.corpus,
     requestedStrategies: strategies,
     strategies: summaries,
-    provenance: buildProvenance(),
+    provenance,
+    manifest: buildBenchmarkReportManifest({
+      generatedAt: provenance.generatedAt,
+      datasetPath: options.dataset,
+      corpusPath: options.corpus,
+      corpusSnapshotPath: options.corpusSnapshot,
+      cli: {
+        dataset: options.dataset,
+        corpus: options.corpus,
+        strategy: options.strategy,
+        requestedStrategies: strategies,
+        includeTests: options.includeTests,
+        workers: options.workers,
+        maxChunks: options.maxChunks,
+        maxFiles: options.maxFiles,
+        corpusSnapshot: options.corpusSnapshot,
+        grepRounds: options.grepRounds,
+        grepBudget: options.grepBudget,
+        symbolRemoved: options.symbolRemoved,
+      },
+      embedding: resolveEmbeddingManifest('benchmark'),
+      cache: {
+        enabled: cacheDir !== null,
+        dir: cacheDir,
+        key: cacheKey,
+        hit: cacheDir === null ? null : cacheHit,
+      },
+    }),
   });
 
   if (options.json) {

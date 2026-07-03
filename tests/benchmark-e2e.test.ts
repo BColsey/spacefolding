@@ -9,6 +9,7 @@ import {
   parseArgs,
   type TaskComparison,
 } from '../benchmarks/e2e-benchmark.ts';
+import { buildBenchmarkReportManifest, resolveEmbeddingManifest } from '../benchmarks/manifest.ts';
 
 function comparison(
   taskId: string,
@@ -181,6 +182,39 @@ describe('E2E benchmark report', () => {
       report.summary.selectedVsCurrentDeltas
     );
     expect(report.successGate.focusedRetrievalPasses).toBe(true);
+  });
+
+  it('passes benchmark manifest metadata through E2E reports', () => {
+    const tempDir = mkdtempSync(join(tmpdir(), 'spacefolding-e2e-manifest-'));
+    const manifest = buildBenchmarkReportManifest({
+      generatedAt: '1970-01-01T00:00:00.000Z',
+      datasetPath: 'built-in-e2e-tasks',
+      corpusPath: tempDir,
+      corpusSnapshotPath: null,
+      cli: { strategy: 'hybrid' },
+      embedding: resolveEmbeddingManifest('production', {
+        EMBEDDING_PROVIDER: 'deterministic',
+      }),
+      cache: { enabled: false, dir: null, key: null, hit: null },
+    });
+
+    try {
+      const report = buildE2EReport({
+        strategy: 'hybrid',
+        comparisons: [comparison('E01')],
+        manifest,
+      });
+
+      expect(report.manifest).toBe(manifest);
+      expect(report.manifest?.embedding).toMatchObject({
+        source: 'production',
+        providerEnv: 'EMBEDDING_PROVIDER',
+        regime: 'deterministic',
+        deterministic: true,
+      });
+    } finally {
+      rmSync(tempDir, { recursive: true, force: true });
+    }
   });
 
   it('lists tasks returning more tokens than the full codebase and fails the success gate', () => {

@@ -44,6 +44,13 @@ export interface HeldoutDataset {
   codebase: string;
   description: string;
   generated_at: string;
+  generator: {
+    name: 'generate-heldout';
+    seed: string;
+    limit: number;
+    maxPerFile: number;
+    includeTests: boolean;
+  };
   source_file_count: number;
   symbol_count: number;
   tasks: HeldoutTask[];
@@ -474,6 +481,13 @@ export function buildHeldoutDataset(options: CliOptions): { dataset: HeldoutData
     codebase: corpus,
     description: 'Held-out generated benchmark dataset. Relevant paths are relative to the Spacefolding project root.',
     generated_at: new Date(0).toISOString(),
+    generator: {
+      name: 'generate-heldout',
+      seed: options.seed,
+      limit: options.limit,
+      maxPerFile: options.maxPerFile,
+      includeTests: options.includeTests,
+    },
     source_file_count: files.length,
     symbol_count: symbols.length,
     tasks,
