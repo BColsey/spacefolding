@@ -34,18 +34,36 @@ function stubPipeline(): PipelineOrchestrator {
     getStats: vi.fn(() => ({ totalChunks: 1, totalTokensEstimate: 10, files: [] })),
     processContext: vi.fn(async () => ({ hot: [], warm: [], cold: [] })),
     getDependencies: vi.fn(() => ({ upstream: [], downstream: [] })),
+    // A non-empty retrieve result so the /api/retrieve mapping (tiers.get,
+    // retrieval-diagnostics join, compressedFrom, compressedSummaries) actually runs.
     retrieve: vi.fn(async () => ({
-      chunks: [],
-      retrieval: [],
-      tiers: new Map(),
-      totalTokens: 0,
+      chunks: [
+        {
+          id: 'c1',
+          type: 'code',
+          text: 'export const value = true;',
+          path: 'src/a.ts',
+          tokensEstimate: 5,
+          metadata: { compressedFrom: 'c0' },
+        },
+      ],
+      retrieval: [
+        {
+          chunkId: 'c1',
+          sources: ['structural'],
+          sourceScores: { final: 0.9 },
+          reasons: ['exact-identifier'],
+        },
+      ],
+      tiers: new Map([['c1', 'hot']]),
+      totalTokens: 5,
       budget: 1000,
       hardBudget: 2000,
       targetBudget: 1000,
-      utilization: 0,
-      omitted: [],
-      dropped: [],
-      compressed: [],
+      utilization: 0.005,
+      omitted: [{ reason: 'over-budget' }],
+      dropped: [{ reason: 'below-floor' }],
+      compressed: [{ chunkId: 'c0', tokensEstimate: 2 }],
       plan: { intent: 'code_search', strategy: 'structural' },
       selectionPolicy: { mode: 'focused' },
     })),
@@ -88,6 +106,12 @@ describe('createWebRequestHandler', () => {
     expect(json()).toEqual({ hot: [], warm: [], cold: [] });
   });
 
+  it('trims surrounding whitespace from the task at /api/score', async () => {
+    const pipeline = stubPipeline();
+    await call(createWebRequestHandler(pipeline), 'GET', '/api/score?task=%20%20fix%20auth%20%20');
+    expect(pipeline.processContext).toHaveBeenCalledWith({ text: 'fix auth' });
+  });
+
   it('rejects /api/score without a task with 400', async () => {
     const { status, json } = await call(createWebRequestHandler(stubPipeline()), 'GET', '/api/score');
     expect(status).toBe(400);
@@ -111,7 +135,7 @@ describe('createWebRequestHandler', () => {
     expect(json()).toEqual({ error: 'Missing id query parameter' });
   });
 
-  it('retrieves context at /api/retrieve with a valid query and mode', async () => {
+  it('maps tiers, retrieval diagnostics, and compression into the /api/retrieve response', async () => {
     const pipeline = stubPipeline();
     const { status, json } = await call(
       createWebRequestHandler(pipeline),
@@ -124,7 +148,18 @@ describe('createWebRequestHandler', () => {
       undefined,
       expect.objectContaining({ mode: 'focused' }),
     );
-    expect(json()).toMatchObject({ chunks: [], totalTokens: 0 });
+    const body = json() as Record<string, unknown>;
+    const chunk = (body.chunks as Array<Record<string, unknown>>)[0];
+    expect(chunk).toMatchObject({
+      id: 'c1',
+      tier: 'hot',
+      compressedFrom: 'c0',
+      retrievalSources: ['structural'],
+      retrievalReasons: ['exact-identifier'],
+    });
+    expect(chunk.retrievalScores).toMatchObject({ final: 0.9 });
+    expect(body).toMatchObject({ omittedCount: 1, droppedCount: 1, compressedCount: 1 });
+    expect(body.compressedSummaries).toEqual([{ originalChunkId: 'c0', tokensEstimate: 2 }]);
   });
 
   it('rejects /api/retrieve without a query with 400', async () => {
@@ -147,14 +182,49 @@ describe('createWebRequestHandler', () => {
     expect(json()).toEqual({ error: 'mode must be one of: focused, broad, exhaustive' });
   });
 
-  it('rejects /api/retrieve with a non-integer maxTokens with 400', async () => {
+  it('rejects /api/retrieve with an invalid strategy with 400', async () => {
     const { status, json } = await call(
+      createWebRequestHandler(stubPipeline()),
+      'GET',
+      '/api/retrieve?query=x&strategy=bogus',
+    );
+    expect(status).toBe(400);
+    expect(json()).toEqual({ error: expect.stringContaining('strategy must be one of') });
+  });
+
+  it('rejects /api/retrieve with non-integer maxTokens or topK with 400', async () => {
+    const maxTokens = await call(
       createWebRequestHandler(stubPipeline()),
       'GET',
       '/api/retrieve?query=x&maxTokens=abc',
     );
-    expect(status).toBe(400);
-    expect(json()).toEqual({ error: 'maxTokens must be a positive integer' });
+    expect(maxTokens.status).toBe(400);
+    expect(maxTokens.json()).toEqual({ error: 'maxTokens must be a positive integer' });
+
+    const topK = await call(
+      createWebRequestHandler(stubPipeline()),
+      'GET',
+      '/api/retrieve?query=x&topK=abc',
+    );
+    expect(topK.status).toBe(400);
+    expect(topK.json()).toEqual({ error: 'topK must be a positive integer' });
+  });
+
+  it('rejects a negative maxHops but accepts maxHops=0 at /api/retrieve', async () => {
+    const blocked = await call(
+      createWebRequestHandler(stubPipeline()),
+      'GET',
+      '/api/retrieve?query=x&maxHops=-1',
+    );
+    expect(blocked.status).toBe(400);
+    expect(blocked.json()).toEqual({ error: 'maxHops must be a non-negative integer' });
+
+    const allowed = await call(
+      createWebRequestHandler(stubPipeline()),
+      'GET',
+      '/api/retrieve?query=x&maxHops=0',
+    );
+    expect(allowed.status).toBe(200);
   });
 
   it('returns 404 for an unknown path', async () => {

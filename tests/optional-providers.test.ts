@@ -22,6 +22,16 @@ describe('GpuEmbeddingProvider (optional runtime smoke)', () => {
     await expect(provider.embed('hello')).rejects.toThrow(/GPU embedder/);
     provider.close();
   });
+
+  it('rejects embed with a spawn-failed error when the python binary is missing', async () => {
+    // Unlike llmlingua-compression, gpu-embedding registers a child 'error'
+    // handler, so a non-existent binary rejects cleanly (ENOENT) instead of
+    // crashing the worker.
+    vi.stubEnv('PYTHON_PATH', '/definitely/not/a/real/python-binary-xyz');
+    const provider = new GpuEmbeddingProvider();
+    await expect(provider.embed('hello')).rejects.toThrow(/GPU embedder/);
+    provider.close();
+  });
 });
 
 describe('LlmLinguaCompressionProvider (optional runtime smoke)', () => {
