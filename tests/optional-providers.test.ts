@@ -43,6 +43,17 @@ describe('LlmLinguaCompressionProvider (optional runtime smoke)', () => {
       .rejects.toThrow(/exited before ready|timed out/);
     provider.close();
   });
+
+  it('rejects compress with a spawn-failed error when the python binary is missing', async () => {
+    // The compressor registers a child 'error' handler, so a missing binary
+    // rejects cleanly instead of crashing the worker with an unhandled 'error'.
+    vi.stubEnv('PYTHON_PATH', '/definitely/not/a/real/python-binary-xyz');
+    const provider = new LlmLinguaCompressionProvider();
+    const chunks = [{ id: 'c1', text: 'ctx' }] as unknown as ContextChunk[];
+    await expect(provider.compress({} as TaskDescription, chunks))
+      .rejects.toThrow(/LLMLingua compressor/);
+    provider.close();
+  });
 });
 
 describe('CrossEncoderRerankerProvider (offline regime)', () => {

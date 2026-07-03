@@ -74,6 +74,11 @@ export class LlmLinguaCompressionProvider implements CompressionProvider {
         }
       });
 
+      this.process.on('error', (err: NodeJS.ErrnoException) => {
+        clearTimeout(timeout);
+        reject(new Error(`LLMLingua compressor spawn failed: ${err.message}`));
+      });
+
       this.process.on('exit', (code) => {
         if (!this.ready) {
           clearTimeout(timeout);
