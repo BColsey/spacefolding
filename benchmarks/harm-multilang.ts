@@ -25,6 +25,7 @@
  */
 import { readFileSync, readdirSync, statSync } from 'node:fs';
 import { join, basename } from 'node:path';
+import type { RetrievalStrategy } from '../src/types/index.js';
 
 const CORPUS_ROOT = 'corpora/typescript/src/compiler';
 const TASK_CAP = 100;
@@ -105,7 +106,7 @@ async function main() {
   for (const f of corpus) await pipeline.ingest('file', f.content, undefined, f.path, 'typescript');
   process.stderr.write(`ingested ${corpus.length} corpus files\n`);
 
-  const retrieve = async (q: string, strategy: string): Promise<string[]> => {
+  const retrieve = async (q: string, strategy: RetrievalStrategy): Promise<string[]> => {
     const r = await pipeline.retrieve(q, 200_000, { strategy, mode: 'exhaustive', topK: DEPTH, returnLimit: DEPTH, maxHops: 0 });
     return [...new Set((r.chunks as any[]).map((c) => c.path).filter(Boolean) as string[])];
   };

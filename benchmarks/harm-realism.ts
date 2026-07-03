@@ -21,6 +21,7 @@
  */
 import { readFileSync, readdirSync, statSync } from 'node:fs';
 import { join, extname } from 'node:path';
+import type { RetrievalStrategy } from '../src/types/index.js';
 
 const CORPUS = 'benchmarks/fixtures/self-corpus.json';
 const TASKS = 'benchmarks/dataset-large.json';
@@ -147,7 +148,7 @@ async function main() {
     return { path: p, content: trimContent(content) };
   });
 
-  const retrieve = async (q: string, strategy: string): Promise<string[]> => {
+  const retrieve = async (q: string, strategy: RetrievalStrategy): Promise<string[]> => {
     const r = await pipeline.retrieve(q, 200_000, {
       strategy, mode: 'exhaustive', topK: DEPTH, returnLimit: DEPTH, maxHops: 0,
     });

@@ -13,6 +13,7 @@
  * Deterministic, offline. Run: npx tsx benchmarks/harm-policy.ts
  */
 import { readFileSync } from 'node:fs';
+import type { RetrievalStrategy } from '../src/types/index.js';
 
 const CORPUS = 'benchmarks/fixtures/self-corpus.json';
 const TASKS = 'benchmarks/dataset-large.json';
@@ -45,7 +46,7 @@ async function main() {
   const tasks: { id: string; task: string; relevant_files: string[]; relevant_keywords?: string[] }[] =
     (JSON.parse(readFileSync(TASKS, 'utf8')) as { tasks: any[] }).tasks;
 
-  const retrieve = async (q: string, strategy: string) => await pipeline.retrieve(q, 200_000, { strategy, mode: 'exhaustive', topK: DEPTH, returnLimit: DEPTH, maxHops: 0 }) as any;
+  const retrieve = async (q: string, strategy: RetrievalStrategy) => await pipeline.retrieve(q, 200_000, { strategy, mode: 'exhaustive', topK: DEPTH, returnLimit: DEPTH, maxHops: 0 }) as any;
 
   const armsActive = (rr: any): number => ARMS.reduce((n, a) => n + (((rr.sourceScores?.[a] ?? 0) > 0) ? 1 : 0), 0);
   // top-1 file under a given ranking policy

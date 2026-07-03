@@ -6,9 +6,10 @@
     "esModuleInterop": true,
     "strict": true,
     "outDir": "../dist-bench",
-    "rootDir": ".",
+    "noEmit": true,
+    "allowImportingTsExtensions": true,
     "skipLibCheck": true,
     "resolveJsonModule": true
   },
-  "include": ["*.ts"]
+  "include": ["*.ts", "../src/types/optional-deps.d.ts"]
 }

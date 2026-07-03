@@ -12,6 +12,7 @@
  * Deterministic, offline. Run: npx tsx benchmarks/legitimacy-eval.ts
  */
 import { readFileSync } from 'node:fs';
+import type { RetrievalStrategy } from '../src/types/index.js';
 
 const CORPUS = 'benchmarks/fixtures/self-corpus.json';
 const TASKS = 'benchmarks/dataset-large.json';
@@ -61,7 +62,7 @@ async function main() {
   };
 
   const tasks: { id: string; task: string; relevant_files: string[] }[] = (JSON.parse(readFileSync(TASKS, 'utf8')) as { tasks: any[] }).tasks;
-  const retrieve = async (q: string, strategy: string) => {
+  const retrieve = async (q: string, strategy: RetrievalStrategy) => {
     const r = await pipeline.retrieve(q, 200_000, { strategy, mode: 'exhaustive', topK: DEPTH, returnLimit: DEPTH, maxHops: 0 }) as any;
     return { retrieval: r.retrieval as any[], c2p: new Map<string, string>((r.chunks as any[]).map((c) => [c.id, c.path])) };
   };

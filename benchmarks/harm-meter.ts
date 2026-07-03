@@ -13,6 +13,7 @@
  * Deterministic, offline. Run: npx tsx benchmarks/harm-meter.ts
  */
 import { readFileSync } from 'node:fs';
+import type { RetrievalStrategy } from '../src/types/index.js';
 
 const CORPUS = 'benchmarks/fixtures/self-corpus.json';
 const TASKS = 'benchmarks/dataset-large.json';
@@ -49,7 +50,7 @@ async function main() {
   const tasks: { id: string; task: string; relevant_files: string[]; relevant_keywords?: string[] }[] =
     (JSON.parse(readFileSync(TASKS, 'utf8')) as { tasks: any[] }).tasks;
 
-  const retrieve = async (q: string, strategy: string): Promise<string[]> => {
+  const retrieve = async (q: string, strategy: RetrievalStrategy): Promise<string[]> => {
     const r = await pipeline.retrieve(q, 200_000, { strategy, mode: 'exhaustive', topK: DEPTH, returnLimit: DEPTH, maxHops: 0 });
     return [...new Set((r.chunks as any[]).map((c) => c.path).filter(Boolean) as string[])];
   };

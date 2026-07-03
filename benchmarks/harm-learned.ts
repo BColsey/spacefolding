@@ -30,6 +30,7 @@
  * Deterministic, offline. Run: npx tsx benchmarks/harm-learned.ts
  */
 import { readFileSync } from 'node:fs';
+import type { RetrievalStrategy } from '../src/types/index.js';
 
 const CORPUS = 'benchmarks/fixtures/self-corpus.json';
 const TASKS = 'benchmarks/dataset-large.json';
@@ -73,7 +74,7 @@ async function main() {
     (JSON.parse(readFileSync(TASKS, 'utf8')) as { tasks: any[] }).tasks;
 
   // ---- retrieve helper that returns the FULL retrieval array (for features) ----
-  const retrieveFull = async (q: string, strategy: string) => {
+  const retrieveFull = async (q: string, strategy: RetrievalStrategy) => {
     const r = await pipeline.retrieve(q, 200_000, {
       strategy, mode: 'exhaustive', topK: DEPTH, returnLimit: DEPTH, maxHops: 0,
     });
@@ -108,8 +109,8 @@ async function main() {
   const exportedByChunk = new Map<string, Set<string>>();
   for (const s of allSyms) {
     if (s.isExported) {
-      let set = exportedByChunk.get(s.chunkId);
-      if (!set) { set = new Set(); exportedByChunk.set(s.chunkId, set); }
+      let set = exportedByChunk.get(s.chunkId!);
+      if (!set) { set = new Set(); exportedByChunk.set(s.chunkId!, set); }
       set.add(s.normalizedName);
     }
   }
@@ -118,7 +119,7 @@ async function main() {
   for (const ref of allRefs) {
     let set = incomingByTarget.get(ref.normalizedTarget);
     if (!set) { set = new Set(); incomingByTarget.set(ref.normalizedTarget, set); }
-    set.add(ref.chunkId);
+    set.add(ref.chunkId!);
   }
   const legitimacyForChunk = (chunkId: string): number => {
     const exp = exportedByChunk.get(chunkId);
