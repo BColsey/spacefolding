@@ -1,0 +1,114 @@
+import { afterAll, describe, expect, it } from 'vitest';
+import { existsSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import {
+  BINARY_EXTENSIONS,
+  DEFAULT_IGNORES,
+  loadGitignorePatterns,
+  shouldIgnorePath,
+  storagePathFor,
+} from '../src/core/watch-paths.js';
+
+const tempDirs: string[] = [];
+function freshDir(prefix: string): string {
+  const dir = mkdtempSync(join(tmpdir(), prefix));
+  tempDirs.push(dir);
+  return dir;
+}
+afterAll(() => {
+  for (const dir of tempDirs) if (existsSync(dir)) rmSync(dir, { recursive: true, force: true });
+});
+
+describe('watch-paths constants', () => {
+  it('DEFAULT_IGNORES covers the deps/VCS/build dirs the filters rely on', () => {
+    expect(DEFAULT_IGNORES).toEqual(expect.arrayContaining(['node_modules', '.git', 'dist']));
+  });
+
+  it('BINARY_EXTENSIONS covers image/font assets', () => {
+    expect(BINARY_EXTENSIONS).toEqual(expect.arrayContaining(['.png', '.jpg', '.woff2']));
+  });
+});
+
+describe('loadGitignorePatterns', () => {
+  it('returns [] when no .gitignore exists', () => {
+    expect(loadGitignorePatterns(freshDir('sf-gitignore-none-'))).toEqual([]);
+  });
+
+  it('returns trimmed, non-empty, non-comment lines', () => {
+    const root = freshDir('sf-gitignore-parse-');
+    writeFileSync(join(root, '.gitignore'), '# header\n\n  build/  \n*.log\n# tail\n');
+    expect(loadGitignorePatterns(root)).toEqual(['build/', '*.log']);
+  });
+
+  it('returns [] when .gitignore cannot be read (e.g. it is a directory)', () => {
+    const root = freshDir('sf-gitignore-dir-');
+    mkdirSync(join(root, '.gitignore'));
+    expect(loadGitignorePatterns(root)).toEqual([]);
+  });
+});
+
+describe('shouldIgnorePath', () => {
+  it('ignores a real symlink without following it (security boundary)', () => {
+    const watched = freshDir('sf-symlink-watched-');
+    const external = freshDir('sf-symlink-external-');
+    const externalFile = join(external, 'private.ts');
+    const linkPath = join(watched, 'private-link.ts');
+    writeFileSync(externalFile, 'export const secret = true;');
+    symlinkSync(externalFile, linkPath, 'file');
+
+    expect(shouldIgnorePath(linkPath)).toBe(true);    // the link itself is rejected
+    expect(shouldIgnorePath(externalFile)).toBe(false); // its target is an ordinary file
+  });
+
+  it('ignores DEFAULT_IGNORES directory segments anywhere in the path', () => {
+    expect(shouldIgnorePath('/proj/node_modules/pkg/index.js')).toBe(true); // mid-path segment
+    expect(shouldIgnorePath('/proj/vendor/node_modules')).toBe(true);       // trailing segment
+    expect(shouldIgnorePath('/proj/.git/config')).toBe(true);
+    expect(shouldIgnorePath('/proj/dist/bundle.js')).toBe(true);
+    expect(shouldIgnorePath('/proj/src/service.ts')).toBe(false);
+  });
+
+  it('ignores known binary extensions (case-sensitive)', () => {
+    expect(shouldIgnorePath('/proj/assets/logo.png')).toBe(true);
+    expect(shouldIgnorePath('/proj/assets/photo.jpg')).toBe(true);
+    expect(shouldIgnorePath('/proj/assets/logo.PNG')).toBe(false); // case-sensitive endsWith
+    expect(shouldIgnorePath('/proj/assets/icon.svg')).toBe(false); // .svg is not in the list
+  });
+
+  it('matches .gitignore patterns — literals, globs, and slash-normalized', () => {
+    expect(shouldIgnorePath('/proj/build/out.js', ['build'])).toBe(true);
+    expect(shouldIgnorePath('/proj/src/app.ts', ['build'])).toBe(false);
+    expect(shouldIgnorePath('/proj/app.log', ['*.log'])).toBe(true);
+    expect(shouldIgnorePath('/proj/nested/app.log', ['*.log'])).toBe(true); // glob is unanchored
+    expect(shouldIgnorePath('/proj/app.ts', ['*.log'])).toBe(false);
+    expect(shouldIgnorePath('/proj/secret/data.ts', ['secret/'])).toBe(true);  // trailing / stripped
+    expect(shouldIgnorePath('/proj/src/main.ts', ['secret/'])).toBe(false);
+    expect(shouldIgnorePath('/proj/x.ts', [])).toBe(false);                    // no patterns
+  });
+
+  it('does not throw on non-existent paths and still string-matches', () => {
+    expect(shouldIgnorePath('/no/such/dir/file.ts')).toBe(false);  // lstat fails -> swallowed
+    expect(shouldIgnorePath('/no/such/dir/file.png')).toBe(true);  // binary check still applies
+  });
+});
+
+describe('storagePathFor', () => {
+  it('returns the POSIX-normalized relative path for in-tree files', () => {
+    expect(storagePathFor('/proj/src/service.ts', '/proj')).toBe('src/service.ts');
+    expect(storagePathFor('/proj/a/b/c.ts', '/proj')).toBe('a/b/c.ts');
+  });
+
+  it('returns the normalized absolute path for out-of-tree files', () => {
+    expect(storagePathFor('/elsewhere/x.ts', '/proj')).toBe('/elsewhere/x.ts');
+  });
+
+  it('diverges between an in-tree file and an equally-named out-of-tree file', () => {
+    // The two callers (FileWatcher + reindex hook) MUST produce different keys here,
+    // or an out-of-tree edit would collide with an in-tree chunk.
+    expect(storagePathFor('/proj/src/dup.ts', '/proj')).toBe('src/dup.ts');
+    expect(storagePathFor('/outside/dup.ts', '/proj')).toBe('/outside/dup.ts');
+    expect(storagePathFor('/proj/src/dup.ts', '/proj'))
+      .not.toBe(storagePathFor('/outside/dup.ts', '/proj'));
+  });
+});
