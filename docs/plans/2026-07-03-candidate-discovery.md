@@ -32,15 +32,15 @@ S = stress-testability on this harness · I = impact-if-debunked · R = realism-
 **Closest prior art (none rigorously test this on code).**
 - Zhang et al., *An Empirical Study on Prompt Compression for LLMs* (arXiv:2505.00019, 2025) — 6 methods × 3 LLMs × 13 **NL** datasets; finds degradation bites in retrieval/long-context settings, but no commit-derived code, no symbol-removed ablation, no paired CIs.
 - LLaVaCode/CoRoVA (arXiv:2510.19644, 2025) — the only code-specific compression-for-RAG work; claims "no quality loss" but measures **line-completion**, not commit-level file retrieval; no anti-leakage/CIs.
-- LLMLingua (EMNLP 2023) + LLMLingua-2 (ACL 2024) + LongLLMLingua — the source-of-the-claim papers; "lossless-enough" measured on GSM8K/BBH/summarization, **never on code-repo navigation**.
+- LLMLingua (EMNLP 2023) + LLMLingua-2 (Findings of ACL 2024) + LongLLMLingua (ACL 2024) — the source-of-the-claim papers; "lossless-enough" measured on NL tasks (and, for LLMLingua-2, code COMPLETION), **never on commit-level code-retrieval / localization**. The honest gap is task-type (completion vs retrieval), not absence of any code evidence.
 
-**Primary citations to copy into the manifest (verify first).**
-- LLMLingua — https://aclanthology.org/2023.emnlp-main.825.pdf
-- LLMLingua-2 — https://llmlingua.com/llmlingua2.html
-- Empirical compression study — https://arxiv.org/html/2505.00019v1
-- LLaVaCode/CoRoVA — https://arxiv.org/html/2510.19644v1
-- Information preservation — https://arxiv.org/html/2503.19114v2
-- LongLLMLingua (LlamaIndex) — https://www.llamaindex.ai/blog/longllmlingua-bye-bye-to-middle-loss-and-save-on-your-rag-costs-via-prompt-compression-54b559b9ddf7
+**Primary citations — VERIFIED 2026-07-03** (12-agent adversarial pass; plan Task 1). URLs resolve; venues/years/authors confirmed; scope corrected.
+- LLMLingua — Jiang et al., **EMNLP 2023** (main, pp. 13358–13376). https://aclanthology.org/2023.emnlp-main.825/ — NL only (GSM8K/BBH/ShareGPT/Arxiv-summarization); no code eval. ✓
+- LLMLingua-2 — Pan et al., **Findings of ACL 2024** (pp. 963–981). https://aclanthology.org/2024.findings-acl.57/ (arXiv:2403.12968) — token-classification compression; evaluated on NL **and code COMPLETION** (LongBench Code = LCC + RepoBench-P repo-level, Table 2), but NOT commit-level retrieval/localization. *(Scope correction: the prior "NL-only / never code" framing was too strong — the real gap is task-type, completion vs retrieval.)*
+- LongLLMLingua — Jiang et al., **ACL 2024** (Long Papers, pp. 1658–1677). https://aclanthology.org/2024.acl-long.91/ (arXiv:2310.06839) — peer-reviewed paper (not just the LlamaIndex blog); NL QA only.
+- Empirical compression study — Zhang et al., arXiv:2505.00019 (2025), "An Empirical Study on Prompt Compression for **Large** Language Models"; accepted, Building Trust Workshop @ ICLR 2025. https://arxiv.org/abs/2505.00019 — 6 methods × 3 (M)LLMs × 13 NL datasets; no commit code, no symbol ablation, no paired CIs. ✓
+- LLaVaCode / CoRoVA — Cherniuk et al., **SIGIR 2026** (arXiv:2510.19644; v1 "LLavaCode", v2 "CoRoVA"). https://arxiv.org/abs/2510.19644 — code-specific compression for retrieval-augmented COMPLETION; single-LINE completion metric (EM/ES/CodeBLEU); has repo-level 90/5/5 anti-leakage split but NO eval-benchmark contamination check and NO paired CIs. *(Correction: prior "no anti-leakage" was wrong — it lacks contamination-check + CIs, not splitting.)*
+- Information preservation — Łajewska et al., **Findings of EMNLP 2025** (pp. 17520–17541). https://aclanthology.org/2025.findings-emnlp.949/ (arXiv:2503.19114) — cite ONLY as info-preservation methodology (3-axis eval: downstream perf, grounding, entity/info preservation); NL/math only, no code.
 
 ## Why the reranker candidate should be replaced
 

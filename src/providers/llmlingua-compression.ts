@@ -16,6 +16,11 @@ interface PendingRequest {
   reject: (reason: any) => void;
 }
 
+// Per-RPC timeout. Large source files can take well over the original 30s, so the
+// default is generous; override via LLMLINGUA_RPC_TIMEOUT_MS. (Corpus compression
+// also segments large files — see createCorpusCompressor — so this is a backstop.)
+const RPC_TIMEOUT_MS = Number.parseInt(process.env.LLMLINGUA_RPC_TIMEOUT_MS ?? '300000', 10);
+
 export class LlmLinguaCompressionProvider implements CompressionProvider {
   private process: ChildProcess | null = null;
   private pending = new Map<number, PendingRequest>();
@@ -43,7 +48,14 @@ export class LlmLinguaCompressionProvider implements CompressionProvider {
         '--model', this.model,
       ], {
         stdio: ['pipe', 'pipe', 'pipe'],
-        env: { ...process.env },
+        env: {
+          ...process.env,
+          // Pin the compressor to a specific physical GPU without touching the
+          // embedder (separate process). llmlingua's load_model defaults to cuda:0.
+          ...(process.env.LLMLINGUA_CUDA_VISIBLE_DEVICES !== undefined
+            ? { CUDA_VISIBLE_DEVICES: process.env.LLMLINGUA_CUDA_VISIBLE_DEVICES }
+            : {}),
+        },
       });
 
       this.process.stdout!.on('data', (data: Buffer) => {
@@ -99,9 +111,9 @@ export class LlmLinguaCompressionProvider implements CompressionProvider {
       setTimeout(() => {
         if (this.pending.has(id)) {
           this.pending.delete(id);
-          reject(new Error(`RPC timeout: ${method}`));
+          reject(new Error(`RPC timeout: ${method} (raise via LLMLINGUA_RPC_TIMEOUT_MS)`));
         }
-      }, 30_000);
+      }, RPC_TIMEOUT_MS);
     });
   }
 

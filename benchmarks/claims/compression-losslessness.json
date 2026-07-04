@@ -1,0 +1,170 @@
+{
+  "schemaVersion": 1,
+  "id": "2026-07-compression-losslessness",
+  "title": "Context Compression is Lossless-Enough for Code Retrieval Localization",
+  "status": "candidate",
+  "claim": "Pre-retrieval corpus compression (LLMLingua-style token compression at 2x/5x/10x, applied to the indexed corpus BEFORE retrieval) is lossless-enough for commit-level code retrieval localization: it does not meaningfully regress Recall@10 of the hybrid retriever vs the uncompressed corpus on commit-derived django/typescript/rust tasks, including under the symbol-removed ablation. This tests compression's effect on RETRIEVAL LOCALIZATION only — it is NOT a claim about downstream edit-success / pass@1, nor about code COMPLETION (the task type prior work measures).",
+  "scope": "File-localization (Recall@10, plus supporting ndcgAt10/mrr/hitsAt1) on commit-derived code tasks (query = a real commit message; gold = the files each patch touched), in django, typescript, and rust. Both arms use the SAME hybrid retriever; they differ only in whether the indexed corpus was compressed pre-retrieval (arm B) or not (arm A). Compression is corpus-side and question-agnostic, applied before ingest, so vector + FTS5 + structural retrieval all run over compressed text. tokensToFirstHit is a grep-arm metric and the grep arm is excluded from compression runs (it materializes uncompressed text), so it is NOT a claim metric here. This claim does not assert end-to-end edit success and does not generalize beyond retrieval localization to the tested outcome level.",
+  "priorArt": [
+    {
+      "title": "LLMLingua (Jiang et al., EMNLP 2023)",
+      "url": "https://aclanthology.org/2023.emnlp-main.825/",
+      "note": "Source-of-the-claim prompt compressor. 'Lossless' measured only on NL (GSM8K/BBH/ShareGPT/Arxiv-summarization); no code evaluation. Verified 2026-07-03."
+    },
+    {
+      "title": "LLMLingua-2 (Pan et al., Findings of ACL 2024)",
+      "url": "https://aclanthology.org/2024.findings-acl.57/",
+      "note": "Token-classification compression. DOES evaluate code — but code COMPLETION (LongBench Code: LCC + RepoBench-P repo-level, Table 2), NOT commit-level retrieval/localization. So the real gap this paper leaves is task-type (completion vs retrieval), not absence of code. Verified 2026-07-03."
+    },
+    {
+      "title": "LongLLMLingua (Jiang et al., ACL 2024)",
+      "url": "https://aclanthology.org/2024.acl-long.91/",
+      "note": "Prompt compression for long-context / RAG-cost. Peer-reviewed paper (arXiv:2310.06839), NL QA benchmarks only; no code-retrieval evaluation. Verified 2026-07-03."
+    },
+    {
+      "title": "An Empirical Study on Prompt Compression for Large Language Models (Zhang et al., arXiv:2505.00019, ICLR 2025 Building Trust Workshop)",
+      "url": "https://arxiv.org/abs/2505.00019",
+      "note": "6 methods x 3 (M)LLMs x 13 NL datasets; finds degradation bites in retrieval/long-context settings — but no commit-derived code, no symbol-removed ablation, no paired CIs. Closest empirical prior; motivates the realism gate. Verified 2026-07-03."
+    },
+    {
+      "title": "CoRoVA / LLavaCode (Cherniuk et al., SIGIR 2026; arXiv:2510.19644)",
+      "url": "https://arxiv.org/abs/2510.19644",
+      "note": "Only code-specific compression-for-RAG work. Claims no quality loss but measures single-LINE completion (EM/ES/CodeBLEU), not commit-level file retrieval; repo-level 90/5/5 anti-leakage split but no eval-benchmark contamination check and no paired CIs. Verified 2026-07-03."
+    },
+    {
+      "title": "Understanding and Improving Information Preservation in Prompt Compression (Lajewska et al., Findings of EMNLP 2025; arXiv:2503.19114)",
+      "url": "https://aclanthology.org/2025.findings-emnlp.949/",
+      "note": "Information-preservation METHODOLOGY reference (3-axis eval: downstream perf, grounding, entity/info preservation). NL/math only; cited for method, not as code evidence. Verified 2026-07-03."
+    }
+  ],
+  "metrics": [
+    "recallAt10",
+    "ndcgAt10",
+    "mrr",
+    "hitsAt1"
+  ],
+  "positiveControl": {
+    "hypothesis": "The UNCOMPRESSED arm (arm A) reproduces the hybrid retriever's known retrieval behavior on these commit-derived tasks (per benchmarks/FROZEN-CLAIM.md: structural Recall@10 ~0.868 django / 0.695 typescript / 0.568 rust; and the symbol-removed Hits@1 collapse django 0.875->0.524, typescript 0.604->0.320) before any compressed run is valid. This proves the harness can measure retrieval on these tasks at a sensitivity level where a compression effect would be detectable — not a hand-picked easy set.",
+    "command": "npx tsx benchmarks/evaluate.ts --dataset /tmp/spacefolding-compression-tasks.json --corpus <commit-derived-corpus> --strategy structural --json > /tmp/spacefolding-compression-control-A.json && npx tsx benchmarks/evaluate.ts --dataset /tmp/spacefolding-compression-tasks.json --corpus <commit-derived-corpus> --strategy structural --symbol-removed --json > /tmp/spacefolding-compression-control-A-ablated.json",
+    "passCriterion": "Arm A Recall@10 is within paired-bootstrap noise of the FROZEN-CLAIM numbers in the declared regimes, AND the symbol-removed ablation reproduces the documented Hits@1 collapse on django + typescript. A failure here is INVALID (not a debunk) — do not run arm B against an unvalidated baseline."
+  },
+  "realismGate": {
+    "regime": "Commit-derived django, typescript, and rust tasks; real commit-message queries; gold = files each patch touched; offline deterministic embedding provider for CI-portable wiring, GPU code-embedding for the realism run; no network in the retrieval path. Both the real-data regime and the symbol-removed ablation are run for BOTH arms.",
+    "command": "npx tsx benchmarks/evaluate.ts --dataset /tmp/spacefolding-compression-tasks.json --corpus <commit-derived-corpus> --strategy structural --compress-corpus 0.2 --compression-provider llmlingua --json > /tmp/spacefolding-compression-B-5x.json",
+    "passCriterion": "The positive control (arm A) is valid AND the paired-bootstrap contrast arm-B-minus-arm-A on Recall@10 is reported with 95% CIs in every (regime x ablation x rate) cell. The verdict is machine-evaluated from the kill criterion by a NON-INFERIORITY comparator (arm B must stay within the uncompressed CI / the -0.05 floor), NOT an improvement comparator."
+  },
+  "killCriterion": "Pre-registered, frozen before any compressed run. The 'lossless-enough for code retrieval localization' claim is KILLED if ANY of: (1) at >=5x compression (rate <= 0.2), Recall@10(compressed) drops OUTSIDE the uncompressed arm's paired-bootstrap 95% CI on real (non-ablated) data; (2) on the symbol-removed ablation, the compressed arm loses >=10 Recall@10 points ABSOLUTE vs the uncompressed ablated arm (compression is not lossless-enough once identifier luck is removed); (3) outright falsified at low compression if Recall@10(compressed) < Recall@10(uncompressed) - 0.05 at 2x (rate 0.5) on real data. A run in which the uncompressed positive control fails to reproduce its known effect is INVALID, not a debunk. Per the program's discipline: publish the honest negative; never over-claim a negative into 'compression is safe for code' — scope to retrieval localization at the tested outcome level under this realism regime. NOTE: this is a NON-INFERIORITY claim; the machine verdict is produced by a non-inferiority comparator (to be wired in Task 6), not the improvement-expecting reranker-claim-report.",
+  "datasets": [
+    {
+      "name": "uncompressed-positive-control",
+      "corpus": "<commit-derived-corpus>",
+      "taskSource": "/tmp/spacefolding-compression-tasks.json",
+      "realismRole": "positive_control"
+    },
+    {
+      "name": "commit-derived-realism",
+      "corpus": "<commit-derived-corpus>",
+      "taskSource": "/tmp/spacefolding-compression-tasks.json",
+      "realismRole": "real_data"
+    },
+    {
+      "name": "symbol-removed-ablation",
+      "corpus": "<commit-derived-corpus>",
+      "taskSource": "/tmp/spacefolding-compression-tasks.json",
+      "realismRole": "ablation"
+    }
+  ],
+  "commands": [
+    {
+      "name": "validate-manifest",
+      "command": "npx tsx benchmarks/claim-protocol.ts benchmarks/claims/compression-losslessness.json",
+      "expectedOutput": "Claim manifest OK"
+    },
+    {
+      "name": "arm-A-uncompressed-real",
+      "command": "npx tsx benchmarks/evaluate.ts --dataset /tmp/spacefolding-compression-tasks.json --corpus <commit-derived-corpus> --strategy structural --json > /tmp/spacefolding-compression-A-real.json",
+      "expectedOutput": "/tmp/spacefolding-compression-A-real.json"
+    },
+    {
+      "name": "arm-B-compressed-2x",
+      "command": "npx tsx benchmarks/evaluate.ts --dataset /tmp/spacefolding-compression-tasks.json --corpus <commit-derived-corpus> --strategy structural --compress-corpus 0.5 --compression-provider llmlingua --json > /tmp/spacefolding-compression-B-2x.json",
+      "expectedOutput": "/tmp/spacefolding-compression-B-2x.json"
+    },
+    {
+      "name": "arm-B-compressed-5x",
+      "command": "npx tsx benchmarks/evaluate.ts --dataset /tmp/spacefolding-compression-tasks.json --corpus <commit-derived-corpus> --strategy structural --compress-corpus 0.2 --compression-provider llmlingua --json > /tmp/spacefolding-compression-B-5x.json",
+      "expectedOutput": "/tmp/spacefolding-compression-B-5x.json"
+    },
+    {
+      "name": "arm-B-compressed-10x",
+      "command": "npx tsx benchmarks/evaluate.ts --dataset /tmp/spacefolding-compression-tasks.json --corpus <commit-derived-corpus> --strategy structural --compress-corpus 0.1 --compression-provider llmlingua --json > /tmp/spacefolding-compression-B-10x.json",
+      "expectedOutput": "/tmp/spacefolding-compression-B-10x.json"
+    },
+    {
+      "name": "ablation-arm-A-uncompressed",
+      "command": "npx tsx benchmarks/evaluate.ts --dataset /tmp/spacefolding-compression-tasks.json --corpus <commit-derived-corpus> --strategy structural --symbol-removed --json > /tmp/spacefolding-compression-A-ablated.json",
+      "expectedOutput": "/tmp/spacefolding-compression-A-ablated.json"
+    },
+    {
+      "name": "ablation-arm-B-compressed-5x",
+      "command": "npx tsx benchmarks/evaluate.ts --dataset /tmp/spacefolding-compression-tasks.json --corpus <commit-derived-corpus> --strategy structural --symbol-removed --compress-corpus 0.2 --compression-provider llmlingua --json > /tmp/spacefolding-compression-B-5x-ablated.json",
+      "expectedOutput": "/tmp/spacefolding-compression-B-5x-ablated.json"
+    },
+    {
+      "name": "ci-portable-wiring-smoke-deterministic",
+      "command": "npx tsx benchmarks/evaluate.ts --dataset benchmarks/dataset.json --strategy structural --compress-corpus 0.5 --compression-provider deterministic --max-files 20 --json > /tmp/spacefolding-compression-smoke.json",
+      "expectedOutput": "/tmp/spacefolding-compression-smoke.json"
+    }
+  ],
+  "artifacts": [
+    {
+      "path": "benchmarks/corpus-compression.ts",
+      "purpose": "Pre-retrieval corpus-compression module (deterministic + llmlingua) wired into evaluate.ts via --compress-corpus. The harness change this claim depends on.",
+      "committed": true
+    },
+    {
+      "path": "benchmarks/claims/compression-losslessness.json",
+      "purpose": "This claim manifest.",
+      "committed": true
+    },
+    {
+      "path": "/tmp/spacefolding-compression-A-real.json",
+      "purpose": "Arm A (uncompressed) real-data retrieval result.",
+      "committed": false
+    },
+    {
+      "path": "/tmp/spacefolding-compression-B-2x.json",
+      "purpose": "Arm B compressed 2x (rate 0.5) real-data retrieval result.",
+      "committed": false
+    },
+    {
+      "path": "/tmp/spacefolding-compression-B-5x.json",
+      "purpose": "Arm B compressed 5x (rate 0.2) real-data retrieval result.",
+      "committed": false
+    },
+    {
+      "path": "/tmp/spacefolding-compression-B-10x.json",
+      "purpose": "Arm B compressed 10x (rate 0.1) real-data retrieval result.",
+      "committed": false
+    },
+    {
+      "path": "/tmp/spacefolding-compression-A-ablated.json",
+      "purpose": "Arm A uncompressed, symbol-removed ablation result.",
+      "committed": false
+    },
+    {
+      "path": "/tmp/spacefolding-compression-B-5x-ablated.json",
+      "purpose": "Arm B compressed 5x, symbol-removed ablation result (kill-criterion condition 2).",
+      "committed": false
+    },
+    {
+      "path": "/tmp/spacefolding-compression-smoke.json",
+      "purpose": "CI-portable deterministic wiring smoke result (non-vacuity: compressed vs uncompressed differ on recall@5/ndcg/mrr).",
+      "committed": false
+    }
+  ],
+  "verdict": {
+    "outcome": "debunk",
+    "summary": "DEBUNKED (nuanced), 2026-07-04. Pre-retrieval LLMLingua-2 corpus compression is NOT lossless-enough for commit-level code retrieval localization. 4 of 15 (regime x rate) cells KILL the claim under the any-cell rule: typescript real@10x (dR@10 -0.084 [-0.167,-0.002]*); rust real@2x/5x/10x (-0.101/-0.112/-0.136, CIs exclude zero). The effect is retrieval-strength-dependent and dose-monotonic: django (strong, R@10 0.868) survives ALL rates; typescript (mid, 0.695) killed only at 10x; rust (weak, 0.570) killed at every rate including 2x. The symbol-removed ablation SURVIVES in every regime (compression's harm is on the identifier-matching signal, which the ablation already removes). Positive control held: arm A reproduced FROZEN-CLAIM R@10 on all 3 regimes (0.868/0.695/0.570) and the ablation collapse. Verdict produced by the non-inferiority comparator benchmarks/compression-claim-report.ts (the kill conditions), NOT the improvement-molded claimCriteria. SCOPED to retrieval localization — NOT downstream edit-success/pass@1, and NOT the code-completion task type prior work measures; do not generalize to 'compression is bad for code'."
+  }
+}

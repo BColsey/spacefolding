@@ -983,6 +983,7 @@ async function runE2EBenchmark(options: CliOptions) {
       datasetPath: options.dataset ?? 'built-in-e2e-tasks',
       corpusPath: projectRoot,
       corpusSnapshotPath: null,
+      corpusCompression: null,
       cli: {
         strategy: options.strategy,
         json: options.json,

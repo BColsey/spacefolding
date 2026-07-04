@@ -30,7 +30,7 @@ def main():
         if compressor is None:
             try:
                 from llmlingua import PromptCompressor
-                compressor = PromptCompressor(model_name=args.model)
+                compressor = PromptCompressor(model_name=args.model, use_llmlingua2=True)
             except Exception as e:
                 sys.stderr.write(f"Failed to load LLMLingua: {e}\n")
                 sys.exit(1)

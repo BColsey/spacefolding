@@ -18,6 +18,13 @@ import type { EmbeddingProvider, RerankerProvider, RetrievalStrategy } from '../
 import { errorMessage, isRecord, requireStringArrayField, requireStringField } from './dataset-loaders.js';
 import { projectRelativePath, walkBenchmarkSourceFiles } from './source-files.js';
 import {
+  createCorpusCompressor,
+  parseCorpusCompressionRate,
+  corpusCompressionCacheToken,
+  type CorpusCompressionConfig,
+  type CorpusCompressionProvider,
+} from './corpus-compression.js';
+import {
   buildBenchmarkReportManifest,
   resolveEmbeddingManifest,
   type BenchmarkReportManifest,
@@ -242,6 +249,12 @@ export interface CliOptions {
   grepRounds: number;       // 1..N reformulation rounds (identifier → subtoken → prose)
   grepBudget: number;       // token budget for recall@<budget> (tokensToFirstHit is budget-independent)
   symbolRemoved: boolean;   // re-run every strategy on task_symbol_removed (ablation column)
+  // Corpus-side compression (Paper #2). When set, each ingested source file is
+  // question-agnostically compressed at `rate` (token keep-fraction) BEFORE ingest,
+  // so vector+FTS5+structural retrieval all run over compressed text — making
+  // Recall@10/tokensToFirstHit genuinely reflect compression losslessness. Orthogonal
+  // to --symbol-removed (query-side). null = uncompressed baseline (arm A).
+  compressCorpus: CorpusCompressionConfig | null;
 }
 
 export interface CorpusSnapshotEntry {
@@ -519,7 +532,10 @@ export function parseArgs(argv: string[], benchDir: string): CliOptions {
     grepRounds: GREP_ROUNDS_DEFAULT,
     grepBudget: GREP_BUDGET_DEFAULT,
     symbolRemoved: false,
+    compressCorpus: null,
   };
+  let compressionRate: number | null = null;
+  let compressionProvider: CorpusCompressionProvider = 'deterministic';
 
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i];
@@ -535,8 +551,20 @@ export function parseArgs(argv: string[], benchDir: string): CliOptions {
     else if (arg === '--grep-rounds') options.grepRounds = parsePositiveInteger(readOptionValue(argv, i++, arg), arg);
     else if (arg === '--grep-budget') options.grepBudget = parsePositiveInteger(readOptionValue(argv, i++, arg), arg);
     else if (arg === '--symbol-removed') options.symbolRemoved = true;
+    else if (arg === '--compress-corpus') compressionRate = parseCorpusCompressionRate(readOptionValue(argv, i++, arg));
+    else if (arg === '--compression-provider') {
+      const provider = readOptionValue(argv, i++, arg);
+      if (provider !== 'deterministic' && provider !== 'llmlingua') {
+        throw new Error(`--compression-provider must be 'deterministic' or 'llmlingua' (got: ${provider})`);
+      }
+      compressionProvider = provider;
+    }
     else throw new Error(`Unknown argument: ${arg}`);
   }
+
+  options.compressCorpus = compressionRate === null
+    ? null
+    : { rate: compressionRate, provider: compressionProvider };
 
   return options;
 }
@@ -580,7 +608,7 @@ function benchCacheDir(): string | null {
   return dir;
 }
 
-function benchCacheKey(paths: string[]): string {
+function benchCacheKey(paths: string[], compressionToken = ''): string {
   const embeddingConfig = [
     process.env.BENCH_EMBEDDING ?? 'deterministic',
     process.env.GPU_EMBEDDING_MODEL ?? 'default',
@@ -588,7 +616,7 @@ function benchCacheKey(paths: string[]): string {
     process.env.GPU_EMBEDDING_SEED ?? '',
   ].join('|');
   const pathHash = hashString([...paths].sort().join('\n'));
-  const cfgHash = hashString(embeddingConfig);
+  const cfgHash = hashString(`${embeddingConfig}|${compressionToken}`);
   return `${pathHash.toString(16)}-${cfgHash.toString(16)}`;
 }
 
@@ -2116,6 +2144,13 @@ async function runEvaluation(options: CliOptions) {
   log(`${'═'.repeat(70)}\n`);
 
   const strategies = resolveStrategies(options.strategy);
+
+  if (options.compressCorpus && strategies.includes('grep')) {
+    throw new Error(
+      '--compress-corpus is incompatible with the grep arm (it materializes uncompressed source text). ' +
+      'Re-run with --strategy structural (or another non-grep strategy) for the compression-losslessness claim.'
+    );
+  }
   // Symbol-removed ablation (--symbol-removed): re-run EVERY strategy against the
   // identifier-stripped query (task_symbol_removed) so the structural Hits@1 /
   // tokens-to-first-correct-file edge can be published alongside its collapse, from
@@ -2170,7 +2205,7 @@ async function runEvaluation(options: CliOptions) {
   // set + embedding config (model/device/seed) — deliberately NOT by --symbol-removed
   // (ablation reuses) or retrieval depth (eval-only). OFF by default → gate unaffected.
   const cacheDir = benchCacheDir();
-  const cacheKey = benchCacheKey(sources.map((s) => s.path));
+  const cacheKey = benchCacheKey(sources.map((s) => s.path), corpusCompressionCacheToken(options.compressCorpus));
   const cachePath = cacheDir ? join(cacheDir, `${cacheKey}.db`) : null;
   const cacheHit = cachePath ? existsSync(cachePath) : false;
 
@@ -2183,16 +2218,25 @@ async function runEvaluation(options: CliOptions) {
   }
   const runtime = await createEvaluationRuntime(dbPath);
 
+  // One corpus compressor for the whole ingest. LLMLingua loads its model once and
+  // the Python process is reused across all files (a provider per file would reload
+  // the model N times). Closed after ingest completes.
+  const corpusCompressor = options.compressCorpus ? createCorpusCompressor(options.compressCorpus) : null;
+
   if (!cacheHit) {
     log(`Ingesting ${sources.length} files...`);
     profile(`ingest start (${sources.length} files)`);
     let ingested = 0;
     for (const source of sources) {
-      const content = source.getContent(); // lazy — one file at a time, GC-able
+      let content = source.getContent(); // lazy — one file at a time, GC-able
+      if (corpusCompressor) {
+        content = await corpusCompressor.compress(content);
+      }
       await runtime.pipeline.ingest('file', content, undefined, source.path, undefined);
       if (profiling && ++ingested % 500 === 0) profile(`  ingested ${ingested}/${sources.length}`);
     }
     profile(`ingest done (${sources.length} files)`);
+    corpusCompressor?.close();
     if (cachePath) {
       copyDbSet(dbPath, cachePath);
       log(`Cached indexed DB for future ablation/re-runs`);
@@ -2303,6 +2347,7 @@ async function runEvaluation(options: CliOptions) {
       datasetPath: options.dataset,
       corpusPath: options.corpus,
       corpusSnapshotPath: options.corpusSnapshot,
+      corpusCompression: options.compressCorpus,
       cli: {
         dataset: options.dataset,
         corpus: options.corpus,
@@ -2316,6 +2361,7 @@ async function runEvaluation(options: CliOptions) {
         grepRounds: options.grepRounds,
         grepBudget: options.grepBudget,
         symbolRemoved: options.symbolRemoved,
+        compressCorpus: options.compressCorpus,
       },
       embedding: resolveEmbeddingManifest('benchmark'),
       cache: {
