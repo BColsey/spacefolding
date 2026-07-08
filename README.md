@@ -48,6 +48,22 @@ stress-testing claims such as "rerankers reliably improve code localization" or
 [`docs/plans/2026-06-26-meta-evaluation-program.md`](docs/plans/2026-06-26-meta-evaluation-program.md)
 before treating any benchmark result as a product claim.
 
+## Non-goals
+
+The tagline above — *the local-first context-engineering engine and evaluation harness for
+coding agents* — is the **frozen positioning statement**. Spacefolding is deliberately NOT a
+general graph/state platform. The following are explicit non-goals **unless a benchmark
+proves the feature improves a coding-agent task**:
+
+- Typed graph DSL / `.pg`-style schema language
+- Cluster serving / multi-node coordination
+- Branch/merge graph state and history
+- Enterprise / Cedar-style ABAC access control
+- Multimodal lakehouse / `s3://` object-storage graphs
+
+This is the enforceable form of the positioning decision in
+[`docs/plans/2026-07-06-concept-validity-vs-omnigraph.md`](docs/plans/2026-07-06-concept-validity-vs-omnigraph.md).
+
 Spacefolding's proven edge is **top-1 localization (Hits@1) over lexical search
 on django and typescript** — putting the exact owning file at rank 1 before an
 agent guesses — using **structural signals** (paths, symbols, references) with
