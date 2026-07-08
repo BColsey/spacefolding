@@ -31,6 +31,40 @@ def parse_bool(value):
 V2_MODEL = 'microsoft/llmlingua-2-xlm-roberta-large-meetingbank'
 V1_MODEL = 'Qwen/Qwen2.5-1.5B'
 
+
+class _LegacyKVProxy:
+    """Compat shim so the v1 perplexity path runs on transformers >=4.44.
+
+    llmlingua 0.2.2 builds past_key_values as a legacy list of (k, v) tuples, but
+    modern transformers expects a DynamicCache and calls .get_seq_length() on it
+    (else AttributeError: 'list' object has no attribute 'get_seq_length'). Convert
+    at the model boundary: list -> DynamicCache on the way in, DynamicCache -> list
+    on the way out, so llmlingua keeps seeing lists and the model sees a DynamicCache.
+    v1 path only (v2 uses a separate token-classifier path that never touches
+    past_key_values). See CLAIMS.md.
+    """
+
+    def __init__(self, model):
+        self._model = model
+
+    def __call__(self, *args, **kwargs):
+        pkv = kwargs.get('past_key_values')
+        if isinstance(pkv, list):
+            from transformers import DynamicCache
+            kwargs['past_key_values'] = DynamicCache.from_legacy_cache(tuple(pkv))
+        out = self._model(*args, **kwargs)
+        pkv_out = getattr(out, 'past_key_values', None)
+        if pkv_out is not None and not isinstance(pkv_out, list) and hasattr(pkv_out, 'to_legacy_cache'):
+            try:
+                out.past_key_values = pkv_out.to_legacy_cache()
+            except Exception:
+                pass
+        return out
+
+    def __getattr__(self, name):
+        return getattr(self._model, name)
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument('--model', default=None)
@@ -51,6 +85,8 @@ def main():
             try:
                 from llmlingua import PromptCompressor
                 compressor = PromptCompressor(model_name=model, use_llmlingua2=args.use_v2)
+                if not args.use_v2:
+                    compressor.model = _LegacyKVProxy(compressor.model)
             except Exception as e:
                 sys.stderr.write(f"Failed to load LLMLingua: {e}\n")
                 sys.exit(1)
