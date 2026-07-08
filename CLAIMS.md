@@ -23,12 +23,18 @@
 - **LLMLingua v1 cross-compressor replication** — pre-registered as **arm-C** inside
   `compression-losslessness.json` (LLMLingua v1 perplexity on the v2-KILL cells, to test
   whether the losslessness failure is a property of the v2 token-classifier or of code
-  retrieval). **Feasibility-blocked (2026-07-08):** the v1 perplexity path in LLMLingua 0.2.2
-  is incompatible with the installed `transformers` 4.57 — it uses a legacy list-format KV
-  cache where transformers expects `DynamicCache` (`get_seq_length`), and errors on
-  real-length code inputs. A fix risks the banked v2 / Paper-#2 reproducibility and the
-  embedder stack. Decision pending: isolated old-transformers venv, or drop the follow-up.
-  See [`docs/plans/2026-07-06-whats-next.md`](docs/plans/2026-07-06-whats-next.md).
+  retrieval). **Blocker resolved (2026-07-08, commit `e7b0f2f`):** a KV-cache shim
+  (`_LegacyKVProxy` in `scripts/llmlingua-compressor.py`) makes the v1 perplexity path run on
+  `transformers` 4.57; v1 model pinned to **`gpt2`** (GPT2-small, the documented v1-family
+  option — Qwen2.5-1.5B OOMs on large files within ~10 GB VRAM). **Subset pilot (`--max-files`,
+  NOT the full-corpus claim):** rust@5x-v1 **KILLED** (ΔR@10 = −0.300, CI [−0.389, −0.215]) on a
+  v2-KILL cell → **the v2 debunk generalizes across LLMLingua families** (the "strong" branch);
+  django@5x-v1 **also KILLED** (ΔR@10 = −0.299) where **v2 survived** → **v1 is strictly worse
+  than v2** for code retrieval. Net: the preliminary signal *strengthens* the debunk, the
+  opposite of the "family-conditional nuance" worry. The decisive **full 15-cell grid is
+  ingestion-bound (~40 s/file × up to 39 k files ≈ multi-day)** and remains a separate
+  decision; 2 of 4 KILL cells piloted. See
+  [`docs/plans/2026-07-06-whats-next.md`](docs/plans/2026-07-06-whats-next.md).
 
 ## Notes
 

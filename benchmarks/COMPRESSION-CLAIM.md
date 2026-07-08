@@ -105,7 +105,7 @@ LLMLINGUA_USE_V2=true LLMLINGUA_CUDA_VISIBLE_DEVICES=1 BENCH_EMBEDDING=gpu GPU_E
   npx tsx benchmarks/evaluate.ts --dataset /tmp/sf-commit-rust.json --corpus corpora/rust --strategy structural \
   --compress-corpus 0.2 --compression-provider llmlingua --json
 # Arm C (compressed, v1-family follow-up) — use a GPU-feasible causal LM and keep the same grid/rates
-LLMLINGUA_USE_V2=false LLMLINGUA_MODEL=Qwen/Qwen2.5-1.5B LLMLINGUA_CUDA_VISIBLE_DEVICES=1 \
+LLMLINGUA_USE_V2=false LLMLINGUA_MODEL=gpt2 LLMLINGUA_CUDA_VISIBLE_DEVICES=1 \
   BENCH_EMBEDDING=gpu GPU_EMBEDDING_DEVICE=cuda:1 GPU_EMBEDDING_SEED=42 BENCHMARK_RETRIEVAL_DEPTH=200 \
   npx tsx benchmarks/evaluate.ts --dataset /tmp/sf-commit-rust.json --corpus corpora/rust --strategy structural \
   --compress-corpus 0.2 --compression-provider llmlingua --json

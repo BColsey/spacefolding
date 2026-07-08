@@ -117,27 +117,27 @@
     },
     {
       "name": "arm-C-v1-compressed-2x",
-      "command": "LLMLINGUA_USE_V2=false LLMLINGUA_MODEL=Qwen/Qwen2.5-1.5B npx tsx benchmarks/evaluate.ts --dataset /tmp/spacefolding-compression-tasks.json --corpus <commit-derived-corpus> --strategy structural --compress-corpus 0.5 --compression-provider llmlingua --json > /tmp/spacefolding-compression-C-v1-2x.json",
+      "command": "LLMLINGUA_USE_V2=false LLMLINGUA_MODEL=gpt2 npx tsx benchmarks/evaluate.ts --dataset /tmp/spacefolding-compression-tasks.json --corpus <commit-derived-corpus> --strategy structural --compress-corpus 0.5 --compression-provider llmlingua --json > /tmp/spacefolding-compression-C-v1-2x.json",
       "expectedOutput": "/tmp/spacefolding-compression-C-v1-2x.json"
     },
     {
       "name": "arm-C-v1-compressed-5x",
-      "command": "LLMLINGUA_USE_V2=false LLMLINGUA_MODEL=Qwen/Qwen2.5-1.5B npx tsx benchmarks/evaluate.ts --dataset /tmp/spacefolding-compression-tasks.json --corpus <commit-derived-corpus> --strategy structural --compress-corpus 0.2 --compression-provider llmlingua --json > /tmp/spacefolding-compression-C-v1-5x.json",
+      "command": "LLMLINGUA_USE_V2=false LLMLINGUA_MODEL=gpt2 npx tsx benchmarks/evaluate.ts --dataset /tmp/spacefolding-compression-tasks.json --corpus <commit-derived-corpus> --strategy structural --compress-corpus 0.2 --compression-provider llmlingua --json > /tmp/spacefolding-compression-C-v1-5x.json",
       "expectedOutput": "/tmp/spacefolding-compression-C-v1-5x.json"
     },
     {
       "name": "arm-C-v1-compressed-10x",
-      "command": "LLMLINGUA_USE_V2=false LLMLINGUA_MODEL=Qwen/Qwen2.5-1.5B npx tsx benchmarks/evaluate.ts --dataset /tmp/spacefolding-compression-tasks.json --corpus <commit-derived-corpus> --strategy structural --compress-corpus 0.1 --compression-provider llmlingua --json > /tmp/spacefolding-compression-C-v1-10x.json",
+      "command": "LLMLINGUA_USE_V2=false LLMLINGUA_MODEL=gpt2 npx tsx benchmarks/evaluate.ts --dataset /tmp/spacefolding-compression-tasks.json --corpus <commit-derived-corpus> --strategy structural --compress-corpus 0.1 --compression-provider llmlingua --json > /tmp/spacefolding-compression-C-v1-10x.json",
       "expectedOutput": "/tmp/spacefolding-compression-C-v1-10x.json"
     },
     {
       "name": "ablation-arm-C-v1-compressed-5x",
-      "command": "LLMLINGUA_USE_V2=false LLMLINGUA_MODEL=Qwen/Qwen2.5-1.5B npx tsx benchmarks/evaluate.ts --dataset /tmp/spacefolding-compression-tasks.json --corpus <commit-derived-corpus> --strategy structural --symbol-removed --compress-corpus 0.2 --compression-provider llmlingua --json > /tmp/spacefolding-compression-C-v1-5x-ablated.json",
+      "command": "LLMLINGUA_USE_V2=false LLMLINGUA_MODEL=gpt2 npx tsx benchmarks/evaluate.ts --dataset /tmp/spacefolding-compression-tasks.json --corpus <commit-derived-corpus> --strategy structural --symbol-removed --compress-corpus 0.2 --compression-provider llmlingua --json > /tmp/spacefolding-compression-C-v1-5x-ablated.json",
       "expectedOutput": "/tmp/spacefolding-compression-C-v1-5x-ablated.json"
     },
     {
       "name": "ablation-arm-C-v1-compressed-10x",
-      "command": "LLMLINGUA_USE_V2=false LLMLINGUA_MODEL=Qwen/Qwen2.5-1.5B npx tsx benchmarks/evaluate.ts --dataset /tmp/spacefolding-compression-tasks.json --corpus <commit-derived-corpus> --strategy structural --symbol-removed --compress-corpus 0.1 --compression-provider llmlingua --json > /tmp/spacefolding-compression-C-v1-10x-ablated.json",
+      "command": "LLMLINGUA_USE_V2=false LLMLINGUA_MODEL=gpt2 npx tsx benchmarks/evaluate.ts --dataset /tmp/spacefolding-compression-tasks.json --corpus <commit-derived-corpus> --strategy structural --symbol-removed --compress-corpus 0.1 --compression-provider llmlingua --json > /tmp/spacefolding-compression-C-v1-10x-ablated.json",
       "expectedOutput": "/tmp/spacefolding-compression-C-v1-10x-ablated.json"
     },
     {

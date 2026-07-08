@@ -25,11 +25,11 @@ def parse_bool(value):
         return False
     raise argparse.ArgumentTypeError('--use-v2 must be one of: true, false, 1, 0, yes, no, on, off')
 
-# ponytail: LLMLingua v1 has no canonical 1-3B checkpoint (docs list GPT2-small 125M and Llama-2-7b;
-# the 7b OOMs on local 10/11GB GPUs). Qwen2.5-1.5B is a self-sourced ungated ~1.5B causal-LM
-# substitution — the "v1-family framing concession" in docs/plans/2026-07-06-whats-next.md.
+# ponytail: LLMLingua v1's documented small checkpoint is GPT2-small (125M) — the runnable
+# v1-family default (a larger causal LM like Qwen2.5-1.5B compresses better on normal files
+# but OOMs on very large ones within ~10GB VRAM). The benchmark arm-C pins gpt2.
 V2_MODEL = 'microsoft/llmlingua-2-xlm-roberta-large-meetingbank'
-V1_MODEL = 'Qwen/Qwen2.5-1.5B'
+V1_MODEL = 'gpt2'
 
 
 class _LegacyKVProxy:

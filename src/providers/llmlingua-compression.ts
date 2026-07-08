@@ -13,11 +13,12 @@ import type { CompressionProvider, CompressionResult, TaskDescription, ContextCh
 
 export const DEFAULT_LLMLINGUA_MODEL = 'microsoft/llmlingua-2-xlm-roberta-large-meetingbank';
 
-// ponytail: LLMLingua v1 ships no canonical 1-3B checkpoint (its docs list GPT2-small 125M and
-// Llama-2-7b; the 7b OOMs on local 10/11GB GPUs). Qwen2.5-1.5B is a self-sourced ungated ~1.5B
-// causal-LM substitution — the "v1-family framing concession" flagged in
-// docs/plans/2026-07-06-whats-next.md. Override per-run via LLMLINGUA_MODEL.
-export const DEFAULT_LLMLINGUA_V1_MODEL = 'Qwen/Qwen2.5-1.5B';
+// ponytail: LLMLingua v1's documented small checkpoint is GPT2-small (125M) — the runnable
+// v1-family default. A larger causal LM (e.g. Qwen/Qwen2.5-1.5B) compresses better on
+// normal-sized files but OOMs on very large ones (e.g. rust-compiler sources) within ~10GB
+// VRAM, because its 32k context lets a single huge file balloon perplexity memory. The
+// benchmark arm-C therefore pins gpt2; override per-run via LLMLINGUA_MODEL.
+export const DEFAULT_LLMLINGUA_V1_MODEL = 'gpt2';
 
 interface PendingRequest {
   resolve: (value: any) => void;
