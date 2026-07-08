@@ -100,8 +100,13 @@ Realism runs are **local GPU only** (LLMLingua-2 is not CI-portable). Per repo
 # Arm A (uncompressed) — real + symbol-removed
 BENCH_EMBEDDING=gpu GPU_EMBEDDING_DEVICE=cuda:1 GPU_EMBEDDING_SEED=42 BENCHMARK_RETRIEVAL_DEPTH=200 \
   npx tsx benchmarks/evaluate.ts --dataset /tmp/sf-commit-rust.json --corpus corpora/rust --strategy structural --json
-# Arm B (compressed) — LLMLingua pinned to the free GPU; rate ∈ {0.5=2x, 0.2=5x, 0.1=10x}
-LLMLINGUA_CUDA_VISIBLE_DEVICES=1 BENCH_EMBEDDING=gpu GPU_EMBEDDING_DEVICE=cuda:1 GPU_EMBEDDING_SEED=42 BENCHMARK_RETRIEVAL_DEPTH=200 \
+# Arm B (compressed, v2) — LLMLingua pinned to the free GPU; rate ∈ {0.5=2x, 0.2=5x, 0.1=10x}
+LLMLINGUA_USE_V2=true LLMLINGUA_CUDA_VISIBLE_DEVICES=1 BENCH_EMBEDDING=gpu GPU_EMBEDDING_DEVICE=cuda:1 GPU_EMBEDDING_SEED=42 BENCHMARK_RETRIEVAL_DEPTH=200 \
+  npx tsx benchmarks/evaluate.ts --dataset /tmp/sf-commit-rust.json --corpus corpora/rust --strategy structural \
+  --compress-corpus 0.2 --compression-provider llmlingua --json
+# Arm C (compressed, v1-family follow-up) — use a GPU-feasible causal LM and keep the same grid/rates
+LLMLINGUA_USE_V2=false LLMLINGUA_MODEL=Qwen/Qwen2.5-1.5B LLMLINGUA_CUDA_VISIBLE_DEVICES=1 \
+  BENCH_EMBEDDING=gpu GPU_EMBEDDING_DEVICE=cuda:1 GPU_EMBEDDING_SEED=42 BENCHMARK_RETRIEVAL_DEPTH=200 \
   npx tsx benchmarks/evaluate.ts --dataset /tmp/sf-commit-rust.json --corpus corpora/rust --strategy structural \
   --compress-corpus 0.2 --compression-provider llmlingua --json
 # Per-cell verdict
@@ -109,8 +114,11 @@ npx tsx benchmarks/compression-claim-report.ts --baseline <armA> --candidate <ar
 ```
 
 Two load-bearing facts for reproduction: (1) the LLMLingua compressor needs
-`use_llmlingua2=True` (else it routes the token-classifier through the v1 causal-LM
-perplexity path and errors); (2) `LLMLINGUA_CUDA_VISIBLE_DEVICES` pins the
+`LLMLINGUA_USE_V2=true` for the v2 token-classifier checkpoint (else it routes the
+token-classifier through the v1 causal-LM perplexity path and errors); (2)
+`LLMLINGUA_USE_V2=false` is reserved for the v1-family cross-compressor follow-up
+and must be paired with an explicit causal-LM `LLMLINGUA_MODEL`; (3)
+`LLMLINGUA_CUDA_VISIBLE_DEVICES` pins the
 compressor to a free GPU while the embedder keeps `GPU_EMBEDDING_DEVICE`. See
 [`scripts/llmlingua-compressor.py`](../scripts/llmlingua-compressor.py) and
 [`benchmarks/corpus-compression.ts`](./corpus-compression.ts).

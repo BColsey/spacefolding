@@ -13,10 +13,16 @@
  *  - `deterministic`: offline, seeded positional token dropout. CI-portable wiring
  *    proxy ONLY — not a realism compressor (it is not LLMLingua). Use `llmlingua`
  *    for the realism run (Task 5).
- *  - `llmlingua`: microsoft/llmlingua-2 token compression via the Python provider
- *    (local GPU/Python; not CI-portable).
+ *  - `llmlingua`: LLMLingua token compression via the Python provider
+ *    (local GPU/Python; not CI-portable). Defaults to LLMLingua-2; set
+ *    LLMLINGUA_USE_V2=false for v1 replication (model defaults to a v1 causal-LM;
+ *    override via LLMLINGUA_MODEL).
  */
 import type { ContextChunk, TaskDescription } from '../src/types/index.js';
+import {
+  parseLlmLinguaUseV2,
+  resolveLlmLinguaModel,
+} from '../src/providers/llmlingua-compression.js';
 
 export type CorpusCompressionProvider = 'deterministic' | 'llmlingua';
 
@@ -24,6 +30,14 @@ export interface CorpusCompressionConfig {
   /** Fraction of tokens kept, in (0, 1]. 0.5 = 2x, 0.2 = 5x, 0.1 = 10x. */
   rate: number;
   provider: CorpusCompressionProvider;
+}
+
+export interface CorpusCompressionManifestDetails {
+  enabled: boolean;
+  rate: number | null;
+  provider: CorpusCompressionProvider | null;
+  modelId: string | null;
+  useLlmLingua2: boolean | null;
 }
 
 /** Empty task: corpus compression is question-agnostic (LLMLingua ignores `_task`). */
@@ -97,7 +111,44 @@ export async function compressCorpusText(
  * reuses an uncompressed cached index — and different rates/providers diverge.
  */
 export function corpusCompressionCacheToken(config: CorpusCompressionConfig | null): string {
-  return config ? `compress:${config.provider}:${config.rate}` : '';
+  if (!config) return '';
+  if (config.provider !== 'llmlingua') return `compress:${config.provider}:${config.rate}`;
+
+  const useV2 = parseLlmLinguaUseV2();
+  const model = resolveLlmLinguaModel(undefined, useV2);
+  return `compress:${config.provider}:${useV2 ? 'v2' : 'v1'}:${model}:${config.rate}`;
+}
+
+export function corpusCompressionManifestDetails(
+  config: CorpusCompressionConfig | null
+): CorpusCompressionManifestDetails {
+  if (!config) {
+    return {
+      enabled: false,
+      rate: null,
+      provider: null,
+      modelId: null,
+      useLlmLingua2: null,
+    };
+  }
+
+  if (config.provider !== 'llmlingua') {
+    return {
+      enabled: true,
+      rate: config.rate,
+      provider: config.provider,
+      modelId: null,
+      useLlmLingua2: null,
+    };
+  }
+
+  return {
+    enabled: true,
+    rate: config.rate,
+    provider: config.provider,
+    modelId: resolveLlmLinguaModel(),
+    useLlmLingua2: parseLlmLinguaUseV2(),
+  };
 }
 
 /**

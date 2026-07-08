@@ -32,6 +32,7 @@ Spacefolding is configured with environment variables. The default Docker setup 
 | `LLM_COMPRESSION_MAX_TOKENS` | `500` | Max response tokens for LLM compression. |
 | `LLM_COMPRESSION_HEADERS` | unset | JSON object of extra request headers. |
 | `LLMLINGUA_MODEL` | `microsoft/llmlingua-2-xlm-roberta-large-meetingbank` | LLMLingua model ID. |
+| `LLMLINGUA_USE_V2` | `true` | Use LLMLingua-2 token-classifier mode. Set `false` with a v1 causal-LM `LLMLINGUA_MODEL` for v1-family replication. |
 | `LLMLINGUA_RATE` | `0.5` | Target token compression rate. |
 | `CHUNK_MAX_TOKENS` | `2000` | Max tokens per child chunk. |
 | `CHUNK_OVERLAP_TOKENS` | `200` | Overlap between child chunks. |
@@ -203,11 +204,14 @@ If required LLM settings are missing or the API call fails, Spacefolding falls b
 pip install llmlingua
 COMPRESSION_PROVIDER=llmlingua \
 LLMLINGUA_MODEL=microsoft/llmlingua-2-xlm-roberta-large-meetingbank \
+LLMLINGUA_USE_V2=true \
 LLMLINGUA_RATE=0.5 \
 node dist/main.js serve
 ```
 
-LLMLingua is optional and only needed for token-level compression experiments.
+LLMLingua is optional and only needed for token-level compression experiments. The
+default uses LLMLingua-2. For v1-family replication, set `LLMLINGUA_USE_V2=false`
+and choose a causal-LM checkpoint through `LLMLINGUA_MODEL`.
 
 ## Retrieval Defaults
 

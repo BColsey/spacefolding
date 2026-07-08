@@ -1,7 +1,11 @@
 import { spawnSync } from 'node:child_process';
 import { existsSync, readFileSync, statSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
-import type { CorpusCompressionConfig, CorpusCompressionProvider } from './corpus-compression.js';
+import {
+  corpusCompressionManifestDetails,
+  type CorpusCompressionConfig,
+  type CorpusCompressionManifestDetails,
+} from './corpus-compression.js';
 
 export type BenchmarkEmbeddingRegime = 'deterministic' | 'local' | 'gpu';
 
@@ -63,7 +67,9 @@ export interface BenchmarkReportManifest {
     compression: {
       enabled: boolean;
       rate: number | null;
-      provider: CorpusCompressionProvider | null;
+      provider: CorpusCompressionManifestDetails['provider'];
+      modelId: string | null;
+      useLlmLingua2: boolean | null;
     };
   };
   embedding: BenchmarkEmbeddingManifest;
@@ -194,9 +200,7 @@ export function buildBenchmarkReportManifest(input: {
         enabled: input.corpusSnapshotPath !== null,
         path: input.corpusSnapshotPath,
       },
-      compression: input.corpusCompression
-        ? { enabled: true, rate: input.corpusCompression.rate, provider: input.corpusCompression.provider }
-        : { enabled: false, rate: null, provider: null },
+      compression: corpusCompressionManifestDetails(input.corpusCompression),
     },
     embedding: input.embedding,
     cache: input.cache,

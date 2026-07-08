@@ -49,11 +49,11 @@
     "passCriterion": "Arm A Recall@10 is within paired-bootstrap noise of the FROZEN-CLAIM numbers in the declared regimes, AND the symbol-removed ablation reproduces the documented Hits@1 collapse on django + typescript. A failure here is INVALID (not a debunk) — do not run arm B against an unvalidated baseline."
   },
   "realismGate": {
-    "regime": "Commit-derived django, typescript, and rust tasks; real commit-message queries; gold = files each patch touched; offline deterministic embedding provider for CI-portable wiring, GPU code-embedding for the realism run; no network in the retrieval path. Both the real-data regime and the symbol-removed ablation are run for BOTH arms.",
-    "command": "npx tsx benchmarks/evaluate.ts --dataset /tmp/spacefolding-compression-tasks.json --corpus <commit-derived-corpus> --strategy structural --compress-corpus 0.2 --compression-provider llmlingua --json > /tmp/spacefolding-compression-B-5x.json",
-    "passCriterion": "The positive control (arm A) is valid AND the paired-bootstrap contrast arm-B-minus-arm-A on Recall@10 is reported with 95% CIs in every (regime x ablation x rate) cell. The verdict is machine-evaluated from the kill criterion by a NON-INFERIORITY comparator (arm B must stay within the uncompressed CI / the -0.05 floor), NOT an improvement comparator."
+    "regime": "Commit-derived django, typescript, and rust tasks; real commit-message queries; gold = files each patch touched; offline deterministic embedding provider for CI-portable wiring, GPU code-embedding for the realism run; no network in the retrieval path. The v2 verdict uses arm A (uncompressed) and arm B (LLMLingua-2). The v1 follow-up adds arm C (LLMLingua v1-family causal-LM perplexity) over the same declared grid, not only the v2-killed cells.",
+    "command": "LLMLINGUA_USE_V2=true npx tsx benchmarks/evaluate.ts --dataset /tmp/spacefolding-compression-tasks.json --corpus <commit-derived-corpus> --strategy structural --compress-corpus 0.2 --compression-provider llmlingua --json > /tmp/spacefolding-compression-B-5x.json",
+    "passCriterion": "The positive control (arm A) is valid AND the paired-bootstrap contrast arm-B-minus-arm-A on Recall@10 is reported with 95% CIs in every (regime x ablation x rate) cell. The v1 follow-up must also report arm-C-minus-arm-A on the full declared grid (django/typescript/rust x real 2x/5x/10x plus symbol-removed 5x/10x) with LLMLINGUA_USE_V2=false, an explicit LLMLINGUA_MODEL, and manifest provenance showing useLlmLingua2=false. The deterministic provider is CI wiring only and does not count as the realism arm. The verdict is machine-evaluated from the kill criterion by a NON-INFERIORITY comparator (compressed arm must stay within the uncompressed CI / the -0.05 floor), NOT an improvement comparator."
   },
-  "killCriterion": "Pre-registered, frozen before any compressed run. The 'lossless-enough for code retrieval localization' claim is KILLED if ANY of: (1) at >=5x compression (rate <= 0.2), Recall@10(compressed) drops OUTSIDE the uncompressed arm's paired-bootstrap 95% CI on real (non-ablated) data; (2) on the symbol-removed ablation, the compressed arm loses >=10 Recall@10 points ABSOLUTE vs the uncompressed ablated arm (compression is not lossless-enough once identifier luck is removed); (3) outright falsified at low compression if Recall@10(compressed) < Recall@10(uncompressed) - 0.05 at 2x (rate 0.5) on real data. A run in which the uncompressed positive control fails to reproduce its known effect is INVALID, not a debunk. Per the program's discipline: publish the honest negative; never over-claim a negative into 'compression is safe for code' — scope to retrieval localization at the tested outcome level under this realism regime. NOTE: this is a NON-INFERIORITY claim; the machine verdict is produced by a non-inferiority comparator (to be wired in Task 6), not the improvement-expecting reranker-claim-report.",
+  "killCriterion": "Pre-registered, frozen before any compressed run. The 'lossless-enough for code retrieval localization' claim is KILLED if ANY of: (1) at >=5x compression (rate <= 0.2), Recall@10(compressed) drops OUTSIDE the uncompressed arm's paired-bootstrap 95% CI on real (non-ablated) data; (2) on the symbol-removed ablation, the compressed arm loses >=10 Recall@10 points ABSOLUTE vs the uncompressed ablated arm (compression is not lossless-enough once identifier luck is removed); (3) outright falsified at low compression if Recall@10(compressed) < Recall@10(uncompressed) - 0.05 at 2x (rate 0.5) on real data. A run in which the uncompressed positive control fails to reproduce its known effect is INVALID, not a debunk. V1-family follow-up interpretation is frozen before running: if arm C kills on rust real data at any rate, the v2 debunk generalizes across LLMLingua families; if arm C survives every v2-killed cell (typescript real@10x and rust real@2x/5x/10x), the result is family-conditional nuance; if arm C kills only a partial/non-monotonic subset such as typescript@10x but not rust@5x, report the follow-up as inconclusive/muddy rather than a clean confirmation. Per the program's discipline: publish the honest negative; never over-claim a negative into 'compression is safe for code' — scope to retrieval localization at the tested outcome level under this realism regime. NOTE: this is a NON-INFERIORITY claim; the machine verdict is produced by a non-inferiority comparator (to be wired in Task 6), not the improvement-expecting reranker-claim-report.",
   "datasets": [
     {
       "name": "uncompressed-positive-control",
@@ -87,17 +87,17 @@
     },
     {
       "name": "arm-B-compressed-2x",
-      "command": "npx tsx benchmarks/evaluate.ts --dataset /tmp/spacefolding-compression-tasks.json --corpus <commit-derived-corpus> --strategy structural --compress-corpus 0.5 --compression-provider llmlingua --json > /tmp/spacefolding-compression-B-2x.json",
+      "command": "LLMLINGUA_USE_V2=true npx tsx benchmarks/evaluate.ts --dataset /tmp/spacefolding-compression-tasks.json --corpus <commit-derived-corpus> --strategy structural --compress-corpus 0.5 --compression-provider llmlingua --json > /tmp/spacefolding-compression-B-2x.json",
       "expectedOutput": "/tmp/spacefolding-compression-B-2x.json"
     },
     {
       "name": "arm-B-compressed-5x",
-      "command": "npx tsx benchmarks/evaluate.ts --dataset /tmp/spacefolding-compression-tasks.json --corpus <commit-derived-corpus> --strategy structural --compress-corpus 0.2 --compression-provider llmlingua --json > /tmp/spacefolding-compression-B-5x.json",
+      "command": "LLMLINGUA_USE_V2=true npx tsx benchmarks/evaluate.ts --dataset /tmp/spacefolding-compression-tasks.json --corpus <commit-derived-corpus> --strategy structural --compress-corpus 0.2 --compression-provider llmlingua --json > /tmp/spacefolding-compression-B-5x.json",
       "expectedOutput": "/tmp/spacefolding-compression-B-5x.json"
     },
     {
       "name": "arm-B-compressed-10x",
-      "command": "npx tsx benchmarks/evaluate.ts --dataset /tmp/spacefolding-compression-tasks.json --corpus <commit-derived-corpus> --strategy structural --compress-corpus 0.1 --compression-provider llmlingua --json > /tmp/spacefolding-compression-B-10x.json",
+      "command": "LLMLINGUA_USE_V2=true npx tsx benchmarks/evaluate.ts --dataset /tmp/spacefolding-compression-tasks.json --corpus <commit-derived-corpus> --strategy structural --compress-corpus 0.1 --compression-provider llmlingua --json > /tmp/spacefolding-compression-B-10x.json",
       "expectedOutput": "/tmp/spacefolding-compression-B-10x.json"
     },
     {
@@ -107,8 +107,38 @@
     },
     {
       "name": "ablation-arm-B-compressed-5x",
-      "command": "npx tsx benchmarks/evaluate.ts --dataset /tmp/spacefolding-compression-tasks.json --corpus <commit-derived-corpus> --strategy structural --symbol-removed --compress-corpus 0.2 --compression-provider llmlingua --json > /tmp/spacefolding-compression-B-5x-ablated.json",
+      "command": "LLMLINGUA_USE_V2=true npx tsx benchmarks/evaluate.ts --dataset /tmp/spacefolding-compression-tasks.json --corpus <commit-derived-corpus> --strategy structural --symbol-removed --compress-corpus 0.2 --compression-provider llmlingua --json > /tmp/spacefolding-compression-B-5x-ablated.json",
       "expectedOutput": "/tmp/spacefolding-compression-B-5x-ablated.json"
+    },
+    {
+      "name": "ablation-arm-B-compressed-10x",
+      "command": "LLMLINGUA_USE_V2=true npx tsx benchmarks/evaluate.ts --dataset /tmp/spacefolding-compression-tasks.json --corpus <commit-derived-corpus> --strategy structural --symbol-removed --compress-corpus 0.1 --compression-provider llmlingua --json > /tmp/spacefolding-compression-B-10x-ablated.json",
+      "expectedOutput": "/tmp/spacefolding-compression-B-10x-ablated.json"
+    },
+    {
+      "name": "arm-C-v1-compressed-2x",
+      "command": "LLMLINGUA_USE_V2=false LLMLINGUA_MODEL=Qwen/Qwen2.5-1.5B npx tsx benchmarks/evaluate.ts --dataset /tmp/spacefolding-compression-tasks.json --corpus <commit-derived-corpus> --strategy structural --compress-corpus 0.5 --compression-provider llmlingua --json > /tmp/spacefolding-compression-C-v1-2x.json",
+      "expectedOutput": "/tmp/spacefolding-compression-C-v1-2x.json"
+    },
+    {
+      "name": "arm-C-v1-compressed-5x",
+      "command": "LLMLINGUA_USE_V2=false LLMLINGUA_MODEL=Qwen/Qwen2.5-1.5B npx tsx benchmarks/evaluate.ts --dataset /tmp/spacefolding-compression-tasks.json --corpus <commit-derived-corpus> --strategy structural --compress-corpus 0.2 --compression-provider llmlingua --json > /tmp/spacefolding-compression-C-v1-5x.json",
+      "expectedOutput": "/tmp/spacefolding-compression-C-v1-5x.json"
+    },
+    {
+      "name": "arm-C-v1-compressed-10x",
+      "command": "LLMLINGUA_USE_V2=false LLMLINGUA_MODEL=Qwen/Qwen2.5-1.5B npx tsx benchmarks/evaluate.ts --dataset /tmp/spacefolding-compression-tasks.json --corpus <commit-derived-corpus> --strategy structural --compress-corpus 0.1 --compression-provider llmlingua --json > /tmp/spacefolding-compression-C-v1-10x.json",
+      "expectedOutput": "/tmp/spacefolding-compression-C-v1-10x.json"
+    },
+    {
+      "name": "ablation-arm-C-v1-compressed-5x",
+      "command": "LLMLINGUA_USE_V2=false LLMLINGUA_MODEL=Qwen/Qwen2.5-1.5B npx tsx benchmarks/evaluate.ts --dataset /tmp/spacefolding-compression-tasks.json --corpus <commit-derived-corpus> --strategy structural --symbol-removed --compress-corpus 0.2 --compression-provider llmlingua --json > /tmp/spacefolding-compression-C-v1-5x-ablated.json",
+      "expectedOutput": "/tmp/spacefolding-compression-C-v1-5x-ablated.json"
+    },
+    {
+      "name": "ablation-arm-C-v1-compressed-10x",
+      "command": "LLMLINGUA_USE_V2=false LLMLINGUA_MODEL=Qwen/Qwen2.5-1.5B npx tsx benchmarks/evaluate.ts --dataset /tmp/spacefolding-compression-tasks.json --corpus <commit-derived-corpus> --strategy structural --symbol-removed --compress-corpus 0.1 --compression-provider llmlingua --json > /tmp/spacefolding-compression-C-v1-10x-ablated.json",
+      "expectedOutput": "/tmp/spacefolding-compression-C-v1-10x-ablated.json"
     },
     {
       "name": "ci-portable-wiring-smoke-deterministic",
@@ -148,6 +178,21 @@
       "committed": false
     },
     {
+      "path": "/tmp/spacefolding-compression-C-v1-2x.json",
+      "purpose": "Arm C LLMLingua v1-family compressed 2x (rate 0.5) real-data retrieval result.",
+      "committed": false
+    },
+    {
+      "path": "/tmp/spacefolding-compression-C-v1-5x.json",
+      "purpose": "Arm C LLMLingua v1-family compressed 5x (rate 0.2) real-data retrieval result.",
+      "committed": false
+    },
+    {
+      "path": "/tmp/spacefolding-compression-C-v1-10x.json",
+      "purpose": "Arm C LLMLingua v1-family compressed 10x (rate 0.1) real-data retrieval result.",
+      "committed": false
+    },
+    {
       "path": "/tmp/spacefolding-compression-A-ablated.json",
       "purpose": "Arm A uncompressed, symbol-removed ablation result.",
       "committed": false
@@ -155,6 +200,21 @@
     {
       "path": "/tmp/spacefolding-compression-B-5x-ablated.json",
       "purpose": "Arm B compressed 5x, symbol-removed ablation result (kill-criterion condition 2).",
+      "committed": false
+    },
+    {
+      "path": "/tmp/spacefolding-compression-B-10x-ablated.json",
+      "purpose": "Arm B compressed 10x, symbol-removed ablation result (kill-criterion condition 2).",
+      "committed": false
+    },
+    {
+      "path": "/tmp/spacefolding-compression-C-v1-5x-ablated.json",
+      "purpose": "Arm C LLMLingua v1-family compressed 5x, symbol-removed ablation result (kill-criterion condition 2).",
+      "committed": false
+    },
+    {
+      "path": "/tmp/spacefolding-compression-C-v1-10x-ablated.json",
+      "purpose": "Arm C LLMLingua v1-family compressed 10x, symbol-removed ablation result (kill-criterion condition 2).",
       "committed": false
     },
     {

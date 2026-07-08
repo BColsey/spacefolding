@@ -11,6 +11,14 @@ import { spawn, type ChildProcess } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import type { CompressionProvider, CompressionResult, TaskDescription, ContextChunk } from '../types/index.js';
 
+export const DEFAULT_LLMLINGUA_MODEL = 'microsoft/llmlingua-2-xlm-roberta-large-meetingbank';
+
+// ponytail: LLMLingua v1 ships no canonical 1-3B checkpoint (its docs list GPT2-small 125M and
+// Llama-2-7b; the 7b OOMs on local 10/11GB GPUs). Qwen2.5-1.5B is a self-sourced ungated ~1.5B
+// causal-LM substitution — the "v1-family framing concession" flagged in
+// docs/plans/2026-07-06-whats-next.md. Override per-run via LLMLINGUA_MODEL.
+export const DEFAULT_LLMLINGUA_V1_MODEL = 'Qwen/Qwen2.5-1.5B';
+
 interface PendingRequest {
   resolve: (value: any) => void;
   reject: (reason: any) => void;
@@ -21,15 +29,50 @@ interface PendingRequest {
 // also segments large files — see createCorpusCompressor — so this is a backstop.)
 const RPC_TIMEOUT_MS = Number.parseInt(process.env.LLMLINGUA_RPC_TIMEOUT_MS ?? '300000', 10);
 
+export function parseLlmLinguaUseV2(value = process.env.LLMLINGUA_USE_V2): boolean {
+  if (value === undefined || value.trim() === '') return true;
+  const normalized = value.trim().toLowerCase();
+  if (['1', 'true', 'yes', 'on'].includes(normalized)) return true;
+  if (['0', 'false', 'no', 'off'].includes(normalized)) return false;
+  throw new Error('LLMLINGUA_USE_V2 must be one of: true, false, 1, 0, yes, no, on, off');
+}
+
+/**
+ * Resolve the compressor model with family-aware defaults. An explicit model
+ * (LLMLINGUA_MODEL / constructor arg) always wins; otherwise the v2 path gets the
+ * token-classifier and the v1 path gets a causal-LM, so `--use-v2 false` no longer
+ * silently routes the v2 token-classifier into the perplexity path (which errors).
+ * Centralized so spawn args and manifest provenance agree.
+ */
+export function resolveLlmLinguaModel(
+  explicit: string | undefined = process.env.LLMLINGUA_MODEL,
+  useV2 = parseLlmLinguaUseV2(),
+): string {
+  return explicit && explicit.trim() !== ''
+    ? explicit
+    : useV2
+      ? DEFAULT_LLMLINGUA_MODEL
+      : DEFAULT_LLMLINGUA_V1_MODEL;
+}
+
+export function buildLlmLinguaCompressorArgs(scriptPath: string, model: string, useV2: boolean): string[] {
+  return [
+    scriptPath,
+    '--model', model,
+    '--use-v2', useV2 ? 'true' : 'false',
+  ];
+}
+
 export class LlmLinguaCompressionProvider implements CompressionProvider {
   private process: ChildProcess | null = null;
   private pending = new Map<number, PendingRequest>();
   private nextId = 0;
   private buffer = '';
   private ready = false;
+  private readonly useV2 = parseLlmLinguaUseV2();
 
   constructor(
-    private model = process.env.LLMLINGUA_MODEL ?? 'microsoft/llmlingua-2-xlm-roberta-large-meetingbank',
+    private model = resolveLlmLinguaModel(),
     private pythonPath = process.env.PYTHON_PATH ?? 'python3',
     private compressionRate = parseFloat(process.env.LLMLINGUA_RATE ?? '0.5'),
   ) {}
@@ -43,10 +86,7 @@ export class LlmLinguaCompressionProvider implements CompressionProvider {
         reject(new Error('LLMLingua compressor timed out waiting for ready signal'));
       }, 60_000);
 
-      this.process = spawn(this.pythonPath, [
-        scriptPath,
-        '--model', this.model,
-      ], {
+      this.process = spawn(this.pythonPath, buildLlmLinguaCompressorArgs(scriptPath, this.model, this.useV2), {
         stdio: ['pipe', 'pipe', 'pipe'],
         env: {
           ...process.env,

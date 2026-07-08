@@ -12,7 +12,7 @@ import { DeterministicEmbeddingProvider } from '../providers/deterministic-embed
 import { DeterministicCompressionProvider } from '../providers/deterministic-compression.js';
 import { LocalCompressionProvider } from '../providers/local-compression.js';
 import { LLMCompressionProvider } from '../providers/llm-compression.js';
-import { LlmLinguaCompressionProvider } from '../providers/llmlingua-compression.js';
+import { LlmLinguaCompressionProvider, resolveLlmLinguaModel } from '../providers/llmlingua-compression.js';
 import { SimpleDependencyAnalyzer } from '../providers/dependency-analyzer.js';
 import { extractSymbols } from '../providers/symbol-extractor.js';
 import { LocalEmbeddingProvider, downloadModel } from '../providers/local-embedding.js';
@@ -153,7 +153,7 @@ function createCompressionProvider() {
 
   if (provider === 'llmlingua') {
     return new LlmLinguaCompressionProvider(
-      process.env.LLMLINGUA_MODEL ?? 'microsoft/llmlingua-2-xlm-roberta-large-meetingbank',
+      resolveLlmLinguaModel(),
       process.env.PYTHON_PATH ?? 'python3',
       parseFloat(process.env.LLMLINGUA_RATE ?? '0.5'),
     );
