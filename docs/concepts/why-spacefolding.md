@@ -1,7 +1,7 @@
 ---
 title: Why Spacefolding
 description: Explanation of who Spacefolding is for, what it adds beyond search, and how to read its benchmarks.
-last_updated: 2026-05-29
+last_updated: 2026-07-08
 review_schedule: quarterly
 owner: maintainers
 doc_type: explanation
@@ -18,6 +18,21 @@ It is not a replacement for direct search. If you know the exact identifier,
 error string, or file path, `grep`, full-text search, and symbol search should
 still be the first move. Spacefolding is for the next step: turning a task into
 ranked, prompt-ready context when one signal is not enough.
+
+## Two Roles: Engine And Evaluation Harness
+
+Spacefolding has two roles, not one. The first is the context engine described
+above. The second is a realism-gated evaluation harness: a research instrument
+that stress-tests agent-context and retrieval claims with commit-derived,
+contamination-free held-out tasks, paired-bootstrap confidence intervals,
+symbol-removed ablations, positive controls, and pre-registered kill criteria.
+
+The strategic direction is research-first: the engine is useful local
+infrastructure, but the defensible contribution is the evaluation methodology,
+not a novel retrieval algorithm. The frozen positioning tagline captures both
+roles: "the local-first context-engineering engine and evaluation harness for
+coding agents." See [docs/RESEARCH-HANDOFF.md](../RESEARCH-HANDOFF.md) and the
+live [claims index](../../CLAIMS.md) for the current empirical position.
 
 ## Who It Is For
 
@@ -47,7 +62,9 @@ combines those signals and then selects context that fits the task budget.
 
 The practical goal is not to replace a developer's judgment. The goal is to put
 better first-pass context in front of an agent so it starts from the right part
-of the codebase more often.
+of the codebase more often. The same retrieval engine is also the subject of
+realism-gated claim evaluations — see the [two roles](#two-roles-engine-and-evaluation-harness)
+section and the [claims index](../../CLAIMS.md).
 
 ## How To Read The Benchmarks
 
@@ -68,6 +85,17 @@ Benchmarks are a retrieval signal. They show whether Spacefolding can put
 expected context near the front of the queue. They do not prove that an agent
 will make the correct edit, write the right design, or avoid every missed
 dependency.
+
+There is no universal winner, and the proven edge is scoped. The structural
+hybrid's advantage over FTS5 on top-1 Hits@1 comes from structural signals
+(exact-identifier matching), not learned semantics, and holds only on
+django+typescript; it fails on rust, and a correct BM25F beats the hybrid on
+top-1 Hits@1 on django and rust. The canonical, number-bearing source is
+[benchmarks/FROZEN-CLAIM.md](../../benchmarks/FROZEN-CLAIM.md). The harness has
+also debunked a claim: pre-retrieval LLMLingua compression is not lossless-enough
+for commit-level code retrieval (canonical docs
+[benchmarks/COMPRESSION-CLAIM.md](../../benchmarks/COMPRESSION-CLAIM.md) and
+[benchmarks/claims/compression-losslessness.json](../../benchmarks/claims/compression-losslessness.json)).
 
 ## Where It Is Not Yet Proven
 
@@ -95,3 +123,5 @@ part of the engineering loop.
 - [How Spacefolding works](./how-spacefolding-works.md)
 - [Retrieval pipeline](./retrieval-pipeline.md)
 - [Run benchmarks](../howto/run-benchmarks.md)
+- [Claims index (live)](../../CLAIMS.md) — falsifiable context-management claims with pre-registered kill criteria and verdicts.
+- [Research handoff](../RESEARCH-HANDOFF.md) — the research-first direction and evaluation harness scope.

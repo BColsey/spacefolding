@@ -1,7 +1,7 @@
 ---
 title: Configuration Reference
 description: Environment variables, providers, retrieval defaults, routing weights, Docker, and web UI settings for Spacefolding.
-last_updated: 2026-05-27
+last_updated: 2026-07-08
 review_schedule: quarterly
 owner: maintainers
 doc_type: reference

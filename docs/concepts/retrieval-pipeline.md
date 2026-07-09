@@ -1,7 +1,7 @@
 ---
 title: Retrieval Pipeline
 description: Explanation of Spacefolding query planning, retrieval strategies, selection modes, and token budgets.
-last_updated: 2026-05-27
+last_updated: 2026-07-08
 review_schedule: quarterly
 owner: maintainers
 doc_type: explanation
@@ -23,6 +23,16 @@ flowchart LR
   select --> budget[Budget fill]
   budget --> result[Chunks plus retrieval metadata]
 ```
+
+## Fusion and relevance floor
+
+Sources are merged by Weighted Reciprocal Rank Fusion (RRF, k=60): a chunk at
+1-based rank r in a source contributes weight/(60+r), summed across sources.
+RRF is scale-free and replaced the earlier min-max score normalization. An
+absolute relevance floor is applied per source before ranking: vector cosine
+< 0.2 is dropped, structural/dependency scores <= 0 are dropped, and fts/graph
+presence is kept as its own signal. Calibration numbers live in
+[`benchmarks/FROZEN-CLAIM.md`](../../benchmarks/FROZEN-CLAIM.md).
 
 ## Query Planning
 

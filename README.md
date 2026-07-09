@@ -244,6 +244,15 @@ and the rust-exclusion reason live in [`benchmarks/FROZEN-CLAIM.md`](benchmarks/
 > typescript 0.604 to 0.320). The full claim, CIs, and the rust-exclusion
 > reason live in benchmarks/FROZEN-CLAIM.md.
 
+### The compression-losslessness debunk (Paper #2)
+
+Pre-retrieval **LLMLingua-2 corpus compression is NOT lossless-enough for
+commit-level code retrieval**: 4 of 15 (regime × rate) cells hit the kill
+criterion (typescript@10x, rust@2x/5x/10x). The narrative and the per-cell
+manifest live in
+[`benchmarks/COMPRESSION-CLAIM.md`](benchmarks/COMPRESSION-CLAIM.md) and
+[`benchmarks/claims/compression-losslessness.json`](benchmarks/claims/compression-losslessness.json).
+
 ### Structural vs keyword recall (secondary signal)
 
 Held-out tasks are generated from real files in large repositories outside this
@@ -295,6 +304,7 @@ the full tables, commands, and caveats.
 | Integrate with Claude Code. | [Claude Code integration](docs/integration-guide.md) |
 | Look up MCP tools. | [MCP tools reference](docs/reference/mcp-tools.md) |
 | Configure providers and ports. | [Configuration reference](docs/configuration.md) |
+| See the live index of falsifiable claims (pre-registered kill criteria, verdicts). | [Claims index](CLAIMS.md) |
 | Navigate everything. | [Documentation index](docs/index.md) |
 
 ## Development

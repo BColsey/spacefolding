@@ -1,7 +1,7 @@
 ---
 title: CLI Reference
 description: Command-line reference for running, ingesting, retrieving, exporting, and inspecting Spacefolding context.
-last_updated: 2026-05-29
+last_updated: 2026-07-08
 review_schedule: quarterly
 owner: maintainers
 doc_type: reference
@@ -27,6 +27,7 @@ After package installation, the binary name is `spacefolding`.
 
 | Command | Purpose |
 | --- | --- |
+| `init` | Set up Spacefolding for this project: pre-warm the embedding model and write a `.mcp.json`. |
 | `serve` | Start the MCP server. This is also the default command. |
 | `health` | Print JSON health status and chunk count. |
 | `ingest <path>` | Ingest one file or a directory tree. |
@@ -41,6 +42,16 @@ After package installation, the binary name is `spacefolding`.
 | `import <input-path>` | Import memory state from JSON. |
 | `download-model` | Download a local embedding model. |
 | `backfill-embeddings` | Embed chunks missing embeddings for the active model. |
+| `hook <event>` | Claude Code hook entry points. `event` is `session-start`, `reindex`, or `pre-compact`. |
+
+## init
+
+```bash
+node dist/main.js init
+node dist/main.js init --local
+```
+
+Pre-warms the embedding model and writes a `.mcp.json`. Use `--local` to write the local `dist/main.js` path instead of the npx/published form.
 
 ## serve
 
@@ -163,3 +174,13 @@ node dist/main.js backfill-embeddings --model Xenova/bge-small-en-v1.5 --batch-s
 ```
 
 Run this after switching embedding providers or models, or after ingesting chunks before embeddings were available.
+
+## hook
+
+```bash
+node dist/main.js hook session-start
+node dist/main.js hook reindex
+node dist/main.js hook pre-compact
+```
+
+Claude Code hook entry points, dispatched to `src/cli/commands/hooks.js` (`cliSessionStart` / `cliReindex` / `cliPreCompact`).

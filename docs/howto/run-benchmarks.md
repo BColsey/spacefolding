@@ -1,7 +1,7 @@
 ---
 title: Run Benchmarks
 description: How to run Spacefolding quality gates, retrieval benchmarks, acceptance checks, and claim protocols.
-last_updated: 2026-05-27
+last_updated: 2026-07-08
 review_schedule: quarterly
 owner: maintainers
 doc_type: howto
@@ -33,6 +33,7 @@ npx tsx benchmarks/evaluate.ts \
 This measures top-k ranking quality with exhaustive selection so token-budget pruning does not affect ranking metrics.
 
 Reranker reliability experiments use explicit benchmark-only structural arms.
+Note: reranker-reliability is a dormant candidate (superseded by the compression claim, never run); keep these commands for plumbing/self-checks only.
 They are accepted by `--strategy`, but are intentionally excluded from
 `--strategy all`:
 
@@ -175,12 +176,14 @@ The forward research program treats each field claim as a pre-registered
 experiment: claim -> operationalization -> positive control -> realism gate ->
 paired CI -> honest verdict. The manifest validator keeps that spine explicit.
 
-Validate the current paper #2 candidate:
+Validate a claim manifest (example: reranker-reliability, a candidate that was superseded and never run):
 
 ```bash
 npx tsx benchmarks/claim-protocol.ts \
   benchmarks/claims/reranker-reliability.json
 ```
+
+For the completed Paper #2 (compression losslessness, verdict DEBUNK), see the claim manifest `benchmarks/claims/compression-losslessness.json`, the narrative companion `benchmarks/COMPRESSION-CLAIM.md`, and the report path `benchmarks/compression-claim-report.ts`. Live claim status/verdicts are indexed in `CLAIMS.md` at the repo root.
 
 A claim manifest must include:
 
@@ -197,12 +200,23 @@ Keep claim protocol work under `benchmarks/` unless a later product decision
 explicitly promotes it. Do not add MCP tools, database migrations, or runtime
 commands for research controls.
 
+## Run The Compression-Losslessness Report
+
+This is a non-inferiority (killed/survives) comparator — distinct from the reranker improvement comparator, which expects candidate > baseline.
+
+```bash
+npx tsx benchmarks/compression-claim-report.ts \
+  --baseline /tmp/A-real.json --candidate /tmp/B-5x-real.json \
+  --rate 0.2 --regime real --json
+```
+
+See `benchmarks/COMPRESSION-CLAIM.md` for the verdict and full grid.
+
 ## Read Current Snapshots
 
 Benchmark snapshots are point-in-time records:
 
-- [Ranking results](../../benchmarks/RESULTS.md)
-- [Focused E2E results](../../benchmarks/E2E-RESULTS.md)
+- [Commit-derived findings (current)](../../benchmarks/COMMIT-DERIVED-FINDINGS.md)
 - [Acceptance gate](../../benchmarks/ACCEPTANCE.md)
 - [Held-out usage](../../benchmarks/HELDOUT.md)
 - [Model comparison](../../benchmarks/MODEL-COMPARISON.md)

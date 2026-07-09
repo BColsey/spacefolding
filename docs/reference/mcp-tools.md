@@ -1,7 +1,7 @@
 ---
 title: MCP Tools Reference
 description: Reference for Spacefolding MCP tool names, inputs, outputs, and common workflows.
-last_updated: 2026-06-22
+last_updated: 2026-07-08
 review_schedule: quarterly
 owner: maintainers
 doc_type: reference
@@ -58,7 +58,7 @@ The composite one-call default. If the index is empty:
 - with no `rootPath`: returns an empty-index self-heal hint suggesting the canonical `ingest` tool;
 - with a disallowed `rootPath`: refused (respects `SF_INGEST_ROOTS`).
 
-When the index is populated, it retrieves and packs. The response mirrors `retrieve_context`'s diagnostics (omitted / dropped / compressed counts + per-chunk retrieval sources/scores/reasons) and adds `task`.
+When the index is populated, it retrieves and packs. The response mirrors `retrieve_context`'s diagnostics (omitted / dropped / compressed counts + per-chunk retrieval sources/scores/reasons) and adds `task`, and, like `retrieve_context`, attaches structuredContent + resource_link blocks (see [Response surface](#response-surface)).
 
 ```json
 {
@@ -97,6 +97,7 @@ Focused structural / vector / text retrieval with automatic token-budget control
   "returnLimit": 15,
   "maxHops": 0,
   "format": "pack",
+  "response_format": "detailed",
   "explain": false,
   "score": false
 }
@@ -114,6 +115,13 @@ Focused structural / vector / text retrieval with automatic token-budget control
 | `format` | No | `json` | `json` returns structured fields. `pack` returns an agent-ready Markdown context pack with selected chunks, reasons, token use, and omissions. |
 | `explain` | No | `false` | When `true`, include a `routingExplanation` object explaining why retrieved chunks were routed to their tiers. |
 | `score` | No | `false` | When `true`, score + route all chunks into hot/warm/cold for this query and include the `routing` object in the response. |
+| `response_format` | No | `detailed` | Model-visible text verbosity. `detailed` (default) returns the full legacy body. `concise` returns only id/path/type/text/tier per chunk and moves scores/diagnostics into structuredContent to cut tokens. |
+
+### Response surface
+
+Both `retrieve_context` and `get_context_for_task` return a **structuredContent** object (`{ scores, sources, chunks[] }`) plus one **resource_link** content block per chunk (`uri: sf://chunk/{id}`) for lazy resolution. The server advertises `tools: { structuredContent: true }` in capabilities.
+
+`response_format: concise` strips per-chunk scores/sources/diagnostics from the model-visible text body (they remain in `structuredContent`). `format: pack` is an exception: it returns a plain Markdown context pack and does **not** include structuredContent or resource_link blocks.
 
 See [retrieval pipeline](../concepts/retrieval-pipeline.md) for strategy and mode details.
 
@@ -181,7 +189,7 @@ Search warm/cold archived storage for context relevant to a task, with optional 
 
 ## Legacy tool aliases
 
-The following 12 legacy names are **not advertised** in `ListTools` but remain **fully callable via `CallTool`** — each has its own dedicated handler and preserves its pre-collapse output shape byte-for-byte. They are kept so existing integrations, scripts, and docs that reference them do not break.
+Twelve names are registered in the legacy tool map and remain **fully callable via `CallTool`** — each has its own dedicated handler and preserves its pre-collapse output shape byte-for-byte, so existing integrations, scripts, and docs that reference them do not break. Ten of these are **legacy-only aliases** (not advertised in `ListTools`); the remaining two (`retrieve_context`, `get_relevant_memory`) are also part of the 4-tool canonical surface advertised above.
 
 | Legacy name | Maps to / behavior |
 | --- | --- |

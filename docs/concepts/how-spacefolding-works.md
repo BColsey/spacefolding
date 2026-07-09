@@ -1,7 +1,7 @@
 ---
 title: How Spacefolding Works
 description: Explanation of Spacefolding's context lifecycle, routing tiers, scoring, and storage model.
-last_updated: 2026-05-27
+last_updated: 2026-07-08
 review_schedule: quarterly
 owner: maintainers
 doc_type: explanation
@@ -44,17 +44,9 @@ Hot context is intentionally scarce. Warm context keeps signal without paying th
 
 ## Scoring Model
 
-Every chunk receives a composite score for the current task:
+Routing uses Weighted Reciprocal Rank Fusion (RRF), not a fixed-weight score sum. Within each retrieval source (structural, vector, text/FTS, graph, dependency), results are ranked by score; a chunk at 1-based rank `r` contributes `weight/(60+r)` to its fused score, summed across sources. Before ranking, an absolute relevance floor drops low-signal candidates per source: vector cosine < 0.2 and structural/dependency score <= 0 are dropped; FTS/graph presence is kept as its own signal. Hot/warm/cold tiering is then driven by the fused ranking, not by a thresholded weighted sum.
 
-| Factor | Default weight | Meaning |
-| --- | ---: | --- |
-| Semantic similarity | 0.30 | Does this chunk match the task meaning? |
-| Constraint priority | 0.25 | Is this a hard requirement or instruction? |
-| Recency | 0.20 | Was this context produced recently? |
-| Redundancy | 0.10 | Is this repeating other context? |
-| Dependencies | 0.15 | Does another important chunk depend on this one? |
-
-The router compares the score with hot and warm thresholds. Dependency links can pull related chunks upward when they are needed to understand a hot chunk.
+Dependency links can pull related chunks upward when they are needed to understand a hot chunk. See `src/core/retriever.ts` (RRF_K=60, VECTOR_RELEVANCE_FLOOR=0.2) and `src/core/retrieval-policy.ts` for the constants.
 
 ## Chunking
 

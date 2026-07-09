@@ -1,7 +1,7 @@
 ---
 title: Claude Code Integration
 description: How to configure Spacefolding as an MCP server for Claude Code.
-last_updated: 2026-05-27
+last_updated: 2026-07-08
 review_schedule: quarterly
 owner: maintainers
 doc_type: howto
@@ -13,7 +13,7 @@ Use this guide to connect Claude Code to Spacefolding through the Model Context 
 
 ## Prerequisites
 
-- Spacefolding is installed (`npm install -g spacefolding`, or built from source with `npm run build`).
+- Spacefolding is installed (`npm install -g spacefolding`, or built from source with `npm run build`). Requires **Node.js >=20.19.0** (the runtime floor).
 - Claude Code can run `node` or `docker` from the configured environment.
 
 ## Local Node.js Setup (recommended)
@@ -42,7 +42,10 @@ This writes `.mcp.json` in the current directory:
 
 Claude Code auto-loads `.mcp.json` on session start. No separate model-download
 step is required — the model is pre-warmed by `init`, and embed will retry
-lazily on first use if the pre-warm was skipped or failed.
+lazily on first use if the pre-warm was skipped or failed. The `npx -y` form
+requires the package on the configured registry; for from-source / pre-publish
+use, pass `--local` (see [Manual configuration](#manual-configuration-advanced)
+and the `--local` note below) to write a local dist-path form instead.
 
 Notes:
 
@@ -139,8 +142,9 @@ sequenceDiagram
 4. Use `get_relevant_memory` for warm/cold archived context searches.
 
 The older tool names (`ingest_project`, `ingest_context`, `score_context`,
-`explain_routing`, and others) remain callable for compatibility, but they are
-not advertised as the primary MCP surface.
+`explain_routing`, and others) remain callable as aliases via `CallTool` with
+their original output shapes for backward compatibility; they are simply not
+advertised in `ListTools`.
 
 ## First Tool Calls
 
@@ -179,11 +183,15 @@ Retrieve context:
 }
 ```
 
-Explain routing:
+Retrieve context with routing explanation (`explain: true` folds the routing
+diagnostic into the response — the legacy `explain_routing` alias is not
+advertised in `ListTools`):
 
 ```json
 {
-  "task": { "text": "fix retrieval budget overflow" }
+  "query": "fix retrieval budget overflow",
+  "mode": "focused",
+  "explain": true
 }
 ```
 

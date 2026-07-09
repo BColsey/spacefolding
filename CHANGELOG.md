@@ -5,6 +5,24 @@ All notable changes to Spacefolding are documented here. This project adheres to
 
 ## [Unreleased]
 
+### Paper #2 — compression losslessness (2026-07-04)
+
+- **Compression-losslessness claim DEBUNKED.** Pre-retrieval LLMLingua-2 corpus compression is NOT lossless-enough for commit-level code retrieval: 4 of 15 (regime × rate) cells hit the pre-registered KILL criterion (typescript@10x, rust@2x/5x/10x). Manifest: `benchmarks/claims/compression-losslessness.json`; narrative: `benchmarks/COMPRESSION-CLAIM.md`; claim index `CLAIMS.md`. (c61f9cb)
+
+### v1 cross-compressor pilot (2026-07-08)
+
+- **v1 perplexity KV-cache shim for transformers >=4.44.** Pinned the v1 perplexity compressor to `gpt2` and added a KV-cache shim so it runs under transformers >=4.44. (e7b0f2f)
+- **v1 cross-compressor pilot generalizes the debunk.** LLMLingua v1 perplexity compression (gpt2) on v2-KILL cells reproduces and strengthens the debunk: rust@5x-v1 KILLED (delta-R@10 -0.300) and django@5x-v1 KILLED (-0.299) where v2 survived — v1 is strictly worse than v2 for code retrieval. Subset pilot (2 of 4 KILL cells), NOT the full claim; the full 15-cell grid is ingestion-bound (~multi-day) and remains a separate decision. (17a3e7d)
+
+### Claims index + non-goals (2026-07-08)
+
+- **Claims index + frozen non-goals.** Added `CLAIMS.md` at repo root as a live index of falsifiable context-management claims (status/verdict). Documented the frozen non-goals: Spacefolding is deliberately not a general graph/state platform unless a benchmark proves a feature helps a coding-agent task. (a21df3e)
+- `benchmarks/RESULTS.md` and `benchmarks/E2E-RESULTS.md` are now RETIRED redirects; current commit-derived findings live in `benchmarks/COMMIT-DERIVED-FINDINGS.md`.
+
+### Tests
+
+- **Optional-runtime provider smoke tests.** Cover the gpu and LLMLingua providers' reject-when-runtime-absent paths and the cross-encoder fallback, so the suite stays offline-capable. (01830fe, hardened d82ae53)
+
 ### Publish positioning (D5)
 
 - **Launch positioning (D5).** README now leads with the durable top-1-localization edge (not grep efficiency), names context rot, states the local-first x invisible-plugin x structural+vector triple, frames the license as source-available FSL-1.1-ALv2 (converts to Apache-2.0 in 2y, modeled on sqlite-vec v0.1.0), and pins the honest no-universal-winner caveat. Taglines converged across README, CLAUDE.md, docs/index.md, package.json.

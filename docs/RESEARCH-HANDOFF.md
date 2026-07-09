@@ -6,6 +6,21 @@
 
 ## TL;DR — where things stand
 
+> **2026-07-08 update (supersedes the TL;DR and Next steps below):** Paper #2 is **compression-losslessness**,
+> now DONE — verdict **DEBUNK** (pre-retrieval LLMLingua-2 is NOT lossless-enough for commit-level code
+> retrieval; 4 of 15 regime×rate cells KILL: typescript@10x, rust@2x/5x/10x). The 2026-07-08 v1
+> cross-compressor pilot (LLMLingua v1 perplexity, gpt2) generalizes the debunk on v2-KILL cells and is
+> strictly worse than v2. Reranker-reliability (the TL;DR/Next-steps #2 candidate below) was SUPERSEDED by
+> the compression claim and never run (status candidate, verdict pending). Canonical:
+> [`CLAIMS.md`](../CLAIMS.md), [`benchmarks/COMPRESSION-CLAIM.md`](../benchmarks/COMPRESSION-CLAIM.md),
+> [`benchmarks/claims/compression-losslessness.json`](../benchmarks/claims/compression-losslessness.json);
+> v1 pilot: [`docs/plans/2026-07-06-whats-next.md`](plans/2026-07-06-whats-next.md).
+>
+> **Index correction (same date):** the active Paper #2 artifacts are
+> `benchmarks/claims/compression-losslessness.json` (Paper #2, done/debunk) +
+> `benchmarks/COMPRESSION-CLAIM.md` (narrative companion). The `benchmarks/claims/reranker-reliability.json`
+> line below is the ORIGINAL Paper #2 candidate — superseded, never run.
+
 - **Spacefolding** is a competent local-first hybrid-RAG context engine for coding agents. The core build
   is **done** (Phases 1–9 + D1–D4 invisible delivery; ~519 tests green; frozen blocking gate green;
   `npm audit` 0). It is **NOT published**.
@@ -81,9 +96,12 @@ new program makes that the contribution. See the companion program doc.
 ## Next steps (for the recipient)
 
 1. **Read** [`docs/plans/2026-06-26-meta-evaluation-program.md`](plans/2026-06-26-meta-evaluation-program.md).
-2. **Validate the paper #2 candidate** — reranker reliability is now the selected
-   candidate, recorded in `benchmarks/claims/reranker-reliability.json`. Run
-   candidate-discovery against current primary sources before writing the paper.
+2. **Paper #2 is done** — compression-losslessness (verdict DEBUNK; 4/15 KILL cells),
+   recorded in `benchmarks/claims/compression-losslessness.json` with narrative
+   companion `benchmarks/COMPRESSION-CLAIM.md`; the v1 cross-compressor pilot (gpt2)
+   generalizes the debunk. Reranker-reliability was the *original* Paper #2
+   candidate, **superseded and never run** (see `CLAIMS.md`). Pick the next claim
+   via candidate-discovery against current primary sources.
 3. For each target: **operationalize on the harness → realism gate → honest result.**
 4. **Decide positioning/venue** (sub-stack? paper series? a "claim leaderboard"?). Open question — see program doc.
 5. **Optional, independent:** the `quality-then-publish` branch is publish-ready if you want to ship the
@@ -117,7 +135,9 @@ new program makes that the contribution. See the companion program doc.
 
 **Claim protocol**
 - `benchmarks/claim-protocol.ts` — dev-only manifest validator for the meta-evaluation loop.
-- `benchmarks/claims/reranker-reliability.json` — paper #2 candidate manifest (pending; no result claimed).
+- `benchmarks/claims/reranker-reliability.json` — (superseded — original Paper #2 candidate, never run; status candidate/verdict pending).
+- `benchmarks/claims/compression-losslessness.json` — Paper #2 manifest (done/debunk; see 2026-07-08 update above).
+- `benchmarks/COMPRESSION-CLAIM.md` — Paper #2 narrative companion (done/debunk).
 
 **Claude-internal memory** (session context, not human-facing): `~/.claude/projects/-home-ben-Documents-Projects-spacefolding/memory/` — `novel-research-pivot.md` (the strategic arc), `project-state.md`, `phase-8-grep-baseline.md`, `benchmark-harness-throughput.md`.
 

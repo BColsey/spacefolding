@@ -1,7 +1,7 @@
 ---
 title: Quick-Start Tutorial
 description: Install Spacefolding, ingest a project, and retrieve focused context.
-last_updated: 2026-05-27
+last_updated: 2026-07-08
 review_schedule: quarterly
 owner: maintainers
 doc_type: tutorial

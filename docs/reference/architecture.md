@@ -1,7 +1,7 @@
 ---
 title: Architecture Reference
 description: Source tree and runtime architecture reference for Spacefolding.
-last_updated: 2026-05-27
+last_updated: 2026-07-08
 review_schedule: quarterly
 owner: maintainers
 doc_type: reference
@@ -41,7 +41,8 @@ flowchart TB
 | `src/cli/` | Commander.js commands and import/export helpers. |
 | `src/core/` | Chunking, classification, scoring, routing, retrieval, query planning, and file watching. |
 | `src/pipeline/` | End-to-end orchestration for ingest, score, route, compress, retrieve, and persist. |
-| `src/providers/` | Embeddings, compression providers, symbol extraction, token estimation, and dependency analysis. |
+| `src/providers/` | Embeddings, compression providers, symbol extraction, token estimation, dependency analysis, and reranking. |
+| `src/security/` | Ingest-root allowlist policy confining ingest paths to allowed roots. |
 | `src/storage/` | SQLite schema, migrations, repository, FTS5, code structure, and vector index cache. |
 | `src/mcp/` | MCP tool definitions and stdio/SSE transport. |
 | `src/web/` | HTTP server and browser UI. |
