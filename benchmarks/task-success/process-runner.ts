@@ -3,6 +3,7 @@ import { createHash } from 'node:crypto';
 import { lstatSync, readdirSync, readFileSync } from 'node:fs';
 import { isAbsolute, resolve } from 'node:path';
 import { performance } from 'node:perf_hooks';
+import type { Readable } from 'node:stream';
 
 export const FIXED_CHILD_ENVIRONMENT = {
   CI: '1',
@@ -36,6 +37,11 @@ export interface BoundedProcessSpec {
   stdin?: string | Uint8Array;
   timeoutMs: number;
   maxOutputBytes: number;
+  /**
+   * Optional runner-owned side channel on descriptor 3. Unlike stdout/stderr,
+   * these bounded bytes are retained for a trusted supervisor protocol.
+   */
+  controlOutputMaxBytes?: number;
   terminationGraceMs?: number;
 }
 
@@ -45,6 +51,7 @@ export type BoundedProcessStatus =
   | 'signaled'
   | 'timed-out'
   | 'output-limit'
+  | 'control-limit'
   | 'spawn-error';
 
 export interface ProcessSpawnError {
@@ -62,6 +69,9 @@ export interface BoundedProcessResult {
   outputBytes: number;
   stdoutSha256: string;
   stderrSha256: string;
+  controlBytes: number;
+  controlSha256: string;
+  controlOutput: Buffer | null;
   spawnError: ProcessSpawnError | null;
 }
 
@@ -70,6 +80,7 @@ const EMPTY_SHA256 = createHash('sha256').digest('hex');
 const MAX_TIMEOUT_MS = 5 * 60 * 1000;
 const MAX_OUTPUT_BYTES = 1024 * 1024;
 const MAX_STDIN_BYTES = 2 * 1024 * 1024;
+const MAX_CONTROL_OUTPUT_BYTES = 1024 * 1024;
 const MAX_ARGS = 64;
 const MAX_ARG_BYTES = 8 * 1024;
 const DEFAULT_TERMINATION_GRACE_MS = 250;
@@ -156,6 +167,16 @@ function validateProcessSpec(spec: BoundedProcessSpec): void {
   if (spec.stdin !== undefined && Buffer.byteLength(spec.stdin) > MAX_STDIN_BYTES) {
     throw new Error(`stdin exceeds ${MAX_STDIN_BYTES} bytes`);
   }
+  if (
+    spec.controlOutputMaxBytes !== undefined
+    && (
+      !Number.isSafeInteger(spec.controlOutputMaxBytes)
+      || spec.controlOutputMaxBytes < 1
+      || spec.controlOutputMaxBytes > MAX_CONTROL_OUTPUT_BYTES
+    )
+  ) {
+    throw new Error(`controlOutputMaxBytes must be an integer in [1, ${MAX_CONTROL_OUTPUT_BYTES}]`);
+  }
 }
 
 function toSpawnError(error: unknown): ProcessSpawnError {
@@ -177,6 +198,9 @@ function synchronousSpawnError(startedAt: number, error: unknown): BoundedProces
     outputBytes: 0,
     stdoutSha256: EMPTY_SHA256,
     stderrSha256: EMPTY_SHA256,
+    controlBytes: 0,
+    controlSha256: EMPTY_SHA256,
+    controlOutput: null,
     spawnError: toSpawnError(error),
   };
 }
@@ -258,7 +282,9 @@ export async function runBoundedProcess(spec: BoundedProcessSpec): Promise<Bound
       env,
       shell: false,
       detached: true,
-      stdio: ['pipe', 'pipe', 'pipe'],
+      stdio: spec.controlOutputMaxBytes === undefined
+        ? ['pipe', 'pipe', 'pipe']
+        : ['pipe', 'pipe', 'pipe', 'pipe'],
       windowsHide: true,
     });
   } catch (error) {
@@ -268,9 +294,15 @@ export async function runBoundedProcess(spec: BoundedProcessSpec): Promise<Bound
   return new Promise<BoundedProcessResult>((resolveResult) => {
     const stdoutHash = createHash('sha256');
     const stderrHash = createHash('sha256');
+    const controlHash = createHash('sha256');
+    const controlChunks: Buffer[] = [];
+    const controlStream = spec.controlOutputMaxBytes === undefined
+      ? null
+      : child.stdio[3] as Readable | null;
     let stdoutBytes = 0;
     let stderrBytes = 0;
-    let forcedStatus: 'timed-out' | 'output-limit' | 'spawn-error' | null = null;
+    let controlBytes = 0;
+    let forcedStatus: 'timed-out' | 'output-limit' | 'control-limit' | 'spawn-error' | null = null;
     let spawnError: ProcessSpawnError | null = null;
     let settled = false;
     let timeoutTimer: NodeJS.Timeout | undefined;
@@ -287,6 +319,7 @@ export async function runBoundedProcess(spec: BoundedProcessSpec): Promise<Bound
     const stopReading = () => {
       child.stdout.pause();
       child.stderr.pause();
+      controlStream?.pause();
     };
 
     const acceptOutput = (stream: 'stdout' | 'stderr', chunk: Buffer) => {
@@ -312,6 +345,19 @@ export async function runBoundedProcess(spec: BoundedProcessSpec): Promise<Bound
     const onStderr = (chunk: Buffer | string) => {
       acceptOutput('stderr', Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk));
     };
+    const onControl = (chunk: Buffer | string) => {
+      if (settled || forcedStatus !== null || spec.controlOutputMaxBytes === undefined) return;
+      const bytes = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
+      const remaining = spec.controlOutputMaxBytes - controlBytes;
+      const acceptedLength = Math.max(0, Math.min(bytes.length, remaining));
+      if (acceptedLength > 0) {
+        const accepted = acceptedLength === bytes.length ? bytes : bytes.subarray(0, acceptedLength);
+        controlHash.update(accepted);
+        controlChunks.push(Buffer.from(accepted));
+        controlBytes += acceptedLength;
+      }
+      if (acceptedLength < bytes.length) requestTermination('control-limit');
+    };
     const onChildError = (error: Error) => {
       spawnError ??= toSpawnError(error);
       if (timeoutTimer) clearTimeout(timeoutTimer);
@@ -334,8 +380,10 @@ export async function runBoundedProcess(spec: BoundedProcessSpec): Promise<Bound
       if (groupPollTimer) clearTimeout(groupPollTimer);
       child.stdout.off('data', onStdout);
       child.stderr.off('data', onStderr);
+      controlStream?.off('data', onControl);
       child.stdout.off('error', onOutputError);
       child.stderr.off('error', onOutputError);
+      controlStream?.off('error', onOutputError);
       child.off('error', onChildError);
       child.stdin.off('error', onStdinError);
 
@@ -356,6 +404,11 @@ export async function runBoundedProcess(spec: BoundedProcessSpec): Promise<Bound
         outputBytes: totalBytes(),
         stdoutSha256: stdoutHash.digest('hex'),
         stderrSha256: stderrHash.digest('hex'),
+        controlBytes,
+        controlSha256: controlHash.digest('hex'),
+        controlOutput: spec.controlOutputMaxBytes === undefined
+          ? null
+          : Buffer.concat(controlChunks, controlBytes),
         spawnError,
       });
     };
@@ -372,6 +425,7 @@ export async function runBoundedProcess(spec: BoundedProcessSpec): Promise<Bound
       child.stdin.destroy();
       child.stdout.destroy();
       child.stderr.destroy();
+      controlStream?.destroy();
       leaderOutcome ??= { exitCode: null, signal: 'SIGKILL' };
       streamsClosed = true;
       drainComplete = true;
@@ -460,7 +514,9 @@ export async function runBoundedProcess(spec: BoundedProcessSpec): Promise<Bound
       }
     };
 
-    const requestTermination = (status: 'timed-out' | 'output-limit' | 'spawn-error') => {
+    const requestTermination = (
+      status: 'timed-out' | 'output-limit' | 'control-limit' | 'spawn-error',
+    ) => {
       if (forcedStatus !== null || settled) return;
       forcedStatus = status;
       stopReading();
@@ -497,8 +553,10 @@ export async function runBoundedProcess(spec: BoundedProcessSpec): Promise<Bound
 
     child.stdout.on('data', onStdout);
     child.stderr.on('data', onStderr);
+    controlStream?.on('data', onControl);
     child.stdout.on('error', onOutputError);
     child.stderr.on('error', onOutputError);
+    controlStream?.on('error', onOutputError);
     child.once('error', onChildError);
     child.once('exit', onExit);
     child.stdin.on('error', onStdinError);

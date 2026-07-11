@@ -193,6 +193,43 @@ describe('bounded task-success process runner', () => {
     expect(result).toMatchObject({ status: 'exited', exitCode: 0, outputBytes: 0 });
   });
 
+  it('captures a bounded runner-owned descriptor without mixing it into task output', async () => {
+    const paths = createOwnedPaths();
+    const result = await runBoundedProcess(nodeSpec(
+      paths,
+      'require("node:fs").writeSync(3, "trusted-summary"); process.stdout.write("task");',
+      [],
+      { controlOutputMaxBytes: 1024 },
+    ));
+
+    expect(result).toMatchObject({
+      status: 'exited',
+      outputBytes: 4,
+      stdoutBytes: 4,
+      controlBytes: 15,
+      controlSha256: sha256('trusted-summary'),
+    });
+    expect(result.controlOutput?.toString('utf8')).toBe('trusted-summary');
+  });
+
+  it('fails closed when the runner-owned descriptor exceeds its independent bound', async () => {
+    const paths = createOwnedPaths();
+    const result = await runBoundedProcess(nodeSpec(
+      paths,
+      'require("node:fs").writeSync(3, Buffer.alloc(2048, 120));',
+      [],
+      { controlOutputMaxBytes: 64, terminationGraceMs: 25 },
+    ));
+
+    expect(result).toMatchObject({
+      status: 'control-limit',
+      outputBytes: 0,
+      controlBytes: 64,
+      controlSha256: sha256(Buffer.alloc(64, 120)),
+    });
+    expect(result.controlOutput).toEqual(Buffer.alloc(64, 120));
+  });
+
   it('distinguishes an ordinary nonzero exit', async () => {
     const paths = createOwnedPaths();
     const result = await runBoundedProcess(nodeSpec(paths, 'process.exit(7);'));
