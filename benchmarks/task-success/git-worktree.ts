@@ -79,6 +79,7 @@ const UTF8 = new TextDecoder('utf-8', { fatal: true });
 const GIT_TIMEOUT_MS = 30_000;
 const GIT_STDOUT_LIMIT = 64 * 1024 * 1024;
 const GIT_STDERR_LIMIT = 1024 * 1024;
+const activeDisposableWorktrees = new Set<string>();
 
 function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
@@ -429,6 +430,18 @@ async function inspectWithContext(
     '-C', topLevel,
     'rev-parse', '--path-format=absolute', '--git-common-dir',
   ]), 'Git common directory'));
+  const shallowPath = textOutput(await runGit(context, [
+    '-C', topLevel,
+    'rev-parse', '--path-format=absolute', '--git-path', 'shallow',
+  ]), 'Git shallow path');
+  if (existsSync(shallowPath)) throw new Error('Shallow repositories are unsupported');
+  const alternatesPath = join(commonGitDir, 'objects', 'info', 'alternates');
+  if (existsSync(alternatesPath)) throw new Error('Repositories with object alternates are unsupported');
+  const partialClone = await runGit(context, [
+    '-C', topLevel,
+    'config', '--local', '--get-regexp', '^(extensions\\.partialclone|remote\\..*\\.promisor)$',
+  ], { allowedExitCodes: [0, 1] });
+  if (partialClone.exitCode === 0) throw new Error('Partial-clone repositories are unsupported');
 
   // Fingerprinting requires a concrete live HEAD even when the declared base is older.
   const head = textOutput(await runGit(context, [
@@ -589,6 +602,22 @@ function throwCollectedErrors(errors: unknown[]): never {
   throw new AggregateError(errors, 'Disposable Git worktree failed multiple invariants');
 }
 
+function requireActiveDisposableWorktree(worktreePath: string): string {
+  let canonical: string;
+  try {
+    if (!isAbsolute(worktreePath) || resolve(worktreePath) !== worktreePath) {
+      throw new Error('path is not absolute and normalized');
+    }
+    canonical = realpathSync(worktreePath);
+  } catch {
+    throw new Error('Path is not an active runner-owned disposable worktree');
+  }
+  if (!activeDisposableWorktrees.has(canonical)) {
+    throw new Error('Path is not an active runner-owned disposable worktree');
+  }
+  return canonical;
+}
+
 export async function withDisposableWorktree<T>(
   repository: InspectedRepository,
   callback: (worktreePath: string) => Promise<T> | T,
@@ -600,37 +629,50 @@ export async function withDisposableWorktree<T>(
   const worktreePath = join(scratchRoot, 'worktree');
   const errors: unknown[] = [];
   let result: T | undefined;
-  let added = false;
+  let activePath: string | undefined;
 
   try {
     await runGit(context, [
-      '-C', inspected.root,
-      'worktree', 'add', '--detach', worktreePath, inspected.revision,
+      'clone', '--quiet', '--no-hardlinks', '--no-checkout', '--', inspected.root, worktreePath,
     ]);
-    added = true;
     const canonicalWorktree = realpathSync(worktreePath);
     if (!isWithin(canonicalWorktree, scratchRoot)) {
       throw new Error('Disposable worktree resolved outside its private temporary root');
     }
+    const cloneGitDirPath = join(canonicalWorktree, '.git');
+    const cloneGitDirStat = lstatSync(cloneGitDirPath);
+    if (!cloneGitDirStat.isDirectory() || cloneGitDirStat.isSymbolicLink()) {
+      throw new Error('Disposable clone must have an independent regular Git directory');
+    }
+    const cloneGitDir = realpathSync(cloneGitDirPath);
+    if (!isWithin(cloneGitDir, scratchRoot)) {
+      throw new Error('Disposable clone Git directory resolved outside its private temporary root');
+    }
+    if (existsSync(join(cloneGitDir, 'objects', 'info', 'alternates'))) {
+      throw new Error('Disposable clone must not borrow objects through alternates');
+    }
+    if (existsSync(join(cloneGitDir, 'shallow'))) {
+      throw new Error('Disposable clone must not be shallow');
+    }
+    await runGit(context, ['-C', canonicalWorktree, 'remote', 'remove', 'origin']);
+    await runGit(context, [
+      '-C', canonicalWorktree,
+      'checkout', '--quiet', '--detach', '--force', inspected.revision,
+    ]);
+    const cloneHead = textOutput(await runGit(context, [
+      '-C', canonicalWorktree,
+      'rev-parse', '--verify', 'HEAD',
+    ]), 'Disposable clone HEAD');
+    if (cloneHead !== inspected.revision) {
+      throw new Error('Disposable clone did not check out the exact declared revision');
+    }
+    activeDisposableWorktrees.add(canonicalWorktree);
+    activePath = canonicalWorktree;
     result = await callback(canonicalWorktree);
   } catch (error) {
     errors.push(error);
   } finally {
-    if (added) {
-      try {
-        await runGit(context, [
-          '-C', inspected.root,
-          'worktree', 'remove', '--force', worktreePath,
-        ]);
-      } catch (error) {
-        errors.push(new Error(`Disposable worktree removal failed: ${errorMessage(error)}`));
-      }
-    }
-    // Do not run repository-wide `git worktree prune` here. It can delete stale
-    // administration records belonging to the user or another process. The
-    // exact `worktree remove` above is the only shared Git-metadata mutation
-    // this runner is authorized to perform; cleanup failures are reported
-    // rather than repaired globally.
+    if (activePath) activeDisposableWorktrees.delete(activePath);
     try {
       rmSync(scratchRoot, { recursive: true, force: true });
     } catch (error) {
@@ -665,8 +707,10 @@ function parsePatchPaths(content: string): string[] {
   if (/^(?:old mode|new mode) /m.test(content)) {
     throw new Error('Control patch must not contain mode changes');
   }
-  if (/^(?:new|deleted) file mode (?:120000|160000)$/m.test(content)) {
-    throw new Error('Control patch must not add or delete symlinks/submodules');
+  for (const match of content.matchAll(/^(?:new|deleted) file mode (\S+)$/gm)) {
+    if (match[1] !== '100644' && match[1] !== '100755') {
+      throw new Error(`Control patch has an unsupported file mode: ${match[1]}`);
+    }
   }
 
   for (const line of content.split('\n')) {
@@ -766,14 +810,16 @@ async function collectChangesWithContext(
   return unique;
 }
 
-export function collectWorktreeChanges(worktreePath: string): Promise<string[]> {
-  return withGitContext((context) => collectChangesWithContext(context, worktreePath));
+export async function collectWorktreeChanges(worktreePath: string): Promise<string[]> {
+  const canonicalWorktree = requireActiveDisposableWorktree(worktreePath);
+  return withGitContext((context) => collectChangesWithContext(context, canonicalWorktree));
 }
 
 export async function applyControlPatch(
   worktreePath: string,
   patch: TaskPatch,
 ): Promise<AppliedControlPatch> {
+  const canonicalWorktree = requireActiveDisposableWorktree(worktreePath);
   if (patch.format !== 'git-unified-diff') throw new Error('Control patch format must be git-unified-diff');
   if (Buffer.byteLength(patch.content) > TASK_SUCCESS_LIMITS.maxPatchBytes) {
     throw new Error(`Control patch exceeds ${TASK_SUCCESS_LIMITS.maxPatchBytes} bytes`);
@@ -796,7 +842,6 @@ export async function applyControlPatch(
   }
 
   return withGitContext(async (context) => {
-    const canonicalWorktree = realpathSync(worktreePath);
     for (const path of patch.touchedFiles) {
       assertNoSymlinkComponents(canonicalWorktree, path);
       await assertRegularIndexPath(context, canonicalWorktree, path);

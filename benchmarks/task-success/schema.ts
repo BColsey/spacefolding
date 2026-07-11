@@ -183,10 +183,13 @@ function parsePatchContent(errors: string[], content: string, label: string): Pa
   if (/^(?:rename|copy) (?:from|to) /m.test(content)) {
     errors.push(`${label}.content must not contain rename or copy metadata`);
   }
-  if (/^(?:new|deleted) file mode (?:120000|160000)$/m.test(content)
-      || /^old mode (?:120000|160000)$/m.test(content)
-      || /^new mode (?:120000|160000)$/m.test(content)) {
-    errors.push(`${label}.content must not modify symlinks or submodules`);
+  if (/^(?:old mode|new mode) /m.test(content)) {
+    errors.push(`${label}.content must not contain mode changes`);
+  }
+  for (const match of content.matchAll(/^(?:new|deleted) file mode (\S+)$/gm)) {
+    if (match[1] !== '100644' && match[1] !== '100755') {
+      errors.push(`${label}.content has an unsupported file mode: ${match[1]}`);
+    }
   }
 
   for (const line of content.split('\n')) {
@@ -348,8 +351,10 @@ function validatePatch(
 }
 
 function isNodeTestPath(path: string): boolean {
-  return /(^|\/)(?:__tests__|tests?|spec)(\/|$)/i.test(path)
-    || /\.(?:test|spec)\.(?:[cm]?[jt]s|[jt]sx)$/i.test(path);
+  // Keep schema v1 on Node's stable built-in test runner surface. Directory
+  // discovery and transpiled TypeScript/JSX loaders would make the command
+  // policy depend on ambient files, packages, or NODE_OPTIONS.
+  return /\.(?:test|spec)\.(?:js|mjs|cjs)$/.test(path);
 }
 
 function validateCommandJudge(

@@ -1,6 +1,6 @@
 import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { lstatSync } from 'node:fs';
+import { lstatSync, readdirSync, readFileSync } from 'node:fs';
 import { isAbsolute, resolve } from 'node:path';
 import { performance } from 'node:perf_hooks';
 
@@ -74,6 +74,8 @@ const MAX_ARGS = 64;
 const MAX_ARG_BYTES = 8 * 1024;
 const DEFAULT_TERMINATION_GRACE_MS = 250;
 const MAX_TERMINATION_GRACE_MS = 5_000;
+const PROCESS_GROUP_CONFIRM_MS = 500;
+const PROCESS_GROUP_POLL_MS = 10;
 
 function assertOwnedDirectory(path: string, label: string): void {
   if (!isAbsolute(path) || resolve(path) !== path || path.includes('\0')) {
@@ -109,8 +111,10 @@ export function buildChildEnvironment(options: ChildEnvironmentOptions): NodeJS.
     }
   }
 
+  const selected: NodeJS.ProcessEnv = {};
+  for (const key of allowlist) selected[key] = FIXED_CHILD_ENVIRONMENT[key as FixedChildEnvironmentKey];
   return Object.freeze({
-    ...FIXED_CHILD_ENVIRONMENT,
+    ...selected,
     HOME: options.homeDir,
     TMPDIR: options.tempDir,
     TMP: options.tempDir,
@@ -177,25 +181,56 @@ function synchronousSpawnError(startedAt: number, error: unknown): BoundedProces
   };
 }
 
-function sendTerminationSignal(
+type ProcessGroupSignalResult = 'sent' | 'gone' | 'failed';
+
+function sendProcessGroupSignal(
   child: ChildProcessWithoutNullStreams,
   signal: NodeJS.Signals,
-  useProcessGroup: boolean,
-): void {
-  if (child.pid === undefined) return;
-  if (useProcessGroup) {
+): ProcessGroupSignalResult {
+  if (child.pid === undefined) return 'gone';
+  try {
+    process.kill(-child.pid, signal);
+    return 'sent';
+  } catch (error) {
+    return (error as NodeJS.ErrnoException).code === 'ESRCH' ? 'gone' : 'failed';
+  }
+}
+
+type ProcessGroupState = 'alive' | 'gone' | 'unknown';
+
+/**
+ * Linux keeps killed descendants as zombies until their parent/init reaps them.
+ * Zombies cannot execute or mutate the checkout, so exclude them when deciding
+ * whether a process group is still live. Other POSIX platforms use kill(0).
+ */
+function inspectProcessGroup(child: ChildProcessWithoutNullStreams): ProcessGroupState {
+  if (child.pid === undefined) return 'gone';
+  if (process.platform === 'linux') {
     try {
-      process.kill(-child.pid, signal);
-      return;
-    } catch (error) {
-      if ((error as NodeJS.ErrnoException).code === 'ESRCH') return;
-      // Fall through to the portable direct-child attempt for EPERM/other errors.
+      for (const entry of readdirSync('/proc')) {
+        if (!/^\d+$/.test(entry)) continue;
+        try {
+          const stat = readFileSync(`/proc/${entry}/stat`, 'utf8');
+          const closeParen = stat.lastIndexOf(')');
+          if (closeParen < 0) continue;
+          const fields = stat.slice(closeParen + 2).split(' ');
+          const state = fields[0];
+          const processGroup = Number(fields[2]);
+          if (processGroup === child.pid && state !== 'Z' && state !== 'X') return 'alive';
+        } catch {
+          // Processes can disappear while /proc is being enumerated.
+        }
+      }
+      return 'gone';
+    } catch {
+      // Fall through to the portable process-group probe.
     }
   }
   try {
-    child.kill(signal);
-  } catch {
-    // The child may already have exited between the state check and signal.
+    process.kill(-child.pid, 0);
+    return 'alive';
+  } catch (error) {
+    return (error as NodeJS.ErrnoException).code === 'ESRCH' ? 'gone' : 'unknown';
   }
 }
 
@@ -207,7 +242,13 @@ export async function runBoundedProcess(spec: BoundedProcessSpec): Promise<Bound
   validateProcessSpec(spec);
   const env = buildChildEnvironment(spec.environment);
   const startedAt = performance.now();
-  const useProcessGroup = process.platform !== 'win32';
+  if (process.platform === 'win32') {
+    const unsupported = Object.assign(
+      new Error('Bounded process execution requires POSIX process-group isolation'),
+      { code: 'ENOTSUP' },
+    );
+    return synchronousSpawnError(startedAt, unsupported);
+  }
   const graceMs = spec.terminationGraceMs ?? DEFAULT_TERMINATION_GRACE_MS;
 
   let child: ChildProcessWithoutNullStreams;
@@ -216,7 +257,7 @@ export async function runBoundedProcess(spec: BoundedProcessSpec): Promise<Bound
       cwd: spec.cwd,
       env,
       shell: false,
-      detached: useProcessGroup,
+      detached: true,
       stdio: ['pipe', 'pipe', 'pipe'],
       windowsHide: true,
     });
@@ -234,29 +275,18 @@ export async function runBoundedProcess(spec: BoundedProcessSpec): Promise<Bound
     let settled = false;
     let timeoutTimer: NodeJS.Timeout | undefined;
     let killTimer: NodeJS.Timeout | undefined;
-    let pendingClose: { exitCode: number | null; signal: NodeJS.Signals | null } | null = null;
+    let gracePollTimer: NodeJS.Timeout | undefined;
+    let groupPollTimer: NodeJS.Timeout | undefined;
+    let leaderOutcome: { exitCode: number | null; signal: NodeJS.Signals | null } | null = null;
+    let streamsClosed = false;
+    let drainStarted = false;
+    let drainComplete = false;
 
     const totalBytes = () => stdoutBytes + stderrBytes;
 
     const stopReading = () => {
       child.stdout.pause();
       child.stderr.pause();
-    };
-
-    const requestTermination = (status: 'timed-out' | 'output-limit' | 'spawn-error') => {
-      if (forcedStatus !== null || settled) return;
-      forcedStatus = status;
-      stopReading();
-      sendTerminationSignal(child, 'SIGTERM', useProcessGroup);
-      killTimer = setTimeout(() => {
-        killTimer = undefined;
-        sendTerminationSignal(child, 'SIGKILL', useProcessGroup);
-        if (pendingClose !== null) {
-          const close = pendingClose;
-          pendingClose = null;
-          finalize(close.exitCode, close.signal);
-        }
-      }, graceMs);
     };
 
     const acceptOutput = (stream: 'stdout' | 'stderr', chunk: Buffer) => {
@@ -300,6 +330,8 @@ export async function runBoundedProcess(spec: BoundedProcessSpec): Promise<Bound
       settled = true;
       if (timeoutTimer) clearTimeout(timeoutTimer);
       if (killTimer) clearTimeout(killTimer);
+      if (gracePollTimer) clearTimeout(gracePollTimer);
+      if (groupPollTimer) clearTimeout(groupPollTimer);
       child.stdout.off('data', onStdout);
       child.stderr.off('data', onStderr);
       child.stdout.off('error', onOutputError);
@@ -308,8 +340,8 @@ export async function runBoundedProcess(spec: BoundedProcessSpec): Promise<Bound
       child.stdin.off('error', onStdinError);
 
       let status: BoundedProcessStatus;
-      if (spawnError !== null) status = 'spawn-error';
-      else if (forcedStatus !== null) status = forcedStatus;
+      if (forcedStatus !== null) status = forcedStatus;
+      else if (spawnError !== null) status = 'spawn-error';
       else if (signal !== null) status = 'signaled';
       else if (exitCode === 0) status = 'exited';
       else status = 'nonzero';
@@ -328,15 +360,139 @@ export async function runBoundedProcess(spec: BoundedProcessSpec): Promise<Bound
       });
     };
 
-    const onClose = (exitCode: number | null, signal: NodeJS.Signals | null) => {
-      // A terminated POSIX leader can exit before its descendants. Keep the
-      // promise open through the grace window, then KILL the original process
-      // group before settling so no descendant is silently orphaned.
-      if (forcedStatus !== null && useProcessGroup && killTimer !== undefined) {
-        pendingClose = { exitCode, signal };
+    const maybeFinalize = () => {
+      if (!streamsClosed || !drainComplete || leaderOutcome === null) return;
+      finalize(leaderOutcome.exitCode, leaderOutcome.signal);
+    };
+
+    const forceIsolationFailure = (code: string, message: string) => {
+      if (settled) return;
+      spawnError ??= { code, message };
+      try { child.kill('SIGKILL'); } catch { /* Best-effort direct-child fallback. */ }
+      child.stdin.destroy();
+      child.stdout.destroy();
+      child.stderr.destroy();
+      leaderOutcome ??= { exitCode: null, signal: 'SIGKILL' };
+      streamsClosed = true;
+      drainComplete = true;
+      maybeFinalize();
+    };
+
+    const confirmProcessGroupStopped = (deadline: number) => {
+      if (settled) return;
+      const state = inspectProcessGroup(child);
+      if (state === 'gone') {
+        drainComplete = true;
+        maybeFinalize();
         return;
       }
-      finalize(exitCode, signal);
+      if (state === 'unknown') {
+        forceIsolationFailure('EPERM', 'Unable to inspect isolated process group after SIGKILL');
+        return;
+      }
+      if (performance.now() >= deadline) {
+        forceIsolationFailure('EBUSY', 'Isolated process group remained live after SIGKILL');
+        return;
+      }
+      groupPollTimer = setTimeout(() => {
+        groupPollTimer = undefined;
+        if (settled) return;
+        confirmProcessGroupStopped(deadline);
+      }, PROCESS_GROUP_POLL_MS);
+    };
+
+    const finishDrainAfterGrace = () => {
+      if (settled || killTimer !== undefined) return;
+      const pollDuringGrace = () => {
+        if (settled || drainComplete || killTimer === undefined) return;
+        if (inspectProcessGroup(child) === 'gone') {
+          clearTimeout(killTimer);
+          killTimer = undefined;
+          drainComplete = true;
+          maybeFinalize();
+          return;
+        }
+        gracePollTimer = setTimeout(() => {
+          gracePollTimer = undefined;
+          pollDuringGrace();
+        }, PROCESS_GROUP_POLL_MS);
+      };
+      killTimer = setTimeout(() => {
+        killTimer = undefined;
+        if (settled) return;
+        if (gracePollTimer) {
+          clearTimeout(gracePollTimer);
+          gracePollTimer = undefined;
+        }
+        // POSIX exposes process groups only by numeric PGID. Polling throughout
+        // the grace period minimizes the interval in which an exited group ID
+        // could be reused before this final signal; hostile-code containment
+        // still requires a pidfd/cgroup/supervisor backend.
+        const killed = sendProcessGroupSignal(child, 'SIGKILL');
+        if (killed === 'failed') {
+          spawnError ??= { code: 'EPERM', message: 'Unable to kill isolated process group' };
+          try { child.kill('SIGKILL'); } catch { /* Confirmation below remains authoritative. */ }
+        } else if (killed === 'gone') {
+          drainComplete = true;
+          maybeFinalize();
+          return;
+        }
+        confirmProcessGroupStopped(performance.now() + PROCESS_GROUP_CONFIRM_MS);
+      }, graceMs);
+      gracePollTimer = setTimeout(() => {
+        gracePollTimer = undefined;
+        pollDuringGrace();
+      }, Math.min(PROCESS_GROUP_POLL_MS, Math.max(1, graceMs)));
+    };
+
+    const startNaturalDrain = () => {
+      if (drainStarted) return;
+      drainStarted = true;
+      const term = sendProcessGroupSignal(child, 'SIGTERM');
+      if (term === 'failed') {
+        spawnError ??= { code: 'EPERM', message: 'Unable to drain isolated process group' };
+        finishDrainAfterGrace();
+      } else if (term === 'gone') {
+        drainComplete = true;
+        maybeFinalize();
+      } else {
+        finishDrainAfterGrace();
+      }
+    };
+
+    const requestTermination = (status: 'timed-out' | 'output-limit' | 'spawn-error') => {
+      if (forcedStatus !== null || settled) return;
+      forcedStatus = status;
+      stopReading();
+      // The leader may have exited naturally while descendants are still in
+      // their grace window. That already has one tracked drain scheduled; do
+      // not schedule a second timer against a numeric PGID that could later be
+      // reused after this promise settles.
+      if (drainStarted) return;
+      drainStarted = true;
+      const term = sendProcessGroupSignal(child, 'SIGTERM');
+      if (term === 'failed') {
+        spawnError ??= { code: 'EPERM', message: 'Unable to terminate isolated process group' };
+        finishDrainAfterGrace();
+      } else if (term === 'gone') {
+        drainComplete = true;
+        maybeFinalize();
+      } else {
+        finishDrainAfterGrace();
+      }
+    };
+
+    const onExit = (exitCode: number | null, signal: NodeJS.Signals | null) => {
+      leaderOutcome = { exitCode, signal };
+      startNaturalDrain();
+      maybeFinalize();
+    };
+
+    const onClose = (exitCode: number | null, signal: NodeJS.Signals | null) => {
+      leaderOutcome ??= { exitCode, signal };
+      streamsClosed = true;
+      startNaturalDrain();
+      maybeFinalize();
     };
 
     child.stdout.on('data', onStdout);
@@ -344,6 +500,7 @@ export async function runBoundedProcess(spec: BoundedProcessSpec): Promise<Bound
     child.stdout.on('error', onOutputError);
     child.stderr.on('error', onOutputError);
     child.once('error', onChildError);
+    child.once('exit', onExit);
     child.stdin.on('error', onStdinError);
     child.once('close', onClose);
 

@@ -154,6 +154,27 @@ describe('task-success Git worktree utilities', () => {
     await expect(inspectRepository(submodule.repo, submoduleRevision)).rejects.toThrow('.gitmodules');
   });
 
+  it('rejects shallow, alternate-backed, and partial-clone object stores', async () => {
+    const shallow = createRepository();
+    writeFileSync(join(shallow.repo, '.git', 'shallow'), `${shallow.revision}\n`);
+    await expect(inspectRepository(shallow.repo, shallow.revision)).rejects.toThrow(
+      'Shallow repositories are unsupported',
+    );
+
+    const alternate = createRepository();
+    mkdirSync(join(alternate.repo, '.git', 'objects', 'info'), { recursive: true });
+    writeFileSync(join(alternate.repo, '.git', 'objects', 'info', 'alternates'), '/tmp/borrowed-objects\n');
+    await expect(inspectRepository(alternate.repo, alternate.revision)).rejects.toThrow(
+      'object alternates are unsupported',
+    );
+
+    const partial = createRepository();
+    git(partial.repo, ['config', 'extensions.partialClone', 'origin']);
+    await expect(inspectRepository(partial.repo, partial.revision)).rejects.toThrow(
+      'Partial-clone repositories are unsupported',
+    );
+  });
+
   it('fingerprints dirty tracked, untracked, and missing tracked content rather than status labels', async () => {
     const fixture = createRepository();
     const inspected = await inspectRepository(fixture.repo, fixture.revision);
@@ -208,6 +229,55 @@ describe('task-success Git worktree utilities', () => {
     expect(git(fixture.repo, ['worktree', 'list', '--porcelain'])).not.toContain(disposablePath);
   });
 
+  it('isolates clone config, refs, object files, remotes, and worktree maintenance from the source', async () => {
+    const fixture = createRepository();
+    const inspected = await inspectRepository(fixture.repo, fixture.revision);
+    const sourceConfigPath = join(inspected.commonGitDir, 'config');
+    const sourceConfig = readFileSync(sourceConfigPath);
+    const sourceRefs = git(fixture.repo, ['for-each-ref', '--format=%(refname) %(objectname)']);
+    const sourceHeadRef = git(fixture.repo, ['symbolic-ref', 'HEAD']);
+    const sourceObject = join(
+      inspected.commonGitDir,
+      'objects',
+      fixture.revision.slice(0, 2),
+      fixture.revision.slice(2),
+    );
+    expect(existsSync(sourceObject)).toBe(true);
+
+    await withDisposableWorktree(inspected, async (worktree) => {
+      const cloneGitDir = realpathSync(git(worktree, [
+        'rev-parse', '--path-format=absolute', '--git-common-dir',
+      ]));
+      expect(cloneGitDir).not.toBe(inspected.commonGitDir);
+      expect(git(worktree, ['remote'])).toBe('');
+
+      const cloneObject = join(
+        cloneGitDir,
+        'objects',
+        fixture.revision.slice(0, 2),
+        fixture.revision.slice(2),
+      );
+      expect(existsSync(cloneObject)).toBe(true);
+      const sourceObjectStat = statSync(sourceObject);
+      const cloneObjectStat = statSync(cloneObject);
+      expect(
+        sourceObjectStat.dev === cloneObjectStat.dev && sourceObjectStat.ino === cloneObjectStat.ino,
+      ).toBe(false);
+
+      git(worktree, ['config', '--local', 'task-success.clone-only', 'true']);
+      git(worktree, ['tag', 'clone-only-tag', fixture.revision]);
+      git(worktree, ['update-ref', 'refs/heads/clone-only', fixture.revision]);
+      git(worktree, ['update-ref', '-d', sourceHeadRef]);
+      git(worktree, ['worktree', 'prune']);
+      expect(git(worktree, ['config', '--local', '--get', 'task-success.clone-only'])).toBe('true');
+    });
+
+    expect(readFileSync(sourceConfigPath)).toEqual(sourceConfig);
+    expect(git(fixture.repo, ['for-each-ref', '--format=%(refname) %(objectname)'])).toBe(sourceRefs);
+    expect(git(fixture.repo, ['tag', '--list', 'clone-only-tag'])).toBe('');
+    expect(existsSync(sourceObject)).toBe(true);
+  });
+
   it('creates unique concurrent disposable worktrees', async () => {
     const fixture = createRepository();
     const inspected = await inspectRepository(fixture.repo, fixture.revision);
@@ -246,6 +316,51 @@ describe('task-success Git worktree utilities', () => {
       expect(applied.modifiedPaths).toEqual(['src/value.txt']);
       expect(readFileSync(join(worktree, 'src', 'value.txt'), 'utf8')).toBe('wrong\n');
     });
+  });
+
+  it('applies a regular file addition while rejecting unsafe file modes', async () => {
+    const fixture = createRepository();
+    const inspected = await inspectRepository(fixture.repo, fixture.revision);
+    const addition = rawPatch([
+      'diff --git a/src/added.txt b/src/added.txt',
+      'new file mode 100644',
+      '--- /dev/null',
+      '+++ b/src/added.txt',
+      '@@ -0,0 +1 @@',
+      '+added',
+      '',
+    ].join('\n'), ['src/added.txt']);
+
+    await withDisposableWorktree(inspected, async (worktree) => {
+      await expect(applyControlPatch(worktree, addition)).resolves.toMatchObject({
+        modifiedPaths: ['src/added.txt'],
+      });
+      expect(readFileSync(join(worktree, 'src', 'added.txt'), 'utf8')).toBe('added\n');
+
+      const symlinkMode = structuredClone(addition);
+      symlinkMode.content = symlinkMode.content.replace('100644', '120000');
+      symlinkMode.sha256 = sha256(symlinkMode.content);
+      await expect(applyControlPatch(worktree, symlinkMode)).rejects.toThrow('unsupported file mode');
+    });
+  });
+
+  it('capability-gates exported worktree mutation helpers to an active disposable checkout', async () => {
+    const fixture = createRepository();
+    const inspected = await inspectRepository(fixture.repo, fixture.revision);
+    const before = await captureLiveFingerprint(inspected);
+
+    await expect(collectWorktreeChanges(fixture.repo)).rejects.toThrow(
+      'not an active runner-owned disposable worktree',
+    );
+    await expect(assertNoOpWorktree(fixture.repo)).rejects.toThrow(
+      'not an active runner-owned disposable worktree',
+    );
+    await expect(applyControlPatch(fixture.repo, patchFor('live-mutation'))).rejects.toThrow(
+      'not an active runner-owned disposable worktree',
+    );
+
+    expect(readFileSync(join(fixture.repo, 'src', 'value.txt'), 'utf8')).toBe('old\n');
+    expect((await captureLiveFingerprint(inspected)).digest).toBe(before.digest);
   });
 
   it('rejects patch digest and declared touched-set mismatches before mutation', async () => {

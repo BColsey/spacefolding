@@ -8,7 +8,7 @@ import {
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   buildChildEnvironment,
   FIXED_CHILD_ENVIRONMENT,
@@ -131,7 +131,8 @@ describe('bounded task-success process runner', () => {
 
     try {
       const expected = {
-        ...FIXED_CHILD_ENVIRONMENT,
+        CI: FIXED_CHILD_ENVIRONMENT.CI,
+        TZ: FIXED_CHILD_ENVIRONMENT.TZ,
         HOME: paths.home,
         TMPDIR: paths.temp,
         TMP: paths.temp,
@@ -154,6 +155,16 @@ describe('bounded task-success process runner', () => {
         tempDir: paths.temp,
         allowlist: ['CI', 'TZ'],
       })).toEqual(expected);
+      expect(buildChildEnvironment({
+        homeDir: paths.home,
+        tempDir: paths.temp,
+        allowlist: [],
+      })).toEqual({
+        HOME: paths.home,
+        TMPDIR: paths.temp,
+        TMP: paths.temp,
+        TEMP: paths.temp,
+      });
       expect(() => buildChildEnvironment({
         homeDir: paths.home,
         tempDir: paths.temp,
@@ -314,5 +325,100 @@ describe('bounded task-success process runner', () => {
         return (error as NodeJS.ErrnoException).code === 'ESRCH';
       }
     })).toBe(true);
+  });
+
+  it.skipIf(process.platform === 'win32')('drains background descendants after a successful leader exit', async () => {
+    const paths = createOwnedPaths();
+    const pidPath = join(paths.root, 'successful-descendant.pid');
+    const termPath = join(paths.root, 'successful-descendant.term');
+    const descendantScript = [
+      'const fs = require("node:fs");',
+      `fs.writeFileSync(${JSON.stringify(pidPath)}, String(process.pid));`,
+      'process.on("SIGTERM", () => {',
+      `  fs.writeFileSync(${JSON.stringify(termPath)}, "term");`,
+      '});',
+      'setInterval(() => {}, 1_000);',
+    ].join('');
+    const leaderScript = [
+      'const fs = require("node:fs");',
+      'require("node:child_process").spawn(',
+      '  process.execPath,',
+      `  ["-e", ${JSON.stringify(descendantScript)}],`,
+      '  { stdio: "ignore" },',
+      ');',
+      `const pidPath = ${JSON.stringify(pidPath)};`,
+      'const waitBuffer = new Int32Array(new SharedArrayBuffer(4));',
+      'const deadline = Date.now() + 1_000;',
+      'while (!fs.existsSync(pidPath) && Date.now() < deadline) Atomics.wait(waitBuffer, 0, 0, 10);',
+      'process.exit(fs.existsSync(pidPath) ? 0 : 71);',
+    ].join('');
+
+    const result = await runBoundedProcess(nodeSpec(
+      paths,
+      leaderScript,
+      [],
+      { timeoutMs: 2_000, terminationGraceMs: 200 },
+    ));
+
+    expect(result.status).toBe('exited');
+    expect(existsSync(pidPath)).toBe(true);
+    expect(existsSync(termPath)).toBe(true);
+    const descendantPid = Number(readFileSync(pidPath, 'utf8'));
+    expect(await waitUntil(() => {
+      try {
+        process.kill(descendantPid, 0);
+        if (process.platform === 'linux') {
+          const statPath = `/proc/${descendantPid}/stat`;
+          return existsSync(statPath) && /\) Z /.test(readFileSync(statPath, 'utf8'));
+        }
+        return false;
+      } catch (error) {
+        return (error as NodeJS.ErrnoException).code === 'ESRCH';
+      }
+    })).toBe(true);
+  });
+
+  it.skipIf(process.platform === 'win32')('keeps natural-drain and timeout racing on one tracked kill timer', async () => {
+    const paths = createOwnedPaths();
+    const readyPath = join(paths.root, 'race-descendant.ready');
+    const descendantScript = [
+      'const fs = require("node:fs");',
+      'process.on("SIGTERM", () => {});',
+      `fs.writeFileSync(${JSON.stringify(readyPath)}, "ready");`,
+      'setInterval(() => {}, 1_000);',
+    ].join('');
+    const leaderScript = [
+      'const fs = require("node:fs");',
+      'require("node:child_process").spawn(',
+      '  process.execPath,',
+      `  ["-e", ${JSON.stringify(descendantScript)}],`,
+      '  { stdio: "ignore" },',
+      ');',
+      `const readyPath = ${JSON.stringify(readyPath)};`,
+      'const waitBuffer = new Int32Array(new SharedArrayBuffer(4));',
+      'const deadline = Date.now() + 1_000;',
+      'while (!fs.existsSync(readyPath) && Date.now() < deadline) Atomics.wait(waitBuffer, 0, 0, 10);',
+      'setTimeout(() => process.exit(fs.existsSync(readyPath) ? 0 : 72), 200);',
+    ].join('');
+    const originalKill = process.kill.bind(process);
+    let groupKills = 0;
+    const killSpy = vi.spyOn(process, 'kill').mockImplementation((pid, signal) => {
+      if (pid < 0 && signal === 'SIGKILL') groupKills++;
+      return originalKill(pid, signal);
+    });
+
+    try {
+      const result = await runBoundedProcess(nodeSpec(
+        paths,
+        leaderScript,
+        [],
+        { timeoutMs: 300, terminationGraceMs: 250 },
+      ));
+      expect(result.status).toBe('timed-out');
+      await new Promise((resolve) => setTimeout(resolve, 350));
+      expect(groupKills).toBe(1);
+    } finally {
+      killSpy.mockRestore();
+    }
   });
 });

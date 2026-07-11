@@ -215,18 +215,50 @@ describe('task-success schema', () => {
     expect(errorsFor(dataset)).toContain('fixture.tasks[0].wrongPatch must differ from goldPatch');
   });
 
-  it('rejects binary, rename, symlink, and submodule patch forms', () => {
+  it('rejects binary, rename, chmod, symlink, and submodule patch forms', () => {
     for (const unsafeLine of [
       'GIT binary patch',
       'rename from src/arithmetic.mjs',
       'new file mode 120000',
       'new file mode 160000',
+      'old mode 100644',
+      'new mode 100755',
     ]) {
       const dataset = validDataset();
       dataset.tasks[0].goldPatch.content += `${unsafeLine}\n`;
       dataset.tasks[0].goldPatch.sha256 = digest(dataset.tasks[0].goldPatch.content);
-      expect(errorsFor(dataset).some((error) => /binary|rename|symlinks|submodules/.test(error))).toBe(true);
+      expect(
+        errorsFor(dataset).some((error) => /binary|rename|mode changes|unsupported file mode/.test(error)),
+      ).toBe(true);
     }
+  });
+
+  it('accepts regular file additions without treating their creation mode as chmod metadata', () => {
+    const dataset = validDataset();
+    const content = [
+      'diff --git a/src/new-helper.mjs b/src/new-helper.mjs',
+      'new file mode 100644',
+      '--- /dev/null',
+      '+++ b/src/new-helper.mjs',
+      '@@ -0,0 +1 @@',
+      '+export const value = 1;',
+      '',
+    ].join('\n');
+    dataset.tasks[0].goldPatch = {
+      format: 'git-unified-diff',
+      content,
+      sha256: digest(content),
+      touchedFiles: ['src/new-helper.mjs'],
+      hunks: [{
+        path: 'src/new-helper.mjs',
+        oldStart: 0,
+        oldLines: 0,
+        newStart: 1,
+        newLines: 1,
+      }],
+    };
+
+    expect(validateTaskSuccessDataset(dataset, 'regular-addition')).toEqual({ valid: true, errors: [] });
   });
 
   it('keeps command policy selection runner-owned and scoped to untouched tests', () => {
@@ -241,6 +273,45 @@ describe('task-success schema', () => {
     const errors = errorsFor(dataset);
     expect(errors.some((error) => error.includes('must identify a scoped test'))).toBe(true);
     expect(errors.some((error) => error.includes('must not be modified by a control patch'))).toBe(true);
+  });
+
+  it('limits node-test scope to explicit stable JavaScript test files', () => {
+    for (const target of [
+      'tests',
+      'tests/arithmetic.js',
+      'tests/arithmetic.test.ts',
+      'tests/arithmetic.test.tsx',
+      'tests/arithmetic.test.jsx',
+      'tests/arithmetic.test.JS',
+    ]) {
+      const dataset = validDataset();
+      dataset.tasks[0].judge = {
+        kind: 'scoped-command',
+        policyId: 'node-test',
+        args: [target],
+        scope: [target],
+      };
+      expect(
+        errorsFor(dataset).some((error) => error.includes('must identify a scoped test')),
+        target,
+      ).toBe(true);
+    }
+
+    for (const target of [
+      'tests/arithmetic.test.js',
+      'tests/arithmetic.test.mjs',
+      'tests/arithmetic.test.cjs',
+      'tests/arithmetic.spec.js',
+    ]) {
+      const dataset = validDataset();
+      dataset.tasks[0].judge = {
+        kind: 'scoped-command',
+        policyId: 'node-test',
+        args: [target],
+        scope: [target],
+      };
+      expect(validateTaskSuccessDataset(dataset, target)).toEqual({ valid: true, errors: [] });
+    }
   });
 
   it('rejects vacuous or malformed file assertions', () => {
