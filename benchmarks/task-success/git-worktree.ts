@@ -119,6 +119,17 @@ export function resolveGitExecutable(): string {
   throw new Error('Unable to resolve an executable Git binary from parent PATH');
 }
 
+/** Return the exact runner-owned Git runtime identity without consulting task data. */
+export function getGitRuntimeVersion(): Promise<string> {
+  return withGitContext(async (context) => {
+    const version = textOutput(await runGit(context, ['--version']), 'Git version');
+    if (!/^git version [0-9]+(?:\.[0-9]+)+(?:[.A-Za-z0-9+-]*)?$/.test(version)) {
+      throw new Error('Git returned an unsupported version identity');
+    }
+    return version;
+  });
+}
+
 function createGitContext(existingRoot?: string): GitContext {
   const scratchRoot = existingRoot ?? createPrivateTempRoot('spacefolding-git-context-');
   const home = join(scratchRoot, 'git-home');

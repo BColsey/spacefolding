@@ -44,6 +44,8 @@
     "start": "node dist/main.js serve",
     "dev": "tsx src/main.ts serve",
     "lint": "tsc --noEmit",
+    "lint:benchmarks": "tsc --noEmit -p benchmarks/tsconfig.json",
+    "benchmark:qualify-task-success": "tsx benchmarks/task-success/qualify.ts",
     "claims:check": "tsx benchmarks/claim-registry.ts CLAIMS.md",
     "serve": "node dist/main.js serve",
     "smoke:package": "bash scripts/smoke-package.sh",
