@@ -16,7 +16,7 @@
 | Claim | Manifest | Status | Verdict | One-line |
 |---|---|---|---|---|
 | Retrieval localization (Paper #1) | `benchmarks/FROZEN-CLAIM.md` *(md only — no JSON manifest)* | done / frozen | **confirm** (django+typescript); **fail** (rust, scoped out) | Structural (hybrid) Hits@1 localization beats lexical on django+typescript. A "competitive + wins a specific edge" claim, **not** "beats every baseline". |
-| Compression losslessness (Paper #2) | `benchmarks/claims/compression-losslessness.json` (`2026-07-compression-losslessness`) + narrative companion `benchmarks/COMPRESSION-CLAIM.md` | candidate / done | **debunk** (nuanced) | Pre-retrieval LLMLingua-2 corpus compression is **not** lossless-enough for commit-level code retrieval: 4 of 15 (regime×rate) cells KILL — typescript@10x, rust@2x/5x/10x. |
+| Compression losslessness (Paper #2) | `benchmarks/claims/compression-losslessness.json` (`2026-07-compression-losslessness`) + narrative companion `benchmarks/COMPRESSION-CLAIM.md` | done | **debunk** (nuanced) | Pre-retrieval LLMLingua-2 corpus compression is **not** lossless-enough for commit-level code retrieval: 4 of 15 (regime×rate) cells KILL — typescript@10x, rust@2x/5x/10x. |
 
 ## Candidate (pre-run)
 

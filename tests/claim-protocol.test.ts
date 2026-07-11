@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
@@ -162,6 +162,58 @@ describe('claim protocol', () => {
     expect(result.errors).toContain('bad-artifact: artifacts[0].path for generated artifacts must be under /tmp');
   });
 
+  it('keeps completed claims with generated /tmp artifacts valid but diagnoses unretained evidence', () => {
+    const manifest = validManifest();
+    manifest.status = 'done';
+    manifest.claimCriteria = validClaimCriteria();
+    manifest.verdict = {
+      outcome: 'debunk',
+      summary: 'Completed fixture with generated artifacts.',
+    };
+
+    const result = validateClaimManifest(manifest, 'completed-with-tmp-artifacts');
+
+    expect(result.valid).toBe(true);
+    expect(result.errors).toEqual([]);
+    expect(result.diagnostics?.join(' ')).toContain('unretained generated /tmp artifact');
+    expect(result.diagnostics?.join(' ')).toContain('/tmp/realism.json');
+  });
+
+  it('does not add unretained diagnostics to pending candidate claims', () => {
+    const result = validateClaimManifest(validManifest(), 'pending-candidate');
+
+    expect(result).toEqual({ valid: true, errors: [] });
+  });
+
+  it('rejects non-pending verdicts before the claim reaches done', () => {
+    for (const status of ['candidate', 'pre_registered', 'running'] as const) {
+      const manifest = validManifest();
+      manifest.status = status;
+      if (status !== 'candidate') manifest.claimCriteria = validClaimCriteria();
+      manifest.verdict = { outcome: 'confirm', summary: 'Premature verdict.' };
+
+      const result = validateClaimManifest(manifest, `premature-${status}`);
+
+      expect(result.valid).toBe(false);
+      expect(result.errors).toContain(
+        `premature-${status}: verdict.outcome must be pending while status is ${status}`,
+      );
+    }
+  });
+
+  it('rejects a done claim whose verdict is still pending', () => {
+    const manifest = validManifest();
+    manifest.status = 'done';
+    manifest.claimCriteria = validClaimCriteria();
+
+    const result = validateClaimManifest(manifest, 'done-pending');
+
+    expect(result.valid).toBe(false);
+    expect(result.errors).toContain(
+      'done-pending: verdict.outcome must be non-pending when status is done',
+    );
+  });
+
   it('rejects generated artifact traversal that only has a /tmp prefix', () => {
     const manifest = validManifest();
     manifest.artifacts = [{
@@ -283,7 +335,115 @@ describe('claim protocol', () => {
 
     expect(result.valid).toBe(false);
     expect(result.errors).toContain(
-      'pre-reg: claimCriteria is required once a claim is pre_registered, running, or done (prose-only kill criteria are not enforceable)'
+      'pre-reg: claimCriteria or a valid machine-verdict command is required once a claim is pre_registered, running, or done (prose-only kill criteria are not enforceable)'
+    );
+  });
+
+  it('accepts a direct repository-local machine-verdict evaluator when generic criteria do not fit', () => {
+    const manifest = validManifest();
+    manifest.status = 'pre_registered';
+    manifest.commands.push({
+      name: 'machine-verdict',
+      command: 'npx tsx benchmarks/compression-claim-report.ts --baseline /tmp/a.json --candidate /tmp/b.json --rate 0.5 --regime real --json',
+      expectedOutput: 'CompressionCellReport JSON verdict',
+    });
+
+    expect(validateClaimManifest(manifest, 'machine-evaluated')).toEqual({
+      valid: true,
+      errors: [],
+    });
+  });
+
+  it('does not let a done claim use a single-cell command as its claim-level machine verdict', () => {
+    const manifest = validManifest();
+    manifest.status = 'done';
+    manifest.verdict = {
+      outcome: 'debunk',
+      summary: 'A completed claim must bind its full frozen grid.',
+    };
+    manifest.commands.push({
+      name: 'machine-verdict',
+      command: 'npx tsx benchmarks/compression-claim-report.ts --baseline /tmp/a.json --candidate /tmp/b.json --rate 0.5 --regime real --json',
+      expectedOutput: 'CompressionCellReport JSON verdict',
+    });
+
+    const result = validateClaimManifest(manifest, 'done-single-cell');
+
+    expect(result.valid).toBe(false);
+    expect(result.errors.join('\n')).toMatch(/done.*machine-verdict.*aggregate-spec/i);
+  });
+
+  it('strictly validates a done compression aggregate and rejects shallow or resigned specs', () => {
+    const baseSpec = JSON.parse(readFileSync(
+      'benchmarks/compression-losslessness-aggregate.json',
+      'utf-8',
+    )) as {
+      expectedOutcome: string;
+      cells: Array<{ baselinePath: string; candidatePath: string }>;
+    };
+
+    const validateSpec = (spec: typeof baseSpec, verdict: 'confirm' | 'debunk') => {
+      const tempDir = mkdtempSync(join(tmpdir(), 'spacefolding-claim-aggregate-'));
+      mkdirSync(join(tempDir, 'benchmarks'), { recursive: true });
+      writeFileSync(join(tempDir, 'benchmarks', 'compression-claim-report.ts'), '// retained evaluator fixture\n');
+      writeFileSync(join(tempDir, 'aggregate.json'), JSON.stringify(spec));
+      const manifest = validManifest();
+      manifest.id = '2026-07-compression-losslessness';
+      manifest.status = 'done';
+      manifest.verdict = { outcome: verdict, summary: 'Completed compression fixture.' };
+      manifest.commands = [{
+        name: 'machine-verdict',
+        command: 'npx tsx benchmarks/compression-claim-report.ts --aggregate-spec aggregate.json --json',
+        expectedOutput: 'CompressionAggregateReport JSON',
+      }];
+      const evidencePaths = [...new Set(spec.cells.flatMap((cell) => [
+        cell.baselinePath,
+        cell.candidatePath,
+      ]))];
+      manifest.artifacts = [{
+        path: 'aggregate.json',
+        purpose: 'Frozen aggregate spec.',
+        committed: true,
+      }, ...evidencePaths.map((path) => ({
+        path,
+        purpose: 'Raw aggregate evaluator input.',
+        committed: false,
+      }))];
+      try {
+        return validateClaimManifest(manifest, 'strict-compression-aggregate', tempDir);
+      } finally {
+        rmSync(tempDir, { recursive: true, force: true });
+      }
+    };
+
+    expect(validateSpec(baseSpec, 'debunk').valid).toBe(true);
+
+    const shallow = structuredClone(baseSpec);
+    shallow.cells = shallow.cells.slice(0, 2);
+    expect(validateSpec(shallow, 'debunk').errors.join('\n')).toMatch(/complete 15-cell frozen grid/);
+
+    const resigned = structuredClone(baseSpec);
+    resigned.expectedOutcome = 'confirm';
+    expect(validateSpec(resigned, 'confirm').errors.join('\n')).toMatch(/preserve the frozen debunk result/);
+  });
+
+  it('does not let an arbitrary command bypass machine-checkable criteria', () => {
+    const manifest = validManifest();
+    manifest.status = 'pre_registered';
+    manifest.commands.push({
+      name: 'machine-verdict',
+      command: 'npx tsx benchmarks/../scripts/fake-claim-report.ts --json',
+      expectedOutput: 'Trust me',
+    });
+
+    const result = validateClaimManifest(manifest, 'fake-machine-evaluator');
+
+    expect(result.valid).toBe(false);
+    expect(result.errors).toContain(
+      'fake-machine-evaluator: machine-verdict must directly invoke npx tsx benchmarks/*-claim-report.ts',
+    );
+    expect(result.errors).toContain(
+      'fake-machine-evaluator: claimCriteria or a valid machine-verdict command is required once a claim is pre_registered, running, or done (prose-only kill criteria are not enforceable)',
     );
   });
 

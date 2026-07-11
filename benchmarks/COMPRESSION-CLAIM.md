@@ -22,7 +22,10 @@ closes that gap, and the data **rejects** it.
 
 `benchmarks/claims/compression-losslessness.json` → `verdict.outcome = "debunk"`.
 The non-inferiority comparator `benchmarks/compression-claim-report.ts` evaluates the
-3 kill conditions across all 15 (repo × regime × rate) cells. **4 cells KILL the
+3 kill conditions across all 15 (repo × regime × rate) cells. The retained
+`benchmarks/compression-losslessness-aggregate.json` freezes that complete grid,
+the four published kill witnesses, and the claim-level expected outcome; registry
+validation rejects partial or re-labelled aggregate specs. **4 cells KILL the
 claim** (any-cell rule):
 
 | regime | arm A R@10 | real 2x | real 5x | real 10x | ablation 5x | ablation 10x |
@@ -99,11 +102,13 @@ Realism runs are **local GPU only** (LLMLingua-2 is not CI-portable). Per repo
 ```sh
 # Arm A (uncompressed) — real + symbol-removed
 BENCH_EMBEDDING=gpu GPU_EMBEDDING_DEVICE=cuda:1 GPU_EMBEDDING_SEED=42 BENCHMARK_RETRIEVAL_DEPTH=200 \
-  npx tsx benchmarks/evaluate.ts --dataset /tmp/sf-commit-rust.json --corpus corpora/rust --strategy structural --json
+  npx tsx benchmarks/evaluate.ts --dataset /tmp/sf-commit-rust.json --corpus corpora/rust --strategy structural --json \
+  > /tmp/spacefolding-compression-rust-A-real.json
 # Arm B (compressed, v2) — LLMLingua pinned to the free GPU; rate ∈ {0.5=2x, 0.2=5x, 0.1=10x}
 LLMLINGUA_USE_V2=true LLMLINGUA_CUDA_VISIBLE_DEVICES=1 BENCH_EMBEDDING=gpu GPU_EMBEDDING_DEVICE=cuda:1 GPU_EMBEDDING_SEED=42 BENCHMARK_RETRIEVAL_DEPTH=200 \
   npx tsx benchmarks/evaluate.ts --dataset /tmp/sf-commit-rust.json --corpus corpora/rust --strategy structural \
-  --compress-corpus 0.2 --compression-provider llmlingua --json
+  --compress-corpus 0.2 --compression-provider llmlingua --json \
+  > /tmp/spacefolding-compression-rust-B-5x.json
 # Arm C (compressed, v1-family follow-up) — use a GPU-feasible causal LM and keep the same grid/rates
 LLMLINGUA_USE_V2=false LLMLINGUA_MODEL=gpt2 LLMLINGUA_CUDA_VISIBLE_DEVICES=1 \
   BENCH_EMBEDDING=gpu GPU_EMBEDDING_DEVICE=cuda:1 GPU_EMBEDDING_SEED=42 BENCHMARK_RETRIEVAL_DEPTH=200 \
@@ -111,6 +116,9 @@ LLMLINGUA_USE_V2=false LLMLINGUA_MODEL=gpt2 LLMLINGUA_CUDA_VISIBLE_DEVICES=1 \
   --compress-corpus 0.2 --compression-provider llmlingua --json
 # Per-cell verdict
 npx tsx benchmarks/compression-claim-report.ts --baseline <armA> --candidate <armB> --rate 0.2 --regime real
+# Claim-level replay (requires every exact /tmp input named by the retained spec)
+npx tsx benchmarks/compression-claim-report.ts \
+  --aggregate-spec benchmarks/compression-losslessness-aggregate.json --json
 ```
 
 Two load-bearing facts for reproduction: (1) the LLMLingua compressor needs

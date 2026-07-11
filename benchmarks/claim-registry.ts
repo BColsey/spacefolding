@@ -2,6 +2,7 @@ import { existsSync, lstatSync, readFileSync, readdirSync, realpathSync } from '
 import { isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import {
+  claimManifestDiagnostics,
   loadClaimManifest,
   type ClaimStatus,
   type ClaimVerdict,
@@ -25,6 +26,7 @@ export interface ClaimRegistryValidationResult {
   referencedJsonManifests: string[];
   checkedJsonManifests: string[];
   legacyMdOnlyClaims: string[];
+  diagnostics: string[];
 }
 
 interface ClaimRegistryParseResult {
@@ -287,6 +289,7 @@ export function validateClaimRegistry(
       referencedJsonManifests: [],
       checkedJsonManifests: [],
       legacyMdOnlyClaims: [],
+      diagnostics: [],
     };
   }
 
@@ -300,6 +303,7 @@ export function validateClaimRegistry(
   const referencedJsonManifests: string[] = [];
   const checkedJsonManifests: string[] = [];
   const legacyMdOnlyClaims: string[] = [];
+  const diagnostics: string[] = [];
   const claimCounts = new Map<string, number>();
   const manifestReferenceCounts = new Map<string, number>();
   const manifestIds = new Map<string, string>();
@@ -380,6 +384,10 @@ export function validateClaimRegistry(
       if (!safeArtifactPaths.has(manifestPath)) continue;
       try {
         const manifest = loadClaimManifest(join(rootDir, manifestPath), rootDir);
+        diagnostics.push(...claimManifestDiagnostics(
+          manifest,
+          `${registryPath}: claim "${entry.claim}"`,
+        ));
         checkedJsonManifests.push(manifestPath);
         const idOccurrences = extractCodeSpans(entry.manifestCell)
           .filter((value) => value === manifest.id).length;
@@ -432,6 +440,7 @@ export function validateClaimRegistry(
     referencedJsonManifests: unique(referencedJsonManifests).sort(),
     checkedJsonManifests: unique(checkedJsonManifests).sort(),
     legacyMdOnlyClaims: unique(legacyMdOnlyClaims).sort(),
+    diagnostics: unique(diagnostics).sort(),
   };
 }
 
@@ -482,6 +491,9 @@ function runCli(): void {
         `${result.checkedJsonManifests.length} JSON manifests, ` +
         `${result.legacyMdOnlyClaims.length} legacy md-only ${legacyClaimLabel}`,
       );
+      for (const diagnostic of result.diagnostics) {
+        console.log(`Diagnostic: ${diagnostic}`);
+      }
     } else {
       for (const error of result.errors) console.error(error);
     }

@@ -2,7 +2,7 @@
   "schemaVersion": 1,
   "id": "2026-07-compression-losslessness",
   "title": "Context Compression is Lossless-Enough for Code Retrieval Localization",
-  "status": "candidate",
+  "status": "done",
   "claim": "Pre-retrieval corpus compression (LLMLingua-style token compression at 2x/5x/10x, applied to the indexed corpus BEFORE retrieval) is lossless-enough for commit-level code retrieval localization: it does not meaningfully regress Recall@10 of the hybrid retriever vs the uncompressed corpus on commit-derived django/typescript/rust tasks, including under the symbol-removed ablation. This tests compression's effect on RETRIEVAL LOCALIZATION only — it is NOT a claim about downstream edit-success / pass@1, nor about code COMPLETION (the task type prior work measures).",
   "scope": "File-localization (Recall@10, plus supporting ndcgAt10/mrr/hitsAt1) on commit-derived code tasks (query = a real commit message; gold = the files each patch touched), in django, typescript, and rust. Both arms use the SAME hybrid retriever; they differ only in whether the indexed corpus was compressed pre-retrieval (arm B) or not (arm A). Compression is corpus-side and question-agnostic, applied before ingest, so vector + FTS5 + structural retrieval all run over compressed text. tokensToFirstHit is a grep-arm metric and the grep arm is excluded from compression runs (it materializes uncompressed text), so it is NOT a claim metric here. This claim does not assert end-to-end edit success and does not generalize beyond retrieval localization to the tested outcome level.",
   "priorArt": [
@@ -81,39 +81,44 @@
       "expectedOutput": "Claim manifest OK"
     },
     {
+      "name": "machine-verdict",
+      "command": "npx tsx benchmarks/compression-claim-report.ts --aggregate-spec benchmarks/compression-losslessness-aggregate.json --json",
+      "expectedOutput": "CompressionAggregateReport JSON covering the complete frozen 15-cell grid with a confirm, debunk, inconclusive, or invalid claim verdict"
+    },
+    {
       "name": "arm-A-uncompressed-real",
-      "command": "npx tsx benchmarks/evaluate.ts --dataset /tmp/spacefolding-compression-tasks.json --corpus <commit-derived-corpus> --strategy structural --json > /tmp/spacefolding-compression-A-real.json",
-      "expectedOutput": "/tmp/spacefolding-compression-A-real.json"
+      "command": "npx tsx benchmarks/evaluate.ts --dataset /tmp/sf-commit-<repo>.json --corpus corpora/<repo> --strategy structural --json > /tmp/spacefolding-compression-<repo>-A-real.json",
+      "expectedOutput": "/tmp/spacefolding-compression-<repo>-A-real.json for each of django, typescript, and rust"
     },
     {
       "name": "arm-B-compressed-2x",
-      "command": "LLMLINGUA_USE_V2=true npx tsx benchmarks/evaluate.ts --dataset /tmp/spacefolding-compression-tasks.json --corpus <commit-derived-corpus> --strategy structural --compress-corpus 0.5 --compression-provider llmlingua --json > /tmp/spacefolding-compression-B-2x.json",
-      "expectedOutput": "/tmp/spacefolding-compression-B-2x.json"
+      "command": "LLMLINGUA_USE_V2=true npx tsx benchmarks/evaluate.ts --dataset /tmp/sf-commit-<repo>.json --corpus corpora/<repo> --strategy structural --compress-corpus 0.5 --compression-provider llmlingua --json > /tmp/spacefolding-compression-<repo>-B-2x.json",
+      "expectedOutput": "/tmp/spacefolding-compression-<repo>-B-2x.json for each of django, typescript, and rust"
     },
     {
       "name": "arm-B-compressed-5x",
-      "command": "LLMLINGUA_USE_V2=true npx tsx benchmarks/evaluate.ts --dataset /tmp/spacefolding-compression-tasks.json --corpus <commit-derived-corpus> --strategy structural --compress-corpus 0.2 --compression-provider llmlingua --json > /tmp/spacefolding-compression-B-5x.json",
-      "expectedOutput": "/tmp/spacefolding-compression-B-5x.json"
+      "command": "LLMLINGUA_USE_V2=true npx tsx benchmarks/evaluate.ts --dataset /tmp/sf-commit-<repo>.json --corpus corpora/<repo> --strategy structural --compress-corpus 0.2 --compression-provider llmlingua --json > /tmp/spacefolding-compression-<repo>-B-5x.json",
+      "expectedOutput": "/tmp/spacefolding-compression-<repo>-B-5x.json for each of django, typescript, and rust"
     },
     {
       "name": "arm-B-compressed-10x",
-      "command": "LLMLINGUA_USE_V2=true npx tsx benchmarks/evaluate.ts --dataset /tmp/spacefolding-compression-tasks.json --corpus <commit-derived-corpus> --strategy structural --compress-corpus 0.1 --compression-provider llmlingua --json > /tmp/spacefolding-compression-B-10x.json",
-      "expectedOutput": "/tmp/spacefolding-compression-B-10x.json"
+      "command": "LLMLINGUA_USE_V2=true npx tsx benchmarks/evaluate.ts --dataset /tmp/sf-commit-<repo>.json --corpus corpora/<repo> --strategy structural --compress-corpus 0.1 --compression-provider llmlingua --json > /tmp/spacefolding-compression-<repo>-B-10x.json",
+      "expectedOutput": "/tmp/spacefolding-compression-<repo>-B-10x.json for each of django, typescript, and rust"
     },
     {
       "name": "ablation-arm-A-uncompressed",
-      "command": "npx tsx benchmarks/evaluate.ts --dataset /tmp/spacefolding-compression-tasks.json --corpus <commit-derived-corpus> --strategy structural --symbol-removed --json > /tmp/spacefolding-compression-A-ablated.json",
-      "expectedOutput": "/tmp/spacefolding-compression-A-ablated.json"
+      "command": "npx tsx benchmarks/evaluate.ts --dataset /tmp/sf-commit-<repo>.json --corpus corpora/<repo> --strategy structural --symbol-removed --json > /tmp/spacefolding-compression-<repo>-A-ablated.json",
+      "expectedOutput": "/tmp/spacefolding-compression-<repo>-A-ablated.json for each of django, typescript, and rust"
     },
     {
       "name": "ablation-arm-B-compressed-5x",
-      "command": "LLMLINGUA_USE_V2=true npx tsx benchmarks/evaluate.ts --dataset /tmp/spacefolding-compression-tasks.json --corpus <commit-derived-corpus> --strategy structural --symbol-removed --compress-corpus 0.2 --compression-provider llmlingua --json > /tmp/spacefolding-compression-B-5x-ablated.json",
-      "expectedOutput": "/tmp/spacefolding-compression-B-5x-ablated.json"
+      "command": "LLMLINGUA_USE_V2=true npx tsx benchmarks/evaluate.ts --dataset /tmp/sf-commit-<repo>.json --corpus corpora/<repo> --strategy structural --symbol-removed --compress-corpus 0.2 --compression-provider llmlingua --json > /tmp/spacefolding-compression-<repo>-B-5x-ablated.json",
+      "expectedOutput": "/tmp/spacefolding-compression-<repo>-B-5x-ablated.json for each of django, typescript, and rust"
     },
     {
       "name": "ablation-arm-B-compressed-10x",
-      "command": "LLMLINGUA_USE_V2=true npx tsx benchmarks/evaluate.ts --dataset /tmp/spacefolding-compression-tasks.json --corpus <commit-derived-corpus> --strategy structural --symbol-removed --compress-corpus 0.1 --compression-provider llmlingua --json > /tmp/spacefolding-compression-B-10x-ablated.json",
-      "expectedOutput": "/tmp/spacefolding-compression-B-10x-ablated.json"
+      "command": "LLMLINGUA_USE_V2=true npx tsx benchmarks/evaluate.ts --dataset /tmp/sf-commit-<repo>.json --corpus corpora/<repo> --strategy structural --symbol-removed --compress-corpus 0.1 --compression-provider llmlingua --json > /tmp/spacefolding-compression-<repo>-B-10x-ablated.json",
+      "expectedOutput": "/tmp/spacefolding-compression-<repo>-B-10x-ablated.json for each of django, typescript, and rust"
     },
     {
       "name": "arm-C-v1-compressed-2x",
@@ -158,23 +163,113 @@
       "committed": true
     },
     {
-      "path": "/tmp/spacefolding-compression-A-real.json",
-      "purpose": "Arm A (uncompressed) real-data retrieval result.",
+      "path": "benchmarks/compression-losslessness-aggregate.json",
+      "purpose": "Retained, frozen 15-cell aggregate evaluator specification binding the claim-level machine verdict to every repository, regime, and rate.",
+      "committed": true
+    },
+    {
+      "path": "/tmp/spacefolding-compression-django-A-real.json",
+      "purpose": "Django arm A uncompressed real-data result consumed by the frozen aggregate evaluator.",
       "committed": false
     },
     {
-      "path": "/tmp/spacefolding-compression-B-2x.json",
-      "purpose": "Arm B compressed 2x (rate 0.5) real-data retrieval result.",
+      "path": "/tmp/spacefolding-compression-django-B-2x.json",
+      "purpose": "Django LLMLingua-2 arm B real-data 2x result.",
       "committed": false
     },
     {
-      "path": "/tmp/spacefolding-compression-B-5x.json",
-      "purpose": "Arm B compressed 5x (rate 0.2) real-data retrieval result.",
+      "path": "/tmp/spacefolding-compression-django-B-5x.json",
+      "purpose": "Django LLMLingua-2 arm B real-data 5x result.",
       "committed": false
     },
     {
-      "path": "/tmp/spacefolding-compression-B-10x.json",
-      "purpose": "Arm B compressed 10x (rate 0.1) real-data retrieval result.",
+      "path": "/tmp/spacefolding-compression-django-B-10x.json",
+      "purpose": "Django LLMLingua-2 arm B real-data 10x result.",
+      "committed": false
+    },
+    {
+      "path": "/tmp/spacefolding-compression-django-A-ablated.json",
+      "purpose": "Django arm A uncompressed symbol-removed result.",
+      "committed": false
+    },
+    {
+      "path": "/tmp/spacefolding-compression-django-B-5x-ablated.json",
+      "purpose": "Django LLMLingua-2 arm B symbol-removed 5x result.",
+      "committed": false
+    },
+    {
+      "path": "/tmp/spacefolding-compression-django-B-10x-ablated.json",
+      "purpose": "Django LLMLingua-2 arm B symbol-removed 10x result.",
+      "committed": false
+    },
+    {
+      "path": "/tmp/spacefolding-compression-typescript-A-real.json",
+      "purpose": "TypeScript arm A uncompressed real-data result consumed by the frozen aggregate evaluator.",
+      "committed": false
+    },
+    {
+      "path": "/tmp/spacefolding-compression-typescript-B-2x.json",
+      "purpose": "TypeScript LLMLingua-2 arm B real-data 2x result.",
+      "committed": false
+    },
+    {
+      "path": "/tmp/spacefolding-compression-typescript-B-5x.json",
+      "purpose": "TypeScript LLMLingua-2 arm B real-data 5x result.",
+      "committed": false
+    },
+    {
+      "path": "/tmp/spacefolding-compression-typescript-B-10x.json",
+      "purpose": "TypeScript LLMLingua-2 arm B real-data 10x result.",
+      "committed": false
+    },
+    {
+      "path": "/tmp/spacefolding-compression-typescript-A-ablated.json",
+      "purpose": "TypeScript arm A uncompressed symbol-removed result.",
+      "committed": false
+    },
+    {
+      "path": "/tmp/spacefolding-compression-typescript-B-5x-ablated.json",
+      "purpose": "TypeScript LLMLingua-2 arm B symbol-removed 5x result.",
+      "committed": false
+    },
+    {
+      "path": "/tmp/spacefolding-compression-typescript-B-10x-ablated.json",
+      "purpose": "TypeScript LLMLingua-2 arm B symbol-removed 10x result.",
+      "committed": false
+    },
+    {
+      "path": "/tmp/spacefolding-compression-rust-A-real.json",
+      "purpose": "Rust arm A uncompressed real-data result consumed by the frozen aggregate evaluator.",
+      "committed": false
+    },
+    {
+      "path": "/tmp/spacefolding-compression-rust-B-2x.json",
+      "purpose": "Rust LLMLingua-2 arm B real-data 2x result.",
+      "committed": false
+    },
+    {
+      "path": "/tmp/spacefolding-compression-rust-B-5x.json",
+      "purpose": "Rust LLMLingua-2 arm B real-data 5x result.",
+      "committed": false
+    },
+    {
+      "path": "/tmp/spacefolding-compression-rust-B-10x.json",
+      "purpose": "Rust LLMLingua-2 arm B real-data 10x result.",
+      "committed": false
+    },
+    {
+      "path": "/tmp/spacefolding-compression-rust-A-ablated.json",
+      "purpose": "Rust arm A uncompressed symbol-removed result.",
+      "committed": false
+    },
+    {
+      "path": "/tmp/spacefolding-compression-rust-B-5x-ablated.json",
+      "purpose": "Rust LLMLingua-2 arm B symbol-removed 5x result.",
+      "committed": false
+    },
+    {
+      "path": "/tmp/spacefolding-compression-rust-B-10x-ablated.json",
+      "purpose": "Rust LLMLingua-2 arm B symbol-removed 10x result.",
       "committed": false
     },
     {
@@ -190,21 +285,6 @@
     {
       "path": "/tmp/spacefolding-compression-C-v1-10x.json",
       "purpose": "Arm C LLMLingua v1-family compressed 10x (rate 0.1) real-data retrieval result.",
-      "committed": false
-    },
-    {
-      "path": "/tmp/spacefolding-compression-A-ablated.json",
-      "purpose": "Arm A uncompressed, symbol-removed ablation result.",
-      "committed": false
-    },
-    {
-      "path": "/tmp/spacefolding-compression-B-5x-ablated.json",
-      "purpose": "Arm B compressed 5x, symbol-removed ablation result (kill-criterion condition 2).",
-      "committed": false
-    },
-    {
-      "path": "/tmp/spacefolding-compression-B-10x-ablated.json",
-      "purpose": "Arm B compressed 10x, symbol-removed ablation result (kill-criterion condition 2).",
       "committed": false
     },
     {

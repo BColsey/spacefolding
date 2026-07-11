@@ -2,6 +2,7 @@ import { existsSync, lstatSync, readFileSync, realpathSync } from 'node:fs';
 import { isAbsolute, resolve, sep } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { isRecord } from './dataset-loaders.js';
+import { parseCompressionAggregateSpec } from './compression-claim-report.js';
 
 export type ClaimStatus = 'candidate' | 'pre_registered' | 'running' | 'done';
 export type ClaimVerdict = 'confirm' | 'debunk' | 'nuance' | 'inconclusive' | 'pending';
@@ -83,6 +84,7 @@ export interface ClaimManifest {
 export interface ClaimValidationResult {
   valid: boolean;
   errors: string[];
+  diagnostics?: string[];
 }
 
 const VALID_STATUSES = new Set<ClaimStatus>(['candidate', 'pre_registered', 'running', 'done']);
@@ -98,6 +100,7 @@ const VALID_AGGREGATIONS = new Set<ClaimCriteria['perRegimeAggregation']>(['all'
 
 /** Statuses at which a prose-only kill criterion is no longer acceptable. */
 const MACHINE_CHECK_REQUIRED = new Set<ClaimStatus>(['pre_registered', 'running', 'done']);
+const MACHINE_VERDICT_SCRIPT = /^benchmarks\/(?:[A-Za-z0-9._-]+\/)*[A-Za-z0-9._-]+-claim-report\.ts$/;
 
 function isNonEmptyString(value: unknown): value is string {
   return typeof value === 'string' && value.trim().length > 0;
@@ -233,6 +236,142 @@ function validateCommands(errors: string[], source: string, value: unknown): voi
   });
 }
 
+/**
+ * Some frozen comparators are non-inferiority/kill-rule evaluators and cannot
+ * honestly be represented by the generic improvement-shaped claimCriteria.
+ * They may instead declare exactly one direct, repository-local report command.
+ */
+function validateMachineVerdictCommand(
+  errors: string[],
+  source: string,
+  value: unknown,
+  baseDir: string,
+  manifest: Record<string, unknown>,
+): boolean {
+  if (!Array.isArray(value)) return false;
+  const entries = value.filter((entry) => isRecord(entry) && entry.name === 'machine-verdict');
+  if (entries.length === 0) return false;
+  if (entries.length !== 1) {
+    errors.push(`${source}: commands must contain exactly one machine-verdict entry when used as the machine evaluator`);
+    return false;
+  }
+  const entry = entries[0];
+  if (!isNonEmptyString(entry.command) || !isNonEmptyString(entry.expectedOutput)) {
+    errors.push(`${source}: machine-verdict command and expectedOutput must be non-empty strings`);
+    return false;
+  }
+  const command = entry.command.trim();
+  if (/[;&|`$<>\\\r\n]/.test(command)) {
+    errors.push(`${source}: machine-verdict must be a direct command without shell operators or redirection`);
+    return false;
+  }
+  const tokens: string[] = command.split(/\s+/);
+  const script = tokens[2];
+  if (tokens.length < 3 || tokens[0] !== 'npx' || tokens[1] !== 'tsx'
+    || !MACHINE_VERDICT_SCRIPT.test(script) || isAbsolute(script)
+    || script.split('/').includes('..')) {
+    errors.push(
+      `${source}: machine-verdict must directly invoke npx tsx benchmarks/*-claim-report.ts`,
+    );
+    return false;
+  }
+  const root = realpathSync(resolve(baseDir));
+  const fullPath = resolve(root, script);
+  if (!existsSync(fullPath) || !lstatSync(fullPath).isFile()) {
+    errors.push(`${source}: machine-verdict report script must be an existing regular file: ${script}`);
+    return false;
+  }
+  const canonicalPath = realpathSync(fullPath);
+  if (canonicalPath !== root && !canonicalPath.startsWith(`${root}${sep}`)) {
+    errors.push(`${source}: machine-verdict report script must resolve inside the repository`);
+    return false;
+  }
+
+  if (manifest.status === 'done') {
+    const aggregateFlags = tokens
+      .map((token, index) => ({ token, index }))
+      .filter(({ token }) => token === '--aggregate-spec');
+    const cellOnlyFlags = new Set(['--baseline', '--candidate', '--rate', '--regime']);
+    if (aggregateFlags.length !== 1 || tokens.some((token) => cellOnlyFlags.has(token))) {
+      errors.push(
+        `${source}: done machine-verdict must use exactly one --aggregate-spec retained `
+        + 'claim-level evaluator input and cannot use per-cell flags',
+      );
+      return false;
+    }
+    const aggregatePath = tokens[aggregateFlags[0].index + 1];
+    if (!aggregatePath || aggregatePath.startsWith('--') || isAbsolute(aggregatePath)
+      || aggregatePath.includes('\\') || aggregatePath.split('/').includes('..')) {
+      errors.push(`${source}: done machine-verdict --aggregate-spec path must be safe and repository-relative`);
+      return false;
+    }
+    const aggregateFullPath = resolve(root, aggregatePath);
+    if (!existsSync(aggregateFullPath) || !lstatSync(aggregateFullPath).isFile()) {
+      errors.push(`${source}: done machine-verdict --aggregate-spec must be an existing regular file`);
+      return false;
+    }
+    const aggregateCanonicalPath = realpathSync(aggregateFullPath);
+    if (aggregateCanonicalPath !== root && !aggregateCanonicalPath.startsWith(`${root}${sep}`)) {
+      errors.push(`${source}: done machine-verdict --aggregate-spec must resolve inside the repository`);
+      return false;
+    }
+    const artifacts = Array.isArray(manifest.artifacts) ? manifest.artifacts : [];
+    const retained = artifacts.some((artifact) => isRecord(artifact)
+      && artifact.path === aggregatePath && artifact.committed === true);
+    if (!retained) {
+      errors.push(
+        `${source}: done machine-verdict --aggregate-spec must be listed as a committed claim artifact`,
+      );
+      return false;
+    }
+    if (script !== 'benchmarks/compression-claim-report.ts') {
+      errors.push(`${source}: done machine-verdict has no registered strict aggregate validator`);
+      return false;
+    }
+    let aggregateSpec: ReturnType<typeof parseCompressionAggregateSpec>;
+    try {
+      aggregateSpec = parseCompressionAggregateSpec(
+        JSON.parse(readFileSync(aggregateFullPath, 'utf-8')) as unknown,
+      );
+    } catch (error) {
+      const detail = error instanceof Error ? error.message : String(error);
+      errors.push(`${source}: done machine-verdict --aggregate-spec is invalid: ${detail}`);
+      return false;
+    }
+    if (aggregateSpec.claimId !== manifest.id) {
+      errors.push(
+        `${source}: done machine-verdict --aggregate-spec claimId must match the manifest id`,
+      );
+      return false;
+    }
+    const manifestOutcome = isRecord(manifest.verdict) ? manifest.verdict.outcome : undefined;
+    if (aggregateSpec.expectedOutcome !== manifestOutcome) {
+      errors.push(
+        `${source}: done machine-verdict --aggregate-spec expectedOutcome must match manifest verdict.outcome`,
+      );
+      return false;
+    }
+    const declaredArtifacts = new Map(artifacts
+      .filter(isRecord)
+      .map((artifact) => [artifact.path, artifact.committed]));
+    const evidencePaths = new Set(aggregateSpec.cells.flatMap((cell) => [
+      cell.baselinePath,
+      cell.candidatePath,
+    ]));
+    const missingEvidence = [...evidencePaths]
+      .filter((path) => declaredArtifacts.get(path) !== false)
+      .sort();
+    if (missingEvidence.length > 0) {
+      errors.push(
+        `${source}: done machine-verdict --aggregate-spec raw inputs must be declared as generated claim artifacts: `
+        + missingEvidence.join(', '),
+      );
+      return false;
+    }
+  }
+  return true;
+}
+
 function validateArtifacts(
   errors: string[],
   source: string,
@@ -309,6 +448,41 @@ function validateVerdict(errors: string[], source: string, value: unknown): void
   requireText(errors, `${source}: verdict`, value, 'summary');
 }
 
+function validateLifecycleCompatibility(
+  errors: string[],
+  source: string,
+  status: unknown,
+  verdict: unknown,
+): void {
+  if (!VALID_STATUSES.has(status as ClaimStatus) || !isRecord(verdict)
+    || !VALID_VERDICTS.has(verdict.outcome as ClaimVerdict)) {
+    return;
+  }
+  const outcome = verdict.outcome as ClaimVerdict;
+  if (status === 'done') {
+    if (outcome === 'pending') {
+      errors.push(`${source}: verdict.outcome must be non-pending when status is done`);
+    }
+  } else if (outcome !== 'pending') {
+    errors.push(`${source}: verdict.outcome must be pending while status is ${String(status)}`);
+  }
+}
+
+export function claimManifestDiagnostics(manifest: ClaimManifest, source = 'claim manifest'): string[] {
+  const completed = manifest.status === 'done' || manifest.verdict.outcome !== 'pending';
+  if (!completed) return [];
+
+  const unretainedArtifacts = manifest.artifacts
+    .filter((artifact) => artifact.committed === false)
+    .map((artifact) => artifact.path);
+  if (unretainedArtifacts.length === 0) return [];
+
+  return [
+    `${source}: completed claim references ${unretainedArtifacts.length} unretained generated /tmp artifact(s); ` +
+    `registry integrity does not certify retained evidence: ${unretainedArtifacts.join(', ')}`,
+  ];
+}
+
 function validateClaimCriteria(errors: string[], source: string, value: unknown): void {
   const label = `${source}: claimCriteria`;
   if (!isRecord(value)) {
@@ -363,10 +537,17 @@ export function validateClaimManifest(
   validateControl(errors, source, value, 'positiveControl');
   validateControl(errors, source, value, 'realismGate');
   requireText(errors, source, value, 'killCriterion');
+  const hasMachineVerdictCommand = validateMachineVerdictCommand(
+    errors,
+    source,
+    value.commands,
+    baseDir,
+    value,
+  );
   if (value.claimCriteria === undefined) {
-    if (MACHINE_CHECK_REQUIRED.has(value.status as ClaimStatus)) {
+    if (MACHINE_CHECK_REQUIRED.has(value.status as ClaimStatus) && !hasMachineVerdictCommand) {
       errors.push(
-        `${source}: claimCriteria is required once a claim is pre_registered, running, or done (prose-only kill criteria are not enforceable)`
+        `${source}: claimCriteria or a valid machine-verdict command is required once a claim is pre_registered, running, or done (prose-only kill criteria are not enforceable)`
       );
     }
   } else {
@@ -376,8 +557,14 @@ export function validateClaimManifest(
   validateCommands(errors, source, value.commands);
   validateArtifacts(errors, source, value.artifacts, baseDir);
   validateVerdict(errors, source, value.verdict);
+  validateLifecycleCompatibility(errors, source, value.status, value.verdict);
 
-  return { valid: errors.length === 0, errors };
+  if (errors.length > 0) return { valid: false, errors };
+
+  const diagnostics = claimManifestDiagnostics(value as unknown as ClaimManifest, source);
+  return diagnostics.length > 0
+    ? { valid: true, errors, diagnostics }
+    : { valid: true, errors };
 }
 
 export function loadClaimManifest(path: string, baseDir = process.cwd()): ClaimManifest {
@@ -434,10 +621,19 @@ function runCli(): void {
   try {
     const options = parseArgs(process.argv.slice(2));
     const manifest = loadClaimManifest(options.manifest!);
+    const validation = validateClaimManifest(manifest, options.manifest!);
     if (options.json) {
-      console.log(JSON.stringify({ passed: true, id: manifest.id, status: manifest.status }, null, 2));
+      console.log(JSON.stringify({
+        passed: true,
+        id: manifest.id,
+        status: manifest.status,
+        ...(validation.diagnostics ? { diagnostics: validation.diagnostics } : {}),
+      }, null, 2));
     } else {
       console.log(`Claim manifest OK: ${manifest.id} (${manifest.status})`);
+      for (const diagnostic of validation.diagnostics ?? []) {
+        console.log(`Diagnostic: ${diagnostic}`);
+      }
     }
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err);

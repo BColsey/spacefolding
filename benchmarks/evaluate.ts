@@ -183,6 +183,10 @@ export interface EvaluationReport {
     hitsAt1BeatsFts: boolean | null;
     // The blocking condition: both halves hold. Present only when computable.
     structuralMeetsGate?: boolean;
+    // Fail-closed gate input errors: strategy summaries must be unique, gate
+    // metrics finite/in-range, and every required arm must have identical,
+    // duplicate-free task IDs. Any error leaves contrasts uncomputed.
+    taskSetValidationErrors: string[];
   };
   /** Run-level provenance so a report is reproducible and auditable. */
   provenance?: RunProvenance;
@@ -1712,6 +1716,99 @@ function pairedContrast(
   };
 }
 
+function duplicateResultTaskIds(results: EvalResult[]): string[] {
+  const seen = new Set<string>();
+  const duplicates = new Set<string>();
+  for (const result of results) {
+    if (seen.has(result.taskId)) duplicates.add(result.taskId);
+    else seen.add(result.taskId);
+  }
+  return [...duplicates].sort();
+}
+
+const PAIRED_GATE_METRICS = ['recallAt10', 'hitsAt1'] as const;
+
+function validateGateStrategyInputs(summaries: StrategySummary[]): string[] {
+  const errors: string[] = [];
+  const seenStrategies = new Set<string>();
+  const duplicateStrategies = new Set<string>();
+  for (const summary of summaries) {
+    if (seenStrategies.has(summary.strategy)) duplicateStrategies.add(summary.strategy);
+    else seenStrategies.add(summary.strategy);
+  }
+  for (const strategy of [...duplicateStrategies].sort()) {
+    errors.push(`duplicate strategy summary: ${strategy}`);
+  }
+
+  for (const summary of summaries) {
+    if (!SUCCESS_GATE_STRATEGIES.includes(summary.strategy)) continue;
+    if (!Array.isArray(summary.results) || summary.results.length === 0) {
+      errors.push(`strategy "${summary.strategy}" must contain at least one gate result`);
+      continue;
+    }
+    for (const metric of PAIRED_GATE_METRICS) {
+      const average = summary.averages[metric];
+      if (typeof average !== 'number' || !Number.isFinite(average) || average < 0 || average > 1) {
+        errors.push(
+          `strategy "${summary.strategy}" averages.${metric} must be a finite number in [0,1]`,
+        );
+      }
+    }
+    summary.results.forEach((result, index) => {
+      if (typeof result.taskId !== 'string' || result.taskId.trim().length === 0) {
+        errors.push(`strategy "${summary.strategy}" results[${index}].taskId must be non-empty`);
+      }
+      for (const metric of PAIRED_GATE_METRICS) {
+        const value = result.metrics[metric];
+        if (typeof value !== 'number' || !Number.isFinite(value) || value < 0 || value > 1) {
+          errors.push(
+            `strategy "${summary.strategy}" results[${index}].metrics.${metric} `
+            + 'must be a finite number in [0,1]',
+          );
+        }
+      }
+    });
+  }
+  return errors;
+}
+
+function gateMetricMean(summary: StrategySummary, metric: keyof Metrics): number {
+  return summary.results.reduce((total, result) => total + result.metrics[metric], 0)
+    / summary.results.length;
+}
+
+function validateGateTaskSets(summaries: StrategySummary[]): string[] {
+  const errors: string[] = [];
+  for (const summary of summaries) {
+    const duplicates = duplicateResultTaskIds(summary.results);
+    if (duplicates.length > 0) {
+      errors.push(`strategy "${summary.strategy}" has duplicate taskId(s): ${duplicates.join(', ')}`);
+    }
+  }
+  if (errors.length > 0) return errors;
+
+  const structural = summaries.find((summary) => summary.strategy === 'structural');
+  if (!structural) return ['strategy "structural" is required for paired gate validation'];
+  const referenceIds = [...new Set(structural.results.map((result) => result.taskId))].sort();
+  const referenceSet = new Set(referenceIds);
+
+  for (const summary of summaries) {
+    if (summary.strategy === 'structural') continue;
+    const ids = new Set(summary.results.map((result) => result.taskId));
+    const missing = referenceIds.filter((id) => !ids.has(id));
+    const extra = [...ids].filter((id) => !referenceSet.has(id)).sort();
+    if (missing.length > 0 || extra.length > 0) {
+      const parts = [
+        missing.length > 0 ? `missing taskId(s): ${missing.join(', ')}` : '',
+        extra.length > 0 ? `extra taskId(s): ${extra.join(', ')}` : '',
+      ].filter(Boolean);
+      errors.push(`strategy "${summary.strategy}" task set differs from structural (${parts.join('; ')})`);
+    }
+  }
+
+  return errors;
+}
+
 export function buildEvaluationReport(input: {
   dataset: string;
   corpus: string;
@@ -1726,6 +1823,7 @@ export function buildEvaluationReport(input: {
   const structural = byStrategy.structural;
   const fts = byStrategy.fts;
   const missingStrategySummaries = SUCCESS_GATE_STRATEGIES.filter((strategy) => !byStrategy[strategy]);
+  const gateInputErrors = validateGateStrategyInputs(input.strategies);
 
   const successGate: EvaluationReport['successGate'] = {
     requiredStrategySummaries: [...SUCCESS_GATE_STRATEGIES],
@@ -1736,16 +1834,22 @@ export function buildEvaluationReport(input: {
     hitsAt1VsFts: null,
     recallAt10NonInferior: null,
     hitsAt1BeatsFts: null,
+    taskSetValidationErrors: gateInputErrors,
   };
 
   if (missingStrategySummaries.length === 0 && structural && fts) {
+    const requiredSummaries = SUCCESS_GATE_STRATEGIES.map((strategy) => byStrategy[strategy] as StrategySummary);
+    successGate.taskSetValidationErrors.push(...validateGateTaskSets(requiredSummaries));
+  }
+
+  if (missingStrategySummaries.length === 0 && structural && fts && successGate.taskSetValidationErrors.length === 0) {
     // Half 1 — non-inferiority on recall@10 vs the STRONGEST lexical arm
     // (the hardest baseline to be non-inferior to), tested with a paired CI.
     const lexical = GATE_LEXICAL_BASELINES
       .map((name) => byStrategy[name])
       .filter((s): s is StrategySummary => Boolean(s));
     const bestLexical = lexical.reduce((best, s) =>
-      s.averages.recallAt10 > best.averages.recallAt10 ? s : best
+      gateMetricMean(s, 'recallAt10') > gateMetricMean(best, 'recallAt10') ? s : best
     );
     const recallContrast = pairedContrast(structural.results, bestLexical, 'recallAt10');
     const recallNonInferior = recallContrast.low >= -RECALL_NONINFERIORITY_MARGIN;

@@ -30,6 +30,12 @@ describe('claim registry', () => {
       'benchmarks/claims/reranker-reliability.json',
     ]);
     expect(result.legacyMdOnlyClaims).toEqual(['Retrieval localization (Paper #1)']);
+    expect(result.entries.find((entry) => entry.claim === 'Compression losslessness (Paper #2)')?.statusCell)
+      .toBe('done');
+    expect(JSON.parse(readFileSync('benchmarks/claims/compression-losslessness.json', 'utf-8')).status)
+      .toBe('done');
+    expect(result.diagnostics.join(' ')).toContain('Compression losslessness (Paper #2)');
+    expect(result.diagnostics.join(' ')).toContain('unretained generated /tmp artifact');
   });
 
   it('extracts manifest paths from markdown code spans only', () => {

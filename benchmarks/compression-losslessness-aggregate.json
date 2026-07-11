@@ -1,0 +1,134 @@
+{
+  "schemaVersion": 1,
+  "claimId": "2026-07-compression-losslessness",
+  "aggregation": "any-cell-kills",
+  "expectedOutcome": "debunk",
+  "expectedKilledCells": [
+    "rust-real-10x",
+    "rust-real-2x",
+    "rust-real-5x",
+    "typescript-real-10x"
+  ],
+  "cells": [
+    {
+      "id": "django-real-2x",
+      "repository": "django",
+      "rate": 0.5,
+      "regime": "real",
+      "baselinePath": "/tmp/spacefolding-compression-django-A-real.json",
+      "candidatePath": "/tmp/spacefolding-compression-django-B-2x.json"
+    },
+    {
+      "id": "django-real-5x",
+      "repository": "django",
+      "rate": 0.2,
+      "regime": "real",
+      "baselinePath": "/tmp/spacefolding-compression-django-A-real.json",
+      "candidatePath": "/tmp/spacefolding-compression-django-B-5x.json"
+    },
+    {
+      "id": "django-real-10x",
+      "repository": "django",
+      "rate": 0.1,
+      "regime": "real",
+      "baselinePath": "/tmp/spacefolding-compression-django-A-real.json",
+      "candidatePath": "/tmp/spacefolding-compression-django-B-10x.json"
+    },
+    {
+      "id": "django-ablation-5x",
+      "repository": "django",
+      "rate": 0.2,
+      "regime": "ablation",
+      "baselinePath": "/tmp/spacefolding-compression-django-A-ablated.json",
+      "candidatePath": "/tmp/spacefolding-compression-django-B-5x-ablated.json"
+    },
+    {
+      "id": "django-ablation-10x",
+      "repository": "django",
+      "rate": 0.1,
+      "regime": "ablation",
+      "baselinePath": "/tmp/spacefolding-compression-django-A-ablated.json",
+      "candidatePath": "/tmp/spacefolding-compression-django-B-10x-ablated.json"
+    },
+    {
+      "id": "typescript-real-2x",
+      "repository": "typescript",
+      "rate": 0.5,
+      "regime": "real",
+      "baselinePath": "/tmp/spacefolding-compression-typescript-A-real.json",
+      "candidatePath": "/tmp/spacefolding-compression-typescript-B-2x.json"
+    },
+    {
+      "id": "typescript-real-5x",
+      "repository": "typescript",
+      "rate": 0.2,
+      "regime": "real",
+      "baselinePath": "/tmp/spacefolding-compression-typescript-A-real.json",
+      "candidatePath": "/tmp/spacefolding-compression-typescript-B-5x.json"
+    },
+    {
+      "id": "typescript-real-10x",
+      "repository": "typescript",
+      "rate": 0.1,
+      "regime": "real",
+      "baselinePath": "/tmp/spacefolding-compression-typescript-A-real.json",
+      "candidatePath": "/tmp/spacefolding-compression-typescript-B-10x.json"
+    },
+    {
+      "id": "typescript-ablation-5x",
+      "repository": "typescript",
+      "rate": 0.2,
+      "regime": "ablation",
+      "baselinePath": "/tmp/spacefolding-compression-typescript-A-ablated.json",
+      "candidatePath": "/tmp/spacefolding-compression-typescript-B-5x-ablated.json"
+    },
+    {
+      "id": "typescript-ablation-10x",
+      "repository": "typescript",
+      "rate": 0.1,
+      "regime": "ablation",
+      "baselinePath": "/tmp/spacefolding-compression-typescript-A-ablated.json",
+      "candidatePath": "/tmp/spacefolding-compression-typescript-B-10x-ablated.json"
+    },
+    {
+      "id": "rust-real-2x",
+      "repository": "rust",
+      "rate": 0.5,
+      "regime": "real",
+      "baselinePath": "/tmp/spacefolding-compression-rust-A-real.json",
+      "candidatePath": "/tmp/spacefolding-compression-rust-B-2x.json"
+    },
+    {
+      "id": "rust-real-5x",
+      "repository": "rust",
+      "rate": 0.2,
+      "regime": "real",
+      "baselinePath": "/tmp/spacefolding-compression-rust-A-real.json",
+      "candidatePath": "/tmp/spacefolding-compression-rust-B-5x.json"
+    },
+    {
+      "id": "rust-real-10x",
+      "repository": "rust",
+      "rate": 0.1,
+      "regime": "real",
+      "baselinePath": "/tmp/spacefolding-compression-rust-A-real.json",
+      "candidatePath": "/tmp/spacefolding-compression-rust-B-10x.json"
+    },
+    {
+      "id": "rust-ablation-5x",
+      "repository": "rust",
+      "rate": 0.2,
+      "regime": "ablation",
+      "baselinePath": "/tmp/spacefolding-compression-rust-A-ablated.json",
+      "candidatePath": "/tmp/spacefolding-compression-rust-B-5x-ablated.json"
+    },
+    {
+      "id": "rust-ablation-10x",
+      "repository": "rust",
+      "rate": 0.1,
+      "regime": "ablation",
+      "baselinePath": "/tmp/spacefolding-compression-rust-A-ablated.json",
+      "candidatePath": "/tmp/spacefolding-compression-rust-B-10x-ablated.json"
+    }
+  ]
+}

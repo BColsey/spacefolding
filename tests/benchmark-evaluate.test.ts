@@ -72,9 +72,9 @@ const baseMetrics: Metrics = {
   avgResults: 0,
 };
 
-function result(metrics: Partial<Metrics> = {}): EvalResult {
+function result(metrics: Partial<Metrics> = {}, taskId = 'task-1'): EvalResult {
   return {
-    taskId: 'task-1',
+    taskId,
     task: 'Find token verification',
     intent: 'understand',
     metrics: { ...baseMetrics, ...metrics },
@@ -379,6 +379,96 @@ describe('retrieval benchmark report', () => {
     expect(report.successGate).not.toHaveProperty('structuralMeetsGate');
     expect(report.successGate.recallAt10NonInferior).toBeNull();
     expect(report.successGate.hitsAt1BeatsFts).toBeNull();
+  });
+
+  it('leaves the gate invalid and uncomputed when required strategy task sets differ', () => {
+    const report = buildEvaluationReport({
+      dataset: 'benchmarks/dataset.json',
+      corpus: 'src',
+      requestedStrategies: ['keyword', 'bm25', 'fts', 'structural'],
+      strategies: [
+        summary('keyword', { recallAt10: 0.70, hitsAt1: 0.30 }, [result({ recallAt10: 0.70 }, 'task-1')]),
+        summary('bm25', { recallAt10: 0.85, hitsAt1: 0.50 }, [result({ recallAt10: 0.85 }, 'task-1')]),
+        summary('fts', { recallAt10: 0.80, hitsAt1: 0.20 }, [result({ recallAt10: 0.80 }, 'other-task')]),
+        summary('structural', { recallAt10: 0.82, hitsAt1: 0.60 }, [result({ recallAt10: 0.82 }, 'task-1')]),
+      ],
+    });
+
+    expect(report.successGate.taskSetValidationErrors.join(' ')).toMatch(/strategy "fts" task set differs/);
+    expect(report.successGate).not.toHaveProperty('structuralMeetsGate');
+    expect(report.successGate.recallAt10VsBestLexical).toBeNull();
+    expect(report.successGate.hitsAt1VsFts).toBeNull();
+    expect(report.successGate.recallAt10NonInferior).toBeNull();
+    expect(report.successGate.hitsAt1BeatsFts).toBeNull();
+  });
+
+  it('leaves the gate invalid and uncomputed when a required strategy has duplicate task ids', () => {
+    const duplicate = [result({ recallAt10: 0.82 }, 'task-1'), result({ recallAt10: 0.82 }, 'task-1')];
+    const single = [result({ recallAt10: 0.80 }, 'task-1')];
+    const report = buildEvaluationReport({
+      dataset: 'benchmarks/dataset.json',
+      corpus: 'src',
+      requestedStrategies: ['keyword', 'bm25', 'fts', 'structural'],
+      strategies: [
+        summary('keyword', { recallAt10: 0.70, hitsAt1: 0.30 }, single),
+        summary('bm25', { recallAt10: 0.85, hitsAt1: 0.50 }, single),
+        summary('fts', { recallAt10: 0.80, hitsAt1: 0.20 }, single),
+        summary('structural', { recallAt10: 0.82, hitsAt1: 0.60 }, duplicate),
+      ],
+    });
+
+    expect(report.successGate.taskSetValidationErrors).toContain(
+      'strategy "structural" has duplicate taskId(s): task-1'
+    );
+    expect(report.successGate).not.toHaveProperty('structuralMeetsGate');
+    expect(report.successGate.recallAt10VsBestLexical).toBeNull();
+    expect(report.successGate.hitsAt1VsFts).toBeNull();
+  });
+
+  it('leaves the gate invalid when strategy summaries are duplicated', () => {
+    const strategies = gateStrategies({
+      keyword: { recallAt10: 0.70, hitsAt1: 0.30 },
+      bm25: { recallAt10: 0.85, hitsAt1: 0.50 },
+      fts: { recallAt10: 0.80, hitsAt1: 0.20 },
+      structural: { recallAt10: 0.82, hitsAt1: 0.60 },
+    });
+    strategies.push(summary('structural', { recallAt10: 1, hitsAt1: 1 }));
+    const report = buildEvaluationReport({
+      dataset: 'benchmarks/dataset.json',
+      corpus: 'src',
+      requestedStrategies: ['keyword', 'bm25', 'fts', 'structural'],
+      strategies,
+    });
+
+    expect(report.successGate.taskSetValidationErrors).toContain(
+      'duplicate strategy summary: structural',
+    );
+    expect(report.successGate).not.toHaveProperty('structuralMeetsGate');
+  });
+
+  it('leaves the gate invalid for non-finite or out-of-range gate metrics', () => {
+    for (const invalid of [Number.NaN, Number.POSITIVE_INFINITY, -0.01, 1.01]) {
+      const strategies = gateStrategies({
+        keyword: { recallAt10: 0.70, hitsAt1: 0.30 },
+        bm25: { recallAt10: 0.85, hitsAt1: 0.50 },
+        fts: { recallAt10: 0.80, hitsAt1: 0.20 },
+        structural: { recallAt10: 0.82, hitsAt1: 0.60 },
+      });
+      const structural = strategies.find((entry) => entry.strategy === 'structural')!;
+      structural.averages.hitsAt1 = invalid;
+      structural.results[0].metrics.hitsAt1 = invalid;
+      const report = buildEvaluationReport({
+        dataset: 'benchmarks/dataset.json',
+        corpus: 'src',
+        requestedStrategies: ['keyword', 'bm25', 'fts', 'structural'],
+        strategies,
+      });
+
+      expect(report.successGate.taskSetValidationErrors.join(' ')).toMatch(
+        /structural.*hitsAt1.*finite number in \[0,1\]/,
+      );
+      expect(report.successGate).not.toHaveProperty('structuralMeetsGate');
+    }
   });
 });
 
