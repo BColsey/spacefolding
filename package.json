@@ -44,6 +44,7 @@
     "start": "node dist/main.js serve",
     "dev": "tsx src/main.ts serve",
     "lint": "tsc --noEmit",
+    "claims:check": "tsx benchmarks/claim-registry.ts CLAIMS.md",
     "serve": "node dist/main.js serve",
     "smoke:package": "bash scripts/smoke-package.sh",
     "smoke:install": "bash scripts/smoke-install.sh"

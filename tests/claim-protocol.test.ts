@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
@@ -162,6 +162,22 @@ describe('claim protocol', () => {
     expect(result.errors).toContain('bad-artifact: artifacts[0].path for generated artifacts must be under /tmp');
   });
 
+  it('rejects generated artifact traversal that only has a /tmp prefix', () => {
+    const manifest = validManifest();
+    manifest.artifacts = [{
+      path: '/tmp/../etc/claim.json',
+      purpose: 'Generated output escaping through traversal.',
+      committed: false,
+    }];
+
+    const result = validateClaimManifest(manifest, 'escaping-generated-artifact');
+
+    expect(result.valid).toBe(false);
+    expect(result.errors).toContain(
+      'escaping-generated-artifact: artifacts[0].path for generated artifacts must be under /tmp',
+    );
+  });
+
   it('requires committed artifacts to exist in the working tree', () => {
     const manifest = validManifest();
     manifest.artifacts = [{
@@ -174,6 +190,66 @@ describe('claim protocol', () => {
 
     expect(result.valid).toBe(false);
     expect(result.errors).toContain('missing-committed-artifact: artifacts[0].path for committed artifacts must exist');
+  });
+
+  it('rejects traversal in committed artifact paths', () => {
+    const manifest = validManifest();
+    manifest.artifacts = [{
+      path: '../outside.json',
+      purpose: 'Escaping committed artifact.',
+      committed: true,
+    }];
+
+    const result = validateClaimManifest(manifest, 'unsafe-committed-artifact');
+
+    expect(result.valid).toBe(false);
+    expect(result.errors).toContain(
+      'unsafe-committed-artifact: artifacts[0].path for committed artifacts must be repository-relative and safe',
+    );
+  });
+
+  it('resolves committed artifacts against the supplied repository root', () => {
+    const tempDir = mkdtempSync(join(tmpdir(), 'spacefolding-claim-protocol-'));
+    writeFileSync(join(tempDir, 'evidence.json'), '{}');
+    const manifest = validManifest();
+    manifest.artifacts = [{
+      path: 'evidence.json',
+      purpose: 'Root-relative committed artifact.',
+      committed: true,
+    }];
+
+    try {
+      expect(validateClaimManifest(manifest, 'rooted-artifact', tempDir)).toEqual({
+        valid: true,
+        errors: [],
+      });
+    } finally {
+      rmSync(tempDir, { recursive: true, force: true });
+    }
+  });
+
+  it('rejects committed artifacts that escape through an intermediate symlink', () => {
+    const tempDir = mkdtempSync(join(tmpdir(), 'spacefolding-claim-protocol-'));
+    const outsideDir = mkdtempSync(join(tmpdir(), 'spacefolding-claim-outside-'));
+    writeFileSync(join(outsideDir, 'evidence.json'), '{}');
+    symlinkSync(outsideDir, join(tempDir, 'linked'));
+    const manifest = validManifest();
+    manifest.artifacts = [{
+      path: 'linked/evidence.json',
+      purpose: 'Symlinked committed artifact.',
+      committed: true,
+    }];
+
+    try {
+      const result = validateClaimManifest(manifest, 'symlinked-artifact', tempDir);
+      expect(result.valid).toBe(false);
+      expect(result.errors).toContain(
+        'symlinked-artifact: artifacts[0].path for committed artifacts must resolve inside the repository',
+      );
+    } finally {
+      rmSync(tempDir, { recursive: true, force: true });
+      rmSync(outsideDir, { recursive: true, force: true });
+    }
   });
 
   it('reports all validation errors when loading a file', () => {

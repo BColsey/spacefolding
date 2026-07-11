@@ -1,5 +1,10 @@
 # Quality then publish — Implementation Plan
 
+> **Historical / partially executed.** The implementation changes were merged;
+> Q4 publication remained held. The instructions, branches, dependency versions,
+> and test counts below are point-in-time records, not current work authorization.
+> See [`current-roadmap.md`](current-roadmap.md).
+
 > **For Claude:** REQUIRED SUB-SKILL: Use superpowers:executing-plans to implement this plan task-by-task.
 
 **Goal:** Bank two verified zero-risk wins, land the neural cross-encoder reranker behind the honesty gate, modernize the MCP surface, then publish Spacefolding v0.1.0 with sharpened positioning.
@@ -38,7 +43,7 @@ npm run build   (runs `tsc`; emits ESM to dist/; `"type": "module"`, all intra-p
 
 **Test file convention:**
 
-All tests live in /home/ben/Documents/Projects/spacefolding/tests/ (flat directory, NOT co-located with src). Naming: <topic>.test.ts. vitest.config.ts:6 `include: ['tests/**/*.test.ts']`. Example provider-adjacent test: tests/retriever-ranking.test.ts (instantiates HybridRetriever with a RerankerProvider at line 351). Model-cache test pattern (env save/restore in beforeEach/afterEach): tests/model-cache.test.ts.
+All tests live in `<repo-root>/tests/` (flat directory, NOT co-located with src). Naming: <topic>.test.ts. vitest.config.ts:6 `include: ['tests/**/*.test.ts']`. Example provider-adjacent test: tests/retriever-ranking.test.ts (instantiates HybridRetriever with a RerankerProvider at line 351). Model-cache test pattern (env save/restore in beforeEach/afterEach): tests/model-cache.test.ts.
 
 **Provider registration:**
 
@@ -1751,13 +1756,13 @@ Expected: Tarball entries = only the package.json files allowlist: dist/, README
 
 **Step 2 (other):** Clean-install the packed tarball in a throwaway temp dir, download the default model Xenova/bge-small-en-v1.5. First run downloads ONNX weights; allow network.
 ```bash
-rm -rf /tmp/sf-smoke && mkdir -p /tmp/sf-smoke && cd /tmp/sf-smoke && npm install $(ls /home/ben/Documents/Projects/spacefolding/spacefolding-*.tgz) 2>&1 | tail -3 && ./node_modules/.bin/spacefolding download-model 2>&1 | tail -5
+rm -rf /tmp/sf-smoke && mkdir -p /tmp/sf-smoke && cd /tmp/sf-smoke && npm install $(ls "$REPO_ROOT"/spacefolding-*.tgz) 2>&1 | tail -3 && ./node_modules/.bin/spacefolding download-model 2>&1 | tail -5
 ```
 Expected: Model downloads into the XDG cache. Exit 0.
 
 **Step 3 (other):** Ingest the spacefolding repo itself into a per-project DB and run the T02 retrieval. T02 query = 'How does the scoring engine weight different factors?', relevant file src/core/scorer.ts (benchmarks/dataset.json).
 ```bash
-cd /tmp/sf-smoke && DB_PATH=./data/sf.db ./node_modules/.bin/spacefolding ingest-project /home/ben/Documents/Projects/spacefolding 2>&1 | tail -3 && DB_PATH=./data/sf.db ./node_modules/.bin/spacefolding retrieve --query 'How does the scoring engine weight different factors?' --strategy structural --mode focused 2>&1 | grep -i 'scorer\|router\|rank\|file:' | head -10
+cd /tmp/sf-smoke && DB_PATH=./data/sf.db ./node_modules/.bin/spacefolding ingest-project "$REPO_ROOT" 2>&1 | tail -3 && DB_PATH=./data/sf.db ./node_modules/.bin/spacefolding retrieve --query 'How does the scoring engine weight different factors?' --strategy structural --mode focused 2>&1 | grep -i 'scorer\|router\|rank\|file:' | head -10
 ```
 Expected: src/core/scorer.ts (or src/core/router.ts) appears in top retrieved results. Deterministic provider = non-flaky band; ONNX local = minor jitter within published band. PASS: scorer.ts or router.ts in top 5.
 

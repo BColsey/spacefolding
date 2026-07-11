@@ -104,7 +104,8 @@ roadmap's ideal is a **commit-derived** baseline, but the commit-derived corpora
 (django 7k / typescript 81k / rust 60k files) are far too large to vendor into
 CI. Moving the blocking baseline to commit-derived requires a design decision:
 vendor a small self-contained commit-derived fixture, or add a corpus-fetch CI
-step. Tracked in NEXT-PHASES Phase 1. Until then, the self-corpus baseline is a
+step. The historical `NEXT-PHASES.md` Phase 1 entry is superseded by
+`docs/plans/current-roadmap.md`. Until then, the self-corpus baseline is a
 valid *regression* reference (it is not cited as a publishable result — see the
 retired `RESULTS.md` / `E2E-RESULTS.md` and the honest
 `COMMIT-DERIVED-FINDINGS.md`).

@@ -1,5 +1,9 @@
 # Per-item Causal Harm-Potential of Retrieved Context — Research Design
 
+> **Historical / killed by realism.** The real-code validation triggered the
+> pre-registered kill criterion. See `benchmarks/HARM-FINDINGS.md` and do not
+> execute the approval/next-step language below as current work.
+
 - **Date:** 2026-06-25
 - **Status:** Approved (owner, 2026-06-25); feasibility gate PASSED. Next → writing-plans for the implementation plan.
 - **Origin:** novel-direction brainstorming (a wider-novelty ideation round selected this as the one genuinely-novel survivor; the four retrieval directions + VCR-RETRIEVER were rejected as partially-scooped narrow gaps). See memory `novel-research-pivot.md`.

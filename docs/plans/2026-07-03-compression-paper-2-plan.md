@@ -1,5 +1,9 @@
 # Paper #2 — Implementation Plan: "Context compression is lossless-enough for code"
 
+> **Historical / executed.** The experiment completed with verdict **DEBUNK**.
+> See `benchmarks/COMPRESSION-CLAIM.md` and `CLAIMS.md`; do not execute the
+> owner-gated language below as a current plan.
+
 > **Date:** 2026-07-03 · **Status:** plan (execution is owner-gated) · **Selected by:** [`2026-07-03-candidate-discovery.md`](2026-07-03-candidate-discovery.md) (rank 1/6, composite 100) · **Program:** [`2026-06-26-meta-evaluation-program.md`](2026-06-26-meta-evaluation-program.md)
 >
 > This plan assumes the owner accepts the candidate-discovery recommendation to **replace** the reranker-reliability candidate with this one. It does **not** execute the experiment — it operationalizes the top pick into reproducible steps with a pre-registered kill criterion + realism gate, matching the rigor the program demands.

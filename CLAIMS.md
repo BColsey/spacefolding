@@ -4,6 +4,12 @@
 > Each claim is pre-registered with a kill criterion and realism gate **before** any
 > compressed/modified run is valid. Taxonomy from `benchmarks/claim-protocol.ts`:
 > **status** ∈ `candidate | pre_registered | running | done`; **verdict** ∈ `confirm | debunk | nuance | inconclusive | pending`.
+>
+> Validate registry integrity with `npm run claims:check`. JSON manifests must
+> exist and pass `benchmarks/claim-protocol.ts`; prose-only claims must be
+> explicitly labelled with `md only` or `no JSON manifest`. A green registry check validates
+> references and manifest shape only; it does **not** certify retained evidence,
+> reproduce commands, or verify narrative numbers.
 
 ## Completed / frozen
 

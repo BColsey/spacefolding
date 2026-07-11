@@ -21,6 +21,7 @@ jobs:
       - run: npm ci
       - run: npm run build
       - run: npm run lint
+      - run: npm run claims:check
       - run: npm test
 
   acceptance-benchmark:

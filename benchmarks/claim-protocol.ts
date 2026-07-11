@@ -1,4 +1,5 @@
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, lstatSync, readFileSync, realpathSync } from 'node:fs';
+import { isAbsolute, resolve, sep } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { isRecord } from './dataset-loaders.js';
 
@@ -232,7 +233,12 @@ function validateCommands(errors: string[], source: string, value: unknown): voi
   });
 }
 
-function validateArtifacts(errors: string[], source: string, value: unknown): void {
+function validateArtifacts(
+  errors: string[],
+  source: string,
+  value: unknown,
+  baseDir: string,
+): void {
   if (!Array.isArray(value) || value.length === 0) {
     errors.push(`${source}: artifacts must contain at least one artifact`);
     return;
@@ -249,11 +255,45 @@ function validateArtifacts(errors: string[], source: string, value: unknown): vo
     if (typeof entry.committed !== 'boolean') {
       errors.push(`${label}.committed must be a boolean`);
     }
-    if (entry.committed === false && isNonEmptyString(entry.path) && !entry.path.startsWith('/tmp/')) {
-      errors.push(`${label}.path for generated artifacts must be under /tmp`);
+    if (entry.committed === false && isNonEmptyString(entry.path)) {
+      const tmpRoot = resolve('/tmp');
+      const generatedPath = resolve(entry.path);
+      if (
+        !isAbsolute(entry.path) ||
+        entry.path.includes('\\') ||
+        entry.path.split('/').includes('..') ||
+        !generatedPath.startsWith(`${tmpRoot}${sep}`)
+      ) {
+        errors.push(`${label}.path for generated artifacts must be under /tmp`);
+      }
     }
-    if (entry.committed === true && isNonEmptyString(entry.path) && !existsSync(entry.path)) {
-      errors.push(`${label}.path for committed artifacts must exist`);
+    if (entry.committed === true && isNonEmptyString(entry.path)) {
+      if (
+        isAbsolute(entry.path) ||
+        entry.path.includes('\\') ||
+        entry.path.split('/').includes('..')
+      ) {
+        errors.push(`${label}.path for committed artifacts must be repository-relative and safe`);
+        return;
+      }
+      const root = resolve(baseDir);
+      const fullPath = resolve(root, entry.path);
+      if (!existsSync(fullPath)) {
+        errors.push(`${label}.path for committed artifacts must exist`);
+        return;
+      }
+      if (!lstatSync(fullPath).isFile()) {
+        errors.push(`${label}.path for committed artifacts must be a regular file`);
+        return;
+      }
+      const canonicalRoot = realpathSync(root);
+      const canonicalPath = realpathSync(fullPath);
+      if (
+        canonicalPath !== canonicalRoot &&
+        !canonicalPath.startsWith(`${canonicalRoot}${sep}`)
+      ) {
+        errors.push(`${label}.path for committed artifacts must resolve inside the repository`);
+      }
     }
   });
 }
@@ -297,7 +337,11 @@ function validateClaimCriteria(errors: string[], source: string, value: unknown)
   }
 }
 
-export function validateClaimManifest(value: unknown, source = 'claim manifest'): ClaimValidationResult {
+export function validateClaimManifest(
+  value: unknown,
+  source = 'claim manifest',
+  baseDir = process.cwd(),
+): ClaimValidationResult {
   const errors: string[] = [];
 
   if (!isRecord(value)) {
@@ -330,13 +374,13 @@ export function validateClaimManifest(value: unknown, source = 'claim manifest')
   }
   validateDatasets(errors, source, value.datasets);
   validateCommands(errors, source, value.commands);
-  validateArtifacts(errors, source, value.artifacts);
+  validateArtifacts(errors, source, value.artifacts, baseDir);
   validateVerdict(errors, source, value.verdict);
 
   return { valid: errors.length === 0, errors };
 }
 
-export function loadClaimManifest(path: string): ClaimManifest {
+export function loadClaimManifest(path: string, baseDir = process.cwd()): ClaimManifest {
   let parsed: unknown;
   try {
     parsed = JSON.parse(readFileSync(path, 'utf-8')) as unknown;
@@ -345,7 +389,7 @@ export function loadClaimManifest(path: string): ClaimManifest {
     throw new Error(`Unable to read claim manifest at ${path}: ${detail}`);
   }
 
-  const validation = validateClaimManifest(parsed, path);
+  const validation = validateClaimManifest(parsed, path, baseDir);
   if (!validation.valid) {
     throw new Error(validation.errors.join('\n'));
   }

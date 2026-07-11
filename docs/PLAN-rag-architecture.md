@@ -1,6 +1,6 @@
 # Plan: Full RAG Architecture for Spacefolding
 
-Status: historical plan. The current implementation now includes persisted embeddings, FTS5, structural search, score-weighted source fusion, reranking, graph traversal controls, focused/broad/exhaustive selection policies, and budget filling. Use `README.md`, `DESIGN.md`, and `IMPLEMENTATION.md` as the current architecture references.
+Status: historical plan. The current implementation now includes persisted embeddings, FTS5, structural search, score-weighted source fusion, reranking, graph traversal controls, focused/broad/exhaustive selection policies, and budget filling. Use `README.md`, `DESIGN.md`, `docs/reference/architecture.md`, and `docs/plans/current-roadmap.md` as the current references.
 
 ## What Spacefolding Already Has
 

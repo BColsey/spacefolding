@@ -665,9 +665,8 @@ describe('HybridRetriever structural ranking', () => {
   // That behavior only existed because of hardcoded TERM_EXPANSIONS /
   // PHRASE_EXPANSIONS tables that mapped generic words to this repo's symbols —
   // i.e. train-on-test contamination. The tables were deleted; corpus-derived
-  // expansion validated against a FOREIGN fixture corpus is the follow-up
-  // (see IMPLEMENTATION-PLAN.md, WS0.2). Budget behavior these tests also touched
-  // is covered by tests/budget.test.ts.
+  // expansion validated against a FOREIGN fixture corpus has since landed.
+  // Budget behavior these tests also touched is covered by tests/budget.test.ts.
   it('treats single capitalized explain terms as exact symbol targets', async () => {
     const chunks = [
       makeChunk('platforms', 'src/delia/platforms.py', 800),

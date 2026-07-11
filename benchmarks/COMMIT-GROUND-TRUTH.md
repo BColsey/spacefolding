@@ -88,12 +88,11 @@ Compatible with both `evaluate.ts` and `e2e-benchmark.ts`. Each task:
 }
 ```
 
-## Still pending (post-fetch — see `NEXT-STEPS.md` Step 1)
+## Follow-up status
 
-- Generate datasets across the deepened corpora; report per-corpus bootstrap CIs.
-- Wire the BM25/`fts` baselines into `check-acceptance.ts` (replace the strawman
-  keyword comparison).
-- **Pre-register** the E2E thresholds on a calibration split and evaluate on
-  disjoint tasks with a noise margin — replacing the reverse-engineered
-  0.95 / 0.35 magic numbers — before the gate is flipped to blocking.
-- Publish the symbol-removed ablation gap.
+The former `NEXT-STEPS.md` Step 1 work landed: datasets span the declared
+corpora, BM25F/FTS baselines and paired confidence intervals are available, and
+the symbol-removed gap is published. See
+[`COMMIT-DERIVED-FINDINGS.md`](COMMIT-DERIVED-FINDINGS.md),
+[`FROZEN-CLAIM.md`](FROZEN-CLAIM.md), and the active
+[`current roadmap`](../docs/plans/current-roadmap.md) for remaining work.

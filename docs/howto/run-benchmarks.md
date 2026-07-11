@@ -1,7 +1,7 @@
 ---
 title: Run Benchmarks
 description: How to run Spacefolding quality gates, retrieval benchmarks, acceptance checks, and claim protocols.
-last_updated: 2026-07-08
+last_updated: 2026-07-10
 review_schedule: quarterly
 owner: maintainers
 doc_type: howto
@@ -175,6 +175,17 @@ npx tsx benchmarks/evaluate.ts \
 The forward research program treats each field claim as a pre-registered
 experiment: claim -> operationalization -> positive control -> realism gate ->
 paired CI -> honest verdict. The manifest validator keeps that spine explicit.
+
+Validate the public claim registry and every referenced JSON manifest:
+
+```bash
+npm run claims:check
+```
+
+This checks `CLAIMS.md`, validates referenced JSON manifests with
+`benchmarks/claim-protocol.ts`, verifies every checked-in
+`benchmarks/claims/*.json` file is indexed, and requires prose-only claims to be
+explicitly labelled with `md only` or `no JSON manifest`.
 
 Validate a claim manifest (example: reranker-reliability, a candidate that was superseded and never run):
 

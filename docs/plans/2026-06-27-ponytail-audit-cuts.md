@@ -1,5 +1,9 @@
 # Ponytail Audit Cuts — Implementation Plan
 
+> **Historical / executed.** The cuts were applied. The task sequence below is
+> retained as an audit trail, not current implementation instruction. See
+> [`current-roadmap.md`](current-roadmap.md).
+
 > **For Claude:** REQUIRED SUB-SKILL: Use superpowers:executing-plans to implement this plan task-by-task.
 
 **Goal:** Apply ~660 lines of verified over-engineering cuts from the 2026-06-27 repo-wide ponytail audit (43 confirmed findings, deduplicated to 30 cuts), each landing green.

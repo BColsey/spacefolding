@@ -1,5 +1,9 @@
 # Design — "Quality then publish" next steps
 
+> **Historical / superseded.** Its implementation changes were merged, while
+> publication remained held. Do not use its branch or phase instructions; use
+> [`current-roadmap.md`](current-roadmap.md) and current `main` release gates.
+
 - **Date:** 2026-06-24
 - **Status:** Approved (owner, 2026-06-24) → handing off to writing-plans for implementation plan
 - **Origin:** brainstorming session; findings from a 7-agent ultracode research sweep (retrieval SOTA, competitor context management, compression+prompt-caching, MCP ecosystem, scale/vector-store infra, positioning/launch). All load-bearing code claims below are **verified against current `main`**.

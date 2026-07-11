@@ -1,7 +1,7 @@
 ---
 title: Documentation Index
 description: A task-oriented map of Spacefolding documentation.
-last_updated: 2026-07-08
+last_updated: 2026-07-10
 review_schedule: quarterly
 owner: maintainers
 doc_type: reference
@@ -19,6 +19,8 @@ Start here when you know what you want to do but not which file has the answer.
 | --- | --- |
 | Install and try Spacefolding. | [Quick-start tutorial](./tutorials/quick-start.md) |
 | Understand when Spacefolding is useful. | [Why Spacefolding](./concepts/why-spacefolding.md) |
+| Understand the active roadmap. | [Current roadmap](./plans/current-roadmap.md) |
+| Understand the active implementation design. | [Task-success executable contract](./plans/task-success-verifier-design.md) |
 | Understand the current research direction. | [Research handoff](./RESEARCH-HANDOFF.md) |
 | Track falsifiable claims and verdicts. | [Claims index](../CLAIMS.md) |
 | Understand hot/warm/cold routing. | [How Spacefolding works](./concepts/how-spacefolding-works.md) |
@@ -60,17 +62,26 @@ Research handoffs live under `docs/`; benchmark result snapshots live under
 `benchmarks/` because they are point-in-time measurements rather than long-lived
 docs:
 
+- [Current roadmap](./plans/current-roadmap.md)
+- [Task-success executable contract](./plans/task-success-verifier-design.md) - active benchmark-substrate implementation design.
 - [Research handoff](./RESEARCH-HANDOFF.md)
 - [Claims index](../CLAIMS.md) - live index of falsifiable context-management claims with pre-registered kill criteria.
 - [Frozen retrieval claim (Paper #1)](../benchmarks/FROZEN-CLAIM.md) - structural hybrid scoped to django+typescript; fails rust; no universal winner.
 - [Compression-losslessness claim (Paper #2)](../benchmarks/COMPRESSION-CLAIM.md) - LLMLingua-2 pre-retrieval compression is NOT lossless-enough (DEBUNK).
 - [Current commit-derived findings](../benchmarks/COMMIT-DERIVED-FINDINGS.md) - django/typescript/rust, fair depth=200, BM25F baseline, paired-bootstrap CIs, symbol-removed ablation (supersedes the retired RESULTS.md / E2E-RESULTS.md).
-- [Meta-evaluation program](./plans/2026-06-26-meta-evaluation-program.md)
+- [Agentic grep head-to-head](../benchmarks/GREP-HEADTOHEAD.md) - public scale/token-efficiency comparison and its limits.
 - [Acceptance gate](../benchmarks/ACCEPTANCE.md)
 - [Held-out datasets](../benchmarks/HELDOUT.md)
 - [Large repository held-out snapshot](../benchmarks/LARGE-REPO-HELDOUT.md)
-- [Model comparison](../benchmarks/MODEL-COMPARISON.md)
+- [Academic comparison](../benchmarks/ACADEMIC-COMPARISON.md)
+
+Historical plans and benchmark snapshots retained for traceability:
+
+- [Meta-evaluation program](./plans/2026-06-26-meta-evaluation-program.md) - historical program that established the research-first direction.
+- [Next-phase review](./plans/2026-07-09-next-phase-ultracode-review.md) - decision record that led to the active roadmap.
+- [Retired model comparison](../benchmarks/MODEL-COMPARISON.md) - contaminated self-corpus model-selection snapshot; superseded by [Model verification](../benchmarks/MODEL-VERIFICATION.md).
 - [Ablation study](../benchmarks/ABLATION.md)
 - [GPU ablation](../benchmarks/ABLATION-GPU.md)
 - [Real embeddings ablation](../benchmarks/ABLATION-REAL-EMBEDDINGS.md)
-- [Academic comparison](../benchmarks/ACADEMIC-COMPARISON.md)
+- [Retired benchmark results](../benchmarks/RESULTS.md)
+- [Retired E2E results](../benchmarks/E2E-RESULTS.md)

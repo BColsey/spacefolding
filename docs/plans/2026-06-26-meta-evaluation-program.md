@@ -1,6 +1,10 @@
 # Meta-Evaluation Program — the forward research direction
 
-> **Date:** 2026-06-26 · **Status:** chosen direction (owner). Companion to [`docs/RESEARCH-HANDOFF.md`](../RESEARCH-HANDOFF.md).
+> **Date:** 2026-06-26 · **Status:** historical program record. The
+> research-first direction remains active, but claim selection and execution are
+> now tracked in [`../../CLAIMS.md`](../../CLAIMS.md) and
+> [`current-roadmap.md`](current-roadmap.md). The reranker candidate described
+> below was superseded by the completed compression-losslessness investigation.
 
 ## The reframe
 

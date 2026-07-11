@@ -4,6 +4,15 @@
 > handoff so a new session/person can pick up the research without re-deriving it.
 > **Read this first,** then follow the index to the detailed artifacts.
 
+> **2026-07-10 current-state update:** roadmap authority moved to
+> [`docs/plans/current-roadmap.md`](plans/current-roadmap.md). Claim-registry
+> integrity is implemented and enforced in CI. The owner authorized the
+> task-success executable contract using disposable pre-patch worktrees and
+> scoped-test/deterministic-assertion judges. The next runtime research direction
+> is validity-aware temporal context, but no quality claim exists until the
+> downstream verifier and a pre-registered holdout gate exist. This update
+> supersedes the historical branch/status and next-step snapshots below.
+
 ## TL;DR — where things stand
 
 > **2026-07-08 update (supersedes the TL;DR and Next steps below):** Paper #2 is **compression-losslessness**,
@@ -95,27 +104,32 @@ new program makes that the contribution. See the companion program doc.
 
 ## Next steps (for the recipient)
 
-1. **Read** [`docs/plans/2026-06-26-meta-evaluation-program.md`](plans/2026-06-26-meta-evaluation-program.md).
-2. **Paper #2 is done** — compression-losslessness (verdict DEBUNK; 4/15 KILL cells),
+1. **Read** [`docs/plans/current-roadmap.md`](plans/current-roadmap.md) and the
+   active [`task-success executable contract`](plans/task-success-verifier-design.md).
+2. **Build and validate the task-success substrate** before adding retrieval or
+   memory defaults. It must fail closed on invalid controls and never mutate the
+   live checkout.
+3. **Paper #2 is done** — compression-losslessness (verdict DEBUNK; 4/15 KILL cells),
    recorded in `benchmarks/claims/compression-losslessness.json` with narrative
    companion `benchmarks/COMPRESSION-CLAIM.md`; the v1 cross-compressor pilot (gpt2)
    generalizes the debunk. Reranker-reliability was the *original* Paper #2
-   candidate, **superseded and never run** (see `CLAIMS.md`). Pick the next claim
-   via candidate-discovery against current primary sources.
-3. For each target: **operationalize on the harness → realism gate → honest result.**
-4. **Decide positioning/venue** (sub-stack? paper series? a "claim leaderboard"?). Open question — see program doc.
-5. **Optional, independent:** the `quality-then-publish` branch is publish-ready if you want to ship the
-   engine to the privacy/air-gapped niche *as a tool*, regardless of the research line.
+   candidate, **superseded and never run** (see `CLAIMS.md`).
+4. For each target: **operationalize on the harness → realism gate → honest result.**
+5. **Optional release track:** the historical `quality-then-publish` work was
+   merged. Evaluate current `main` against the release and licensing gates in
+   `docs/plans/current-roadmap.md`; do not publish from the old branch snapshot.
 
 ## Index of artifacts
 
 **Handoff / program**
 - `docs/RESEARCH-HANDOFF.md` — this file.
-- `docs/plans/2026-06-26-meta-evaluation-program.md` — the forward research program.
+- `docs/plans/current-roadmap.md` — active roadmap and implementation order.
+- `docs/plans/task-success-verifier-design.md` — active executable-contract design.
+- `docs/plans/2026-06-26-meta-evaluation-program.md` — historical program record that established the research-first direction.
 
 **Strategic / design**
 - `docs/plans/2026-06-24-quality-then-publish-design.md` — the (held) publish design.
-- `docs/plans/2026-06-24-quality-then-publish.md` — the Q1–Q4 implementation plan (executed on `quality-then-publish`).
+- `docs/plans/2026-06-24-quality-then-publish.md` — historical Q1–Q4 plan; implementation changes merged, publication held.
 - `docs/plans/2026-06-25-harm-potential-design.md` — the harm-potential research design.
 
 **Findings (the load-bearing honest results)**
@@ -139,7 +153,9 @@ new program makes that the contribution. See the companion program doc.
 - `benchmarks/claims/compression-losslessness.json` — Paper #2 manifest (done/debunk; see 2026-07-08 update above).
 - `benchmarks/COMPRESSION-CLAIM.md` — Paper #2 narrative companion (done/debunk).
 
-**Claude-internal memory** (session context, not human-facing): `~/.claude/projects/-home-ben-Documents-Projects-spacefolding/memory/` — `novel-research-pivot.md` (the strategic arc), `project-state.md`, `phase-8-grep-baseline.md`, `benchmark-harness-throughput.md`.
+Session-internal notes are not project evidence. The durable strategic arc and
+historical decisions are preserved in the repository documents above and in Git
+history.
 
 ## The discipline (the real takeaway)
 Every "novel advantage" in this arc was killed by the owner's own rigor before it became an over-claim.

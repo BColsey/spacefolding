@@ -1,6 +1,7 @@
 # Spacefolding Concept Validity vs. Omnigraph
 
-> **Date:** 2026-07-06 · **Status:** next-step plan · **Purpose:** decide whether
+> **Date:** 2026-07-06 · **Status:** historical decision input, superseded by
+> [`current-roadmap.md`](current-roadmap.md) · **Purpose:** decide whether
 > Spacefolding is still a valid concept after comparing it to Omnigraph's public
 > docs, and define the smallest evidence-gathering path before more build-out.
 

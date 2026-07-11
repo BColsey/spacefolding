@@ -1,5 +1,9 @@
 # What Is Next — Spacefolding Meta-Evaluation Program
 
+> **Historical / superseded.** This decision input led to the completed v1 pilot;
+> unchosen branches were superseded. Current sequencing lives in
+> [`current-roadmap.md`](current-roadmap.md).
+
 > **Date:** 2026-07-06 · **Status:** decision input for the owner · **Method:** 17-agent
 > discovery workflow (4 parallel state surveys → 4 lens-proposals → 2 adversarial
 > skeptics per proposal → synthesis). Grounded in the meta-eval program, the
