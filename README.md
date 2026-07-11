@@ -296,7 +296,10 @@ the full tables, commands, and caveats.
 | --- | --- |
 | Start from scratch. | [Quick-start tutorial](docs/tutorials/quick-start.md) |
 | Decide whether Spacefolding fits. | [Why Spacefolding](docs/concepts/why-spacefolding.md) |
-| Understand the current research direction. | [Research handoff](docs/RESEARCH-HANDOFF.md) |
+| Follow the current implementation order. | [Current roadmap](docs/plans/current-roadmap.md) |
+| Understand executable task qualification. | [Task-success contract](docs/plans/task-success-verifier-design.md) |
+| Understand validity-aware temporal context. | [Validity-aware design](docs/plans/validity-aware-context-design.md) |
+| Review the historical research arc. | [Research handoff](docs/RESEARCH-HANDOFF.md) |
 | Run a realism-gated claim evaluation. | [Run benchmarks](docs/howto/run-benchmarks.md) |
 | Understand the model. | [How Spacefolding works](docs/concepts/how-spacefolding-works.md) |
 | Tune retrieval behavior. | [Retrieval pipeline](docs/concepts/retrieval-pipeline.md) |
@@ -312,6 +315,8 @@ the full tables, commands, and caveats.
 ```bash
 npm run build
 npm run lint
+npm run lint:benchmarks
+npm run claims:check
 npm test
 npm run smoke:package
 ```

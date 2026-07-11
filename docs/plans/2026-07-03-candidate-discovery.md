@@ -4,7 +4,7 @@
 > debunked. Current claim state is in `CLAIMS.md`; current work is in
 > [`current-roadmap.md`](current-roadmap.md).
 
-> **Date:** 2026-07-03 · **Status:** decision input for the owner · **Companion to:** [`2026-06-26-meta-evaluation-program.md`](2026-06-26-meta-evaluation-program.md) · **Method:** web-research workflow — 6 candidate claims × {field assertions, closest prior art, scored 1–5 on stress-testability × impact-if-debunked × realism-gate-feasibility}, then ranked and a keep/replace recommendation synthesized.
+> **Date:** 2026-07-03 · **Status at the time:** decision input, now superseded · **Companion to:** [`2026-06-26-meta-evaluation-program.md`](2026-06-26-meta-evaluation-program.md) · **Method:** web-research workflow — 6 candidate claims × {field assertions, closest prior art, scored 1–5 on stress-testability × impact-if-debunked × realism-gate-feasibility}, then ranked and a keep/replace recommendation synthesized.
 >
 > ⚠ Citations below are workflow-sourced and must be verified (title/authors/venue/year) before any write-up — the realism-gate discipline this program demands applies to our own claims too.
 

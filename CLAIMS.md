@@ -44,6 +44,11 @@
 
 ## Notes
 
+- The task-success verifier and validity-aware reranker are benchmark
+  infrastructure/experimental mechanisms, not empirical performance claims.
+  They intentionally have no claim manifest until a real qualified dataset,
+  pre-registered holdout gate, retained evidence, and machine-derived verdict
+  exist.
 - `benchmarks/COMPRESSION-CLAIM.md` is the **narrative companion** to `compression-losslessness.json` (the *same* claim), not a fourth claim.
 - `benchmarks/FROZEN-CLAIM.md` has **no JSON manifest** — it predates the claim-protocol machinery.
 - `benchmarks/manifest.ts` is a *runtime* benchmark manifest, **not** a claims index.

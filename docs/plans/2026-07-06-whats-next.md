@@ -4,7 +4,7 @@
 > unchosen branches were superseded. Current sequencing lives in
 > [`current-roadmap.md`](current-roadmap.md).
 
-> **Date:** 2026-07-06 · **Status:** decision input for the owner · **Method:** 17-agent
+> **Date:** 2026-07-06 · **Status at the time:** decision input for the owner, now superseded · **Method:** 17-agent
 > discovery workflow (4 parallel state surveys → 4 lens-proposals → 2 adversarial
 > skeptics per proposal → synthesis). Grounded in the meta-eval program, the
 > candidate-discovery shortlist, the harm-potential track, and Paper #2's result.

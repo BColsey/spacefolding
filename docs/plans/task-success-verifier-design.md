@@ -1,144 +1,164 @@
 # Task-Success Executable Contract
 
-> **Status:** active implementation design, authorized 2026-07-10.
-> This phase builds the verifier substrate and controls, not a claim that
+> **Status:** benchmark substrate implemented 2026-07-10; real candidate
+> generation and qualification remain pending. This contract does not claim that
 > Spacefolding improves agent pass@1.
 
 ## Decision
 
-Use a **disposable pre-patch Git worktree** and one of two deterministic judge
-contracts:
+Qualify every task in fresh **independent disposable clones** using one of two
+deterministic judge contracts:
 
-- a scoped executable test command represented as an argument array; or
-- a deterministic file/content assertion.
+- exact scoped Node test targets under a runner-owned policy; or
+- deterministic bounded file/content assertions.
 
-The first phase does not call an LLM agent. It determines whether candidate
-tasks are isolated, reproducible, and capable of distinguishing the historical
-bug from its gold fix.
+This phase does not call an LLM agent. It determines whether tasks are isolated,
+reproducible, and capable of distinguishing the historical bug from its gold fix.
 
 ## Why This Comes First
 
 Retrieval Recall@K and Hits@1 do not prove that an agent edits better. Existing
-localization and harm oracles are circular if they grade context with internal
-retrieval scores. A trustworthy downstream experiment needs executable outcomes
-and controls before it varies context.
+localization and harm oracles become circular when they grade context with the
+same retrieval signals being optimized. A downstream experiment needs executable
+outcomes and negative controls before it varies context.
 
-This substrate follows the real-repository spirit of
+The design follows the real-repository spirit of
 [SWE-bench](https://arxiv.org/abs/2310.06770) and the process-oriented context
-measurements in [ContextBench](https://arxiv.org/abs/2602.05892), while remaining
-small enough for local, deterministic development.
+measurements in [ContextBench](https://arxiv.org/abs/2602.05892), while keeping
+the first implementation deterministic and locally inspectable.
 
 ## Task Contract
 
-Each task must declare:
+Each task declares:
 
 - stable task ID and schema version;
-- repository path and exact base revision;
+- operator-trusted repository path and exact full base revision;
 - task text with contamination metadata;
-- gold patch, explicit wrong patch, and touched files/hunks;
-- judge kind and runner-owned command-policy identifier or assertion definition;
-- hidden evidence that must never enter future context arms;
-- timeout and allowlisted environment keys.
+- gold patch, explicit wrong patch, touched files, and hunks;
+- judge kind and runner-owned policy ID or assertion definition;
+- hidden evidence that future context arms must never receive;
+- timeout, output bound, fixed-environment allowlist, and reproducibility data.
 
-Expected control outcomes are canonical and cannot be overridden by task data.
-Validation fails closed on unknown fields, missing controls, ambiguous revisions,
-unsafe paths, raw shell commands, task-defined executables, unbounded output, and
-hidden-evidence leaks.
+Expected outcomes are code-owned. Strict parsing rejects unknown fields, missing
+controls, ambiguous revisions, unsafe paths, raw shell commands, task-defined
+executables, unbounded output, and declared hidden-evidence leaks.
 
-## Isolation And Safety Contract
+## Isolation And Attestation
 
-1. Resolve the repository and require a readable Git object database. The source
-   worktree may be dirty; the runner records its user-visible state and must not
-   alter it.
-2. Create a unique worktree under `/tmp` at the declared base revision.
-3. Fingerprint the live checkout before execution: HEAD OID, SHA-256 of the
-   worktree index file, and sorted path/type/content digests for every path from
-   `git ls-files --cached --others --exclude-standard`. This covers clean and
-   already-dirty tracked files plus non-ignored untracked files.
-4. Apply only the selected control patch inside the disposable worktree.
-5. Resolve a runner-owned command policy and spawn its executable directly,
-   never through a shell.
-6. Build a minimal child environment from explicitly allowed keys; do not pass
-   credentials, tokens, agent sockets, or arbitrary parent variables.
-7. Enforce timeout and output limits and terminate the process tree on timeout.
-8. Remove the worktree in `finally`, then prove the live user-state fingerprint
-   is unchanged. Ignore Git's shared `.git/worktrees` administration metadata
-   and ignored/generated files; neither is part of the live-checkout invariant.
+For each control the runner:
 
-This is **not** a hostile-code sandbox. It is suitable only for repositories and
-judge commands trusted by the operator. Untrusted historical code requires a
-container or microVM backend in a later phase.
+1. resolves the exact revision and fingerprints the source checkout's HEAD,
+   index, tracked files, and non-ignored untracked files;
+2. creates a private `git clone --no-hardlinks --no-checkout`, removes its remote,
+   rejects alternates/shallow state, and checks out the exact revision;
+3. applies only the selected gold or wrong patch; pre-patch and no-op remain
+   untouched base clones;
+4. records the exact changed-path set and a full checkout snapshot, including
+   ignored/generated paths, directories, symlinks, modes, and content;
+5. runs the judge, records a second snapshot and changed-path set, and rejects
+   any semantic or mutation-state change;
+6. revokes the active-clone capability, removes the clone, and proves the source
+   checkout fingerprint is unchanged.
 
-### Command Policy
+Only the clone's top-level `.git` is excluded from checkout snapshots. Runner
+scratch directories are outside the clone and separately removed. Neither is
+represented as hostile-code containment.
 
-Tasks reference a policy ID; they never supply an executable path. Each
-runner-owned policy fixes an absolute executable or trusted PATH name, required
-argument prefix, forbidden flags, maximum argument count, environment keys,
-timeout ceiling, and output ceiling. The initial built-in policy permits only a
-scoped Node test invocation. It rejects shell executables and interpreter-eval
-forms such as `sh -c`, `bash -c`, `node -e`, and equivalent flags. Supporting
-another ecosystem requires a reviewed policy addition, not task data.
+## Node Test Policy
 
-## Control Matrix
+The initial command policy is versioned as `node-test-22.17.0-v1` and requires
+exact Node `22.17.0`. A task supplies only unique safe test paths that exactly
+match its declared scope. The runner selects `process.execPath` and fixed flags;
+there is no shell, evaluator flag, task-selected executable, or inherited secret
+environment.
 
-| Condition | Expected result | Purpose |
+A runner-owned custom reporter consumes Node's structured test events and
+cross-checks per-file and aggregate summaries, outer completions, terminal pairs,
+suite failures, cancellations, load failures, zero/skipped/todo-only runs, exit
+status, and arithmetic invariants. It sends one bounded JSON result through a
+runner-owned descriptor separate from stdout/stderr. Missing, malformed,
+oversized, inconsistent, or runtime-mismatched summaries fail closed.
+
+Stdout/stderr are counted and hashed under a shared output bound. The process
+runner uses a POSIX process group, timeout, TERM/KILL drain, and post-exit group
+confirmation. Random repository and HOME/TMP paths are normalized out of the
+structured event digest.
+
+## File Assertion Policy
+
+File assertions use strict AND semantics and support bounded `exists`,
+`not-exists`, `contains`, `not-contains`, exact text, and SHA-256 checks. Unsafe
+paths, symlinks, non-regular files, invalid UTF-8, oversized files, and read races
+are invalid rather than failures.
+
+## Five-Control Matrix
+
+| Condition | Expected | Preparation |
 | --- | --- | --- |
-| pre-patch | fail | judge detects the historical bug |
-| gold patch | pass | known fix satisfies the judge |
-| no-op | fail | empty-patch execution does not accidentally alter/fix the tree |
-| wrong patch | fail | explicit cleanly-applicable unrelated edit is rejected |
-| repeated gold | same outcome | determinism check |
+| pre-patch | fail | untouched fresh base clone |
+| gold | pass | exact gold patch |
+| no-op | fail | second untouched fresh base clone |
+| wrong | fail | explicit cleanly applicable wrong patch |
+| repeated gold | pass and same signature | new clone with exact gold patch |
 
-Any control mismatch makes the task invalid; it is never scored as an agent
-failure or success. The matrix is code-owned and task manifests cannot change
-these expectations.
+The repeated signature includes outcome, reason, stable process status,
+structured events/assertions, and pre-judge semantic checkout state. It excludes
+duration, random paths, and raw output bytes.
 
-## Scoring
+## Classification And Reporting
 
-The contract report records:
+The JSON report uses these dataset classifications and exits:
 
-- valid/invalid task and structured reason;
-- judge exit, timeout, duration, and bounded output digest;
-- repeated-run agreement;
-- patch locality and unnecessary files;
-- control matrix results;
-- placeholders for future agent tokens, cost, and context-use telemetry.
+| Classification | Exit | Meaning |
+| --- | ---: | --- |
+| accepted | 0 | every control matched and repeated gold agreed |
+| rejected | 1 | valid execution exposed a control mismatch or nondeterminism |
+| input-invalid | 2 | schema, repository, patch, or preparation was not valid evidence |
+| indeterminate | 3 | judge/runtime/infrastructure could not produce a valid outcome |
+| safety-violation | 4 | checkout/source preservation or cleanup failed |
 
-## Future Context Arms
+Judge-invalid controls remain in the report as `indeterminate`; they are never
+filtered out or converted to agent failure/success. A safety violation stops the
+dataset immediately. Reports include exact runtime/policy identities and declare
+`trustedRepositoryOnly: true` and `hostileCodeSandbox: false`.
 
-Only after the substrate passes:
+Run qualification with:
 
-- no supplied context;
-- FTS, BM25F, and tunable agentic-grep baselines;
-- current structural context pack;
-- candidate validity-aware context pack;
-- oracle/gold context and wrong/shuffled context controls.
+```sh
+npm run benchmark:qualify-task-success -- --dataset /absolute/path/tasks.json
+```
 
-Future context comparisons must either lock file reads to supplied context or
-include explicit self-search baselines. Hidden tests/assertions and gold patches
-must never enter agent prompts.
+## Trust Boundary
 
-## Acceptance And Kill Criteria
+This is not a hostile-code sandbox. Operator-trusted code can still access the
+same host UID, `/proc`, external paths, or deliberately detach outside ordinary
+process-group assumptions. Untrusted repositories or future agent-written tests
+require a container/cgroup, microVM, or equivalent supervisor. The current
+contract makes false success difficult inside its declared boundary; it does not
+claim OS isolation.
 
-Substrate acceptance:
+## Acceptance And Remaining Work
 
-- synthetic positive control passes the full matrix;
-- malformed, traversal, live-checkout, timeout, output-limit, environment, and
-  flaky-control fixtures fail closed;
-- success and failure leave the live checkout unchanged;
-- dirty-file and untracked-file fixtures detect same-status content mutation;
-- generated artifacts remain under `/tmp`.
+Implemented controls cover success/failure, malformed policies, unsafe paths,
+zero/skipped/todo/load cases, suite hooks, test timeouts, signals, output bounds,
+environment stripping, forged filesystem summaries, cross-target mutation,
+ignored/generated mutation, repeatability, and dirty-source preservation.
 
-Future quality claims require a calibration/holdout split, power or
-minimum-detectable-effect analysis, paired outcomes, pre-registered
-non-inferiority/superiority margins, and contamination diagnostics. A 20-40 task
-set is an engineering smoke unless that analysis says otherwise.
+Still required before an agent-quality claim:
 
-## Implementation Boundary
+1. commit-derived candidate generation;
+2. a curated real task set with retained qualification funnel;
+3. calibration/holdout split and minimum detectable effect;
+4. contamination diagnostics and retained report hashes;
+5. explicit context arms with self-search controlled;
+6. machine-derived verdict under pre-registered superiority/non-inferiority and
+   patch-locality gates.
 
-The substrate lives under `benchmarks/task-success/` and is reached by a
-benchmark-only CLI. It adds no production dependency, runtime database
-migration, MCP tool, product command, or public API.
+## Implementation Boundary And Rollback
 
-Implementation order and rollback points are maintained in
-[`current-roadmap.md`](current-roadmap.md).
+All code lives under `benchmarks/task-success/` plus tests and benchmark scripts.
+It adds no production dependency, database migration, MCP tool, product command,
+or runtime public API. Removing the benchmark CLI/modules rolls the substrate
+back without affecting indexed data or product behavior.
+
+Implementation order remains in [`current-roadmap.md`](current-roadmap.md).

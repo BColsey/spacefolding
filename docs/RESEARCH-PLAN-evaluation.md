@@ -1,6 +1,10 @@
 # Research Plan: Is Spacefolding Better Than Stock LLMs and CLIs?
 
-Status: historical research plan. It predates the benchmark suite and retrieval-ranking loop now documented in `benchmarks/ACCEPTANCE.md`, `benchmarks/RESULTS.md`, and `benchmarks/E2E-RESULTS.md`. Treat the "right now" claims below as the state at the time this plan was written, not current project status.
+Status: historical research plan. It predates the benchmark suite and
+retrieval-ranking loop now documented in `benchmarks/ACCEPTANCE.md` and
+`benchmarks/COMMIT-DERIVED-FINDINGS.md`. Treat every competitor description,
+number, and "right now" claim below as unverified state-at-the-time material,
+not current project status or evidence.
 
 ## The Honest Answer
 

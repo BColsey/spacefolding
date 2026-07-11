@@ -15,6 +15,10 @@ Use these maintained sources instead:
 
 - [`docs/plans/current-roadmap.md`](docs/plans/current-roadmap.md) — current
   phases, gates, rollback points, and implementation order.
+- [`docs/plans/task-success-verifier-design.md`](docs/plans/task-success-verifier-design.md)
+  — implemented verifier contract and remaining real-data qualification work.
+- [`docs/plans/validity-aware-context-design.md`](docs/plans/validity-aware-context-design.md)
+  — implemented experimental core and pending longitudinal evaluation.
 - [`docs/RESEARCH-HANDOFF.md`](docs/RESEARCH-HANDOFF.md) — detailed research
   state and honest evidence boundaries.
 - [`CLAIMS.md`](CLAIMS.md) — live claim and verdict index.

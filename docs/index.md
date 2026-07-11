@@ -20,8 +20,9 @@ Start here when you know what you want to do but not which file has the answer.
 | Install and try Spacefolding. | [Quick-start tutorial](./tutorials/quick-start.md) |
 | Understand when Spacefolding is useful. | [Why Spacefolding](./concepts/why-spacefolding.md) |
 | Understand the active roadmap. | [Current roadmap](./plans/current-roadmap.md) |
-| Understand the active implementation design. | [Task-success executable contract](./plans/task-success-verifier-design.md) |
-| Understand the current research direction. | [Research handoff](./RESEARCH-HANDOFF.md) |
+| Understand executable task qualification. | [Task-success executable contract](./plans/task-success-verifier-design.md) |
+| Understand validity-aware temporal context. | [Validity-aware context design](./plans/validity-aware-context-design.md) |
+| Understand the historical research arc. | [Research handoff](./RESEARCH-HANDOFF.md) |
 | Track falsifiable claims and verdicts. | [Claims index](../CLAIMS.md) |
 | Understand hot/warm/cold routing. | [How Spacefolding works](./concepts/how-spacefolding-works.md) |
 | Understand focused retrieval. | [Retrieval pipeline](./concepts/retrieval-pipeline.md) |
@@ -63,7 +64,8 @@ Research handoffs live under `docs/`; benchmark result snapshots live under
 docs:
 
 - [Current roadmap](./plans/current-roadmap.md)
-- [Task-success executable contract](./plans/task-success-verifier-design.md) - active benchmark-substrate implementation design.
+- [Task-success executable contract](./plans/task-success-verifier-design.md) - implemented qualification substrate and remaining evidence gates.
+- [Validity-aware temporal context](./plans/validity-aware-context-design.md) - implemented benchmark-only reranker core and pending longitudinal evaluation.
 - [Research handoff](./RESEARCH-HANDOFF.md)
 - [Claims index](../CLAIMS.md) - live index of falsifiable context-management claims with pre-registered kill criteria.
 - [Frozen retrieval claim (Paper #1)](../benchmarks/FROZEN-CLAIM.md) - structural hybrid scoped to django+typescript; fails rust; no universal winner.

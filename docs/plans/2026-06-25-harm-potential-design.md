@@ -5,17 +5,17 @@
 > execute the approval/next-step language below as current work.
 
 - **Date:** 2026-06-25
-- **Status:** Approved (owner, 2026-06-25); feasibility gate PASSED. Next → writing-plans for the implementation plan.
-- **Origin:** novel-direction brainstorming (a wider-novelty ideation round selected this as the one genuinely-novel survivor; the four retrieval directions + VCR-RETRIEVER were rejected as partially-scooped narrow gaps). See memory `novel-research-pivot.md`.
+- **Status at the time:** Approved (owner, 2026-06-25); feasibility gate passed. The later realism gate killed the direction.
+- **Origin:** novelty-direction brainstorming selected this as a hypothesis worth testing; that selection was not proof of novelty. The four retrieval directions + VCR-RETRIEVER were rejected as partially scoped narrow gaps.
 - **Gate artifacts:** `benchmarks/harm-gate.ts` (v1, weak FTS-only confuser — 1.3%, n.s.), `benchmarks/harm-gate-2.ts` (v2, realistic code confuser — GREEN, the load-bearing result).
 
 ## Motivation — the phenomenon
 
 Every retrieval/eviction system in production optimizes a single objective: **helpfulness/relevance**. But retrieved context can **harm**: a relevant-looking item can flip an otherwise-correct agent outcome to incorrect. This is invisible to relevance-only systems — they have no quantity for it, no objective against it, and no way to evict on it. The harm-potential direction makes **per-item causal harm** a first-class, measured quantity, tests whether it is orthogonal to relevance, and turns retrieval/eviction into a two-objective (help vs harm) problem.
 
-## Why it is novel (the gap that survived the gate)
+## Historical Novelty Hypothesis
 
-No prior work (as of mid-2026) defines a **per-item causal harm quantity** for retrieved context, tests its **orthogonality to relevance**, or frames retrieval/eviction as a **help-vs-harm Pareto** problem. Closest prior art is adjacent, not occupying:
+The review at the time had not found prior work that combined a **per-item causal harm quantity** for retrieved context, an **orthogonality-to-relevance** test, and a **help-vs-harm Pareto** retrieval policy. This was a search result to falsify, not an exhaustive or current novelty claim. Closest identified prior art was adjacent:
 - *"When Context Hurts"* (arXiv 2605.04361) — demonstrates the harm phenomenon empirically (multi-agent design), but is **not** per-item, **not** an orthogonality test, **not** a policy.
 - *Causal Agent Replay* (arXiv 2606.08275) — counterfactual attribution, but to **steps/agents**, not to context items.
 

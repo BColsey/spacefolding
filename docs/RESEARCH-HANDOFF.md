@@ -4,14 +4,16 @@
 > handoff so a new session/person can pick up the research without re-deriving it.
 > **Read this first,** then follow the index to the detailed artifacts.
 
-> **2026-07-10 current-state update:** roadmap authority moved to
+> **2026-07-10 current-state update:** this document now preserves the historical
+> research arc; roadmap authority moved to
 > [`docs/plans/current-roadmap.md`](plans/current-roadmap.md). Claim-registry
-> integrity is implemented and enforced in CI. The owner authorized the
-> task-success executable contract using disposable pre-patch worktrees and
-> scoped-test/deterministic-assertion judges. The next runtime research direction
-> is validity-aware temporal context, but no quality claim exists until the
-> downstream verifier and a pre-registered holdout gate exist. This update
-> supersedes the historical branch/status and next-step snapshots below.
+> integrity is implemented and enforced in CI. The task-success substrate now
+> includes independent disposable clones, authoritative judges, checkout
+> attestation, and five-control qualification. The deterministic validity-aware
+> reranker core is also implemented as a benchmark-only experiment. Candidate
+> generation, a real qualified task set, longitudinal evaluation, and a
+> pre-registered holdout gate remain pending; no quality claim exists. This
+> update supersedes the historical branch/status and next-step snapshots below.
 
 ## TL;DR — where things stand
 
@@ -30,9 +32,9 @@
 > `benchmarks/COMPRESSION-CLAIM.md` (narrative companion). The `benchmarks/claims/reranker-reliability.json`
 > line below is the ORIGINAL Paper #2 candidate — superseded, never run.
 
-- **Spacefolding** is a competent local-first hybrid-RAG context engine for coding agents. The core build
-  is **done** (Phases 1–9 + D1–D4 invisible delivery; ~519 tests green; frozen blocking gate green;
-  `npm audit` 0). It is **NOT published**.
+- **Historical 2026-06 snapshot:** Spacefolding was assessed as a competent
+  local-first hybrid-RAG context engine. The product remains unpublished; use
+  the current roadmap and live verification rather than the old phase/test counts.
 - **Strategic verdict (2026-06-25):** the *engine* is **commodified / not defensible as a product** — no
   universal retrieval winner (own data), and the market cell is crowded with funded competitors
   (Zilliz `claude-context` ~12k stars, self-hostable; SocratiCode; `mcp-local-rag`). `v0.1.0` publish
@@ -41,11 +43,12 @@
   validation: the 4 retrieval directions were **scooped**; **harm-potential** didn't survive realism
   validation (synthetic artifact); **graph-legitimacy** was null as a quality feature.
 - **Reframe settled (2026-06-26): rigorous META-EVALUATION** — the contribution is stress-testing
-  widely-believed agent-context/RAG claims with the contamination-free harness + realism gates, not a
+  widely-believed agent-context/RAG claims with a contamination-controlled harness + realism gates, not a
   novel mechanism. **Paper #1 is already done** ("realistic context harm does not flip code
   localization"). See [`docs/plans/2026-06-26-meta-evaluation-program.md`](plans/2026-06-26-meta-evaluation-program.md).
-- **The rare, proven asset is the honesty/evaluation methodology** (contamination-free benchmarks,
-  realism gates, pre-registered kill criteria, paired CIs) — not a novel algorithm.
+- **The reusable asset is the evaluation methodology** (contamination-controlled
+  benchmarks, realism gates, pre-registered kill criteria, paired CIs) — not a
+  demonstrated novel algorithm.
 
 ## The arc — what was tried and what was found
 
@@ -84,18 +87,21 @@ is ~random.
 Three rounds of plausible-but-wrong "advantages" revealed the real strength: **not fooling yourself.** The
 new program makes that the contribution. See the companion program doc.
 
-## Branches & repo state
+## Historical Branches And Repository State
+
+> Point-in-time record from the original handoff. It is not a current branch,
+> release, or test-status dashboard.
 
 | Branch | Contents | Status |
 |---|---|---|
-| `main` | Merged engine: Phases 1–9 (credibility, grep head-to-head) + D1–D4 (invisible delivery: 12→4 tools, plugin, hooks, `init`) | healthy; ~519 tests; **not published** |
+| `main` | Merged engine: Phases 1–9 (credibility, grep head-to-head) + D1–D4 (invisible delivery: 12→4 tools, plugin, hooks, `init`) | historical snapshot; **not published** |
 | `docs/quality-then-publish-design` | The approved Q1–Q4 design + implementation plan | docs only |
-| `quality-then-publish` | Q1–Q4 implemented + merged (cache-aware pack, batched vec0 inserts, default-off cross-encoder reranker, `structuredContent`/`resource_link`, positioning docs) | **green gates; publish-ready if you choose to ship the engine as a tool** |
-| `research/harm-potential` | Harm-potential design + 8 experiment scripts + `HARM-FINDINGS.md` + this handoff + the meta-evaluation program doc | the active research line |
+| `quality-then-publish` | Q1–Q4 implemented + merged (cache-aware pack, batched vec0 inserts, default-off cross-encoder reranker, `structuredContent`/`resource_link`, positioning docs) | historical merged work; current release gates still apply |
+| `research/harm-potential` | Harm-potential design + 8 experiment scripts + `HARM-FINDINGS.md` + this handoff + the meta-evaluation program doc | historical research line |
 
 ## The asset stack (reusable for any future experiment)
 
-- **Contamination-free commit-derived benchmark** (django/typescript/rust) + **symbol-removed ablation**
+- **Contamination-controlled commit-derived benchmark** (django/typescript/rust) + **symbol-removed ablation**
   harness + **paired-bootstrap CIs** + a public **grep head-to-head** (tokens-to-first-correct-file).
 - **The realism-gate pattern** (now formalized): positive control (synthetic/known effect must reproduce)
   + real-data validation (does the effect survive realistic inputs?). Apply to every claim.
@@ -106,16 +112,19 @@ new program makes that the contribution. See the companion program doc.
 
 1. **Read** [`docs/plans/current-roadmap.md`](plans/current-roadmap.md) and the
    active [`task-success executable contract`](plans/task-success-verifier-design.md).
-2. **Build and validate the task-success substrate** before adding retrieval or
-   memory defaults. It must fail closed on invalid controls and never mutate the
-   live checkout.
+2. **Generate and qualify a real task set** with the implemented task-success
+   substrate. Retain rejected, invalid, and indeterminate tasks; do not filter
+   the qualification funnel to accepted tasks.
 3. **Paper #2 is done** — compression-losslessness (verdict DEBUNK; 4/15 KILL cells),
    recorded in `benchmarks/claims/compression-losslessness.json` with narrative
    companion `benchmarks/COMPRESSION-CLAIM.md`; the v1 cross-compressor pilot (gpt2)
    generalizes the debunk. Reranker-reliability was the *original* Paper #2
    candidate, **superseded and never run** (see `CLAIMS.md`).
 4. For each target: **operationalize on the harness → realism gate → honest result.**
-5. **Optional release track:** the historical `quality-then-publish` work was
+5. Build the longitudinal evaluator described in
+   [`validity-aware-context-design.md`](plans/validity-aware-context-design.md),
+   then compare downstream context arms on a frozen holdout.
+6. **Optional release track:** the historical `quality-then-publish` work was
    merged. Evaluate current `main` against the release and licensing gates in
    `docs/plans/current-roadmap.md`; do not publish from the old branch snapshot.
 
@@ -125,6 +134,7 @@ new program makes that the contribution. See the companion program doc.
 - `docs/RESEARCH-HANDOFF.md` — this file.
 - `docs/plans/current-roadmap.md` — active roadmap and implementation order.
 - `docs/plans/task-success-verifier-design.md` — active executable-contract design.
+- `docs/plans/validity-aware-context-design.md` — active experimental R5 design.
 - `docs/plans/2026-06-26-meta-evaluation-program.md` — historical program record that established the research-first direction.
 
 **Strategic / design**
@@ -158,7 +168,8 @@ historical decisions are preserved in the repository documents above and in Git
 history.
 
 ## The discipline (the real takeaway)
-Every "novel advantage" in this arc was killed by the owner's own rigor before it became an over-claim.
-That discipline — contamination-free harness, realism gates, pre-registered kill criteria, paired CIs,
-publish-the-negative — is the genuinely rare, defensible thing here. The meta-evaluation program makes it
-the product.
+Every proposed advantage in this arc was tested before it became a broader
+claim. That discipline — a contamination-controlled harness, realism gates,
+pre-registered kill criteria, paired CIs, and publishing negative results — is a
+valuable methodology. Future novelty or product-advantage claims still require
+direct evidence.

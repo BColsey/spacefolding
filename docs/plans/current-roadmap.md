@@ -2,170 +2,188 @@
 
 > **Status:** active as of 2026-07-10. This is the sole implementation-order
 > authority. Root-level `NEXT-*` and `IMPLEMENTATION-PLAN.md` files are
-> compatibility pointers; dated files in this directory are decision history.
+> compatibility pointers; dated plans are historical records.
 
-## Position
+## Mission And Evidence Posture
 
 Spacefolding is a local-first context engine and a falsifiable evaluation
-harness for coding agents. Its current advantage is not a universal retrieval
-win. It is the combination of structural retrieval, inspectable context packs,
-and research discipline: commit-derived tasks, contamination controls, strong
-lexical baselines, paired confidence intervals, realism gates, and published
-negative results.
+harness for coding agents. The objective is a context system that remembers the
+conditions under which evidence was true, retrieves compact evidence instead of
+indiscriminate history, and ultimately improves downstream edit success.
 
-The product goal is a context system that remembers the conditions under which
-evidence was true, retrieves compact evidence rather than indiscriminate
-history, and proves value through downstream edit success.
+That objective is not yet an outperformance claim. The current assets are
+structural retrieval, inspectable context packs, commit-derived evaluation,
+contamination controls, strong lexical baselines, paired confidence intervals,
+realism gates, and published negative results. New mechanisms remain experiments
+until a pre-registered downstream gate supports a scoped claim.
 
-## Completed Foundation: R3
+## Planning Authority
 
-### R3.1 Documentation Authority — Complete
+- This file owns implementation order, phase status, gates, and rollback points.
+- [`task-success-verifier-design.md`](task-success-verifier-design.md) owns the R4
+  executable-contract details.
+- [`validity-aware-context-design.md`](validity-aware-context-design.md) owns the
+  R5 temporal-validity experiment.
+- [`../RESEARCH-HANDOFF.md`](../RESEARCH-HANDOFF.md) preserves the research arc.
+- [`../../CLAIMS.md`](../../CLAIMS.md) is the live claim/verdict index.
 
-- This file is the current roadmap.
-- [`../RESEARCH-HANDOFF.md`](../RESEARCH-HANDOFF.md) is the detailed research
-  handoff.
-- [`../../CLAIMS.md`](../../CLAIMS.md) is the live claim index.
-- Dated plans are historical unless this roadmap links them as active designs.
+## Implementation Matrix
 
-### R3.2 Claim Registry Integrity — Complete
+| Workstream | Status | Evidence |
+| --- | --- | --- |
+| R3.1 documentation authority | complete | `7b242c9` |
+| R3.2 claim-registry integrity | complete | `7b242c9` |
+| R4.1 task schema and strict validation | complete | `769d3a4`, `f7b9fa9` |
+| R4.2 commit-derived candidate generation | **pending** | no generator exists yet |
+| R4.3 bounded process execution | complete core | `6e8336e`, `f7b9fa9`, `843180e` |
+| R4.3 independent clone isolation and checkout attestation | complete core | `4dade2f`, `f7b9fa9`, `7d1ae22` |
+| R4.4 authoritative Node/file judges | complete core | `843180e` |
+| R4.5 five-control qualification and JSON CLI | complete core | `9d77f4c` |
+| R4.6 real qualified task set and claim registration | **pending/gated** | requires retained real-data evidence |
+| R5.1 deterministic anchors, conditions, and bounded reranking | complete experimental core | `fa76604` |
+| R5.2 longitudinal evaluator and downstream context-arm experiment | **pending** | no claim-valid run exists |
+| R5.3 runtime storage/context-pack integration | **not started/gated** | requires a positive R5 result |
+| R6 hierarchy, diversity, and graph experiments | deferred | one-at-a-time after R5 |
 
-`npm run claims:check` now validates registry structure, manifest references,
-exact IDs, canonical status/verdict tokens, reverse coverage, unique claims and
-manifests, regular-file containment, alternate repository roots, and symlink or
-path traversal. CI runs the check.
+## R4 — Turn The Verifier Into Real Evidence
 
-This is an integrity gate, not evidence certification. It does not reproduce
-commands, retain generated evidence, hash artifacts, or derive verdicts.
+### Landed Contract
 
-Verified baseline on 2026-07-10:
+The benchmark-only verifier now provides:
 
-- build and TypeScript lint passed;
-- 50 test files and 653 tests passed;
-- claim registry check passed;
-- independent compatibility/security review reported no remaining findings.
+- a versioned task schema with exact base revision, gold and wrong patches,
+  hidden-evidence declarations, judge policy, and bounded execution metadata;
+- a fresh independent `git clone --no-hardlinks` for every control, with a
+  private `.git`, no alternates, and no remote;
+- source-checkout fingerprints before and after each disposable execution;
+- full checkout snapshots before and after every judge, including ignored and
+  generated paths while excluding only top-level `.git`;
+- shell-free bounded process groups with a fixed environment and separate
+  stdout/stderr digests;
+- an exact Node `22.17.0` test policy whose runner-owned reporter sends structured
+  results over a bounded runner-owned descriptor;
+- deterministic file assertions;
+- five fresh-clone controls: pre-patch fails, gold passes, untouched no-op fails,
+  wrong patch fails, and repeated gold agrees;
+- result classes and process exits: accepted `0`, rejected `1`, input-invalid
+  `2`, indeterminate `3`, and safety-violation `4`.
 
-## Active Phase: R4 — Executable Task-Success Contract
+Run a schema-valid dataset with:
 
-Goal: determine whether a commit-derived task is safe, isolated, reproducible,
-and objectively judgeable before spending money on agent/context-arm runs.
+```sh
+npm run benchmark:qualify-task-success -- --dataset /absolute/path/tasks.json
+```
 
-Selected substrate: **a disposable pre-patch Git worktree with a scoped-test or
-deterministic-assertion judge**. This is benchmark infrastructure, not a new
-benchmarking-method novelty claim.
+Every completed control remains in the report. A candidate-induced invalid judge
+is `indeterminate`, never omitted and never counted as success. Safety violations
+stop the dataset immediately, with declared/completed counts exposing the
+unexecuted remainder.
 
-### R4.1 Task Schema And Validation
+This runner is for repositories trusted by the operator. Process groups,
+private temporary directories, descriptor separation, and snapshots are not a
+hostile same-UID sandbox. `.git` and runner scratch state are outside checkout
+snapshots. Untrusted historical or candidate code requires a container, cgroup,
+or microVM backend.
 
-Define a benchmark-only schema containing:
+### Remaining R4 Work
 
-- repository path, base revision, task text, and gold/wrong patch metadata;
-- judge type plus a policy identifier for a scoped command or deterministic assertion;
-- hidden-evidence and contamination flags;
-- timeout, environment allowlist, and reproducibility metadata.
+1. Generate commit-derived candidates with parent revision, gold patch, touched
+   hunks, explicit wrong-patch input, and judge placeholders. Generation must not
+   certify tasks.
+2. Curate judges and qualify a real calibration set. Retain accepted, rejected,
+   input-invalid, indeterminate, and safety results without survivorship
+   filtering.
+3. Freeze a holdout split, minimum detectable effect, contamination checks,
+   report hashes, and artifact-retention rules.
+4. Add agent/context arms only after the task set passes qualification.
+5. Register an R4/R5 claim only when its verdict is machine-derivable from
+   retained evidence. Verifier infrastructure by itself is not a quality claim.
 
-The control outcomes are fixed by the contract, not task-configurable. Reject
-ambiguous revisions, unsafe paths, shell strings, unscoped commands, missing
-gold/wrong controls, and tasks that expose hidden evidence.
+R4 exits when a real task set is reproducibly qualified, invalid tasks are
+retained and explained, the live source remains unchanged across all outcomes,
+and no hidden judge or patch evidence reaches future agent prompts.
 
-### R4.2 Candidate Generation
+## R5 — Evaluate Validity-Aware Temporal Context
 
-Extend commit mining without treating localization tasks as task-success tasks.
-Generate candidates with parent revision, touched hunks, patch content, and
-judge placeholders. Candidate generation does not certify a task.
+### Landed Experimental Core
 
-### R4.3 Disposable Worktree And Execution Contract
+The benchmark-only R5 slice records versioned evidence anchors, derives recall
+conditions deterministically, and re-ranks only a locked top-N pool. It preserves
+base scores and object identity, treats future evidence as absent during replay,
+honors explicit invalidation, and has a true `enabled: false` identity rollback.
 
-- Create unique worktrees below `/tmp`.
-- Never check out, patch, or clean the live repository.
-- Permit a dirty source worktree, but fingerprint its HEAD, index file, and a
-  sorted content digest of every tracked or non-ignored untracked path before
-  and after every run. Fail if that live-checkout user state changes.
-- Spawn commands without a shell from an explicit executable/argument list.
-- Resolve a command policy from runner-owned configuration; tasks may reference
-  a policy ID but may not authorize executables or interpreter-eval flags.
-- Pass an allowlisted environment rather than inherited secrets.
-- Enforce timeout and output limits; always clean up.
-- Treat this local runner as trusted-repository isolation, not a hostile-code
-  security boundary. Container/microVM execution is required for untrusted code.
+The design is informed by
+[RaMem](https://arxiv.org/abs/2606.22844) and
+[LongMemEval-V2](https://arxiv.org/abs/2605.12493). Their results motivate the
+hypothesis; they do not establish transfer to coding agents or Spacefolding.
 
-### R4.4 Judges And Controls
+### Next R5 Experiment
 
-Run each candidate in pre-patch, gold-patch, no-op, and wrong-patch conditions.
-The no-op condition exercises the patch pipeline with an empty patch and must
-leave the tree identical to pre-patch; the explicit wrong patch must apply
-cleanly but not satisfy the judge. Accept a task only if the judge fails before
-the fix, passes after the gold fix, rejects both negative controls, and repeats
-deterministically.
+Build a longitudinal calibration/holdout dataset containing stale decisions,
+renamed or removed symbols, repeated failures, upgrades, branch changes,
+environment gotchas, false premises, and interrupted workflows. Compare:
 
-### R4.5 Scoring And Report
+- unchanged base ranking;
+- validity-aware ranking;
+- absent-anchor, shuffled-anchor, and future-anchor controls;
+- stale/current positive controls;
+- repeated deterministic execution.
 
-Report control validity, invalid-task reasons, judge determinism, patch
-locality, unnecessary edits, wall time, timeout state, and future token/cost
-fields. Retrieval Recall@K and Hits@1 remain diagnostics.
+Then run downstream arms under the R4 verifier: no supplied context, FTS/BM25F,
+tunable agentic grep, current structural context, validity-aware context, oracle
+context, and wrong/shuffled context. Self-search must be either locked or exposed
+as an explicit baseline.
 
-### R4.6 Claim Registration
+Pre-register a disjunctive gate before running: improve task success at bounded
+cost, or reduce context cost under a task-success non-inferiority margin, without
+regressing patch locality. Retrieval Hits@K alone cannot pass the gate.
 
-Register the task-success verifier only as `candidate` / `pending` until its
-machine-checkable criteria, real-data set, positive controls, commands, retained
-artifacts, power analysis, and verdict derivation are complete.
+Only a positive holdout result authorizes a non-destructive runtime anchor
+storage/lifecycle design, context-pack diagnostics, and a production default-off
+flag. No database migration or runtime API change is authorized yet.
 
-R4 exit criteria:
+## R6 — Later One-Variable Experiments
 
-- all contract unit/integration tests pass;
-- the live checkout is provably unchanged by success, failure, and timeout;
-- at least one synthetic fixture passes all controls and intentionally broken
-  fixtures fail closed;
-- no real-agent quality claim is made.
-
-Active design: [`task-success-verifier-design.md`](task-success-verifier-design.md).
-
-## Next Phase: R5 — Validity-Aware Temporal Context
-
-Research hypothesis: coding-agent memory improves when retrieved evidence keeps
-its original validity conditions and is re-ranked against conditions implied by
-the current task.
-
-The design is inspired by
-[RaMem](https://arxiv.org/abs/2606.22844), which separates evidence anchoring,
-recall-condition induction, validity-aware retrieval, and context-preserved
-synthesis, and by
-[LongMemEval-V2](https://arxiv.org/abs/2605.12493), which evaluates dynamic state,
-workflow knowledge, environment gotchas, and premise awareness as evidence
-gathering rather than raw transcript recall.
-
-Planned additive slice:
-
-1. Record deterministic evidence anchors: repository revision, branch, file
-   content hash, symbol/span, task/session, test command, observation time, and
-   explicit invalidation conditions.
-2. Induce recall conditions deterministically for current file, branch, symbol,
-   test/error, upgrade/regression, and before/after/recent queries.
-3. Re-rank the existing top-N pool with a separate validity score while
-   retaining the original RRF score for ablation and explanation.
-4. Preserve anchor and invalidation metadata in context-pack diagnostics.
-5. Evaluate on longitudinal tasks containing stale decisions, renamed symbols,
-   repeated failures, upgrades, and interrupted workflows.
-
-R5 non-claims:
-
-- RaMem reports gains on long-term memory benchmarks, not code localization or
-  Spacefolding.
-- No production default changes until task-success and retrieval gates pass.
-- LLM-generated memory extraction is out of scope for the first slice;
-  deterministic anchors come first.
-
-R5 kill criteria will be pre-registered before implementation. At minimum,
-validity-aware selection must improve task success or reduce context cost at a
-predefined non-inferiority margin without regressing patch locality.
-
-## Later Experiments: R6
-
-Only after R4/R5 evidence:
+After R5 evidence, test one mechanism at a time under the same downstream gate:
 
 - hierarchy-aware sibling expansion for split source chunks;
 - query-adaptive diversity/MMR versus current per-path caps;
-- graph expansion after strong seeds, never as an assumed default;
-- evidence-ledger schema with hashes and evaluator-bound verdicts;
-- real-agent context arms with self-search explicitly controlled.
+- graph expansion after strong seeds rather than as an assumed default;
+- evidence-ledger hashes and evaluator-bound verdict derivation;
+- hostile-code execution in a container or microVM.
+
+## Ordered Next Steps
+
+1. Implement R4.2 candidate generation.
+2. Curate and qualify a real task set; preserve the full qualification funnel.
+3. Freeze calibration/holdout statistics and evidence-retention rules.
+4. Implement the R5 longitudinal evaluator and controls.
+5. Run downstream context arms and derive a scoped verdict.
+6. Promote runtime anchors only if that verdict passes the pre-registered gate.
+7. Evaluate R6 mechanisms individually.
+8. Consider release after evidence, licensing, packaging, and audit gates pass.
+
+## Change Gates
+
+- Documentation/claim changes: lint, focused tests, and `claims:check`.
+- Benchmark substrate: build, product and benchmark type checks, full tests,
+  safety/control fixtures, and exact diff review.
+- Retrieval/ranking/storage: all above plus the deterministic blocking gate and
+  affected commit-derived benchmark.
+- Runtime defaults or public APIs: pre-registered holdout evidence, explicit
+  rollback, and separate owner approval.
+
+## Rollback And Risk Boundaries
+
+- R4 is benchmark-only. Its CLI/modules can be removed without changing runtime
+  storage, retrieval, MCP, product commands, or user data.
+- Any source fingerprint or checkout snapshot change is a safety failure. Do not
+  attempt automatic repair of user state.
+- R5 is additive and default-off. Removing its sidecar/reranker requires no
+  reingest or migration.
+- Future anchor storage must be non-destructive and ignorable by older runtimes.
+- Exact Node policy changes require a new policy version and requalification;
+  silently widening the supported runtime would invalidate reproducibility.
 
 ## Release Track
 
@@ -174,6 +192,7 @@ Release remains optional and must not outrun evidence. Before publication:
 ```sh
 npm run build
 npm run lint
+npm run lint:benchmarks
 npm run claims:check
 npm test
 npm run smoke:package
@@ -183,38 +202,3 @@ npm audit --json --all
 
 `LICENSING.md` still requires a real commercial-license contact/purchase path
 before monetized distribution.
-
-## Change Gates
-
-- Documentation/claim changes: lint, focused tests, and `claims:check`.
-- Benchmark substrate: build, lint, full tests, safety/control fixtures, and
-  exact staged-diff review.
-- Retrieval/ranking/storage: all above plus deterministic blocking gate and
-  affected commit-derived benchmark.
-- Runtime defaults: pre-registered holdout result and explicit rollback flag.
-
-## Rollback Points
-
-- R4 is benchmark-only. If schema, isolation, or judge safety is unsound, remove
-  the task-success command/modules and candidate claim without changing runtime
-  storage, retrieval, MCP, CLI, or user data.
-- A failed or timed-out R4 run must clean its disposable worktree. If the
-  live-checkout user-state fingerprints differ, stop immediately and treat the
-  runner as unsafe rather than attempting automatic repair. Git's shared
-  worktree-administration metadata is outside this invariant.
-- R5 must be additive and default-off. Preserve original retrieval scores and a
-  single disable flag so validity reweighting can be removed without reingest.
-- Any R5 storage extension must avoid destructive migration; older runtimes must
-  be able to ignore new evidence-anchor records.
-- If documentation authority becomes ambiguous, restore the pointer files from
-  Git history while keeping this roadmap and claim evidence unchanged.
-
-## Commit Sequence
-
-1. Establish the canonical roadmap and claim-integrity baseline.
-2. Add task-success schema and validation.
-3. Add candidate generation.
-4. Add disposable worktree and safe process contract.
-5. Add judges, controls, scoring, and reports.
-6. Register the candidate claim and document commands.
-7. Pre-register and implement the R5 temporal-validity experiment.

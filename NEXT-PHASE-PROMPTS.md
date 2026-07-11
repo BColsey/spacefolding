@@ -11,6 +11,7 @@ Start new work from:
 
 - [`docs/plans/current-roadmap.md`](docs/plans/current-roadmap.md)
 - [`docs/plans/task-success-verifier-design.md`](docs/plans/task-success-verifier-design.md)
+- [`docs/plans/validity-aware-context-design.md`](docs/plans/validity-aware-context-design.md)
 - [`docs/howto/run-benchmarks.md`](docs/howto/run-benchmarks.md)
 
 The historical prompts remain available in Git history.

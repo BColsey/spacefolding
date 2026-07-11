@@ -17,8 +17,35 @@ focused context efficiency, or a realism-gated context-management claim.
 ```bash
 npm run build
 npm run lint
+npm run lint:benchmarks
+npm run claims:check
 npm test
 ```
+
+`lint` checks production TypeScript. `lint:benchmarks` separately checks the
+benchmark-only research modules, which are intentionally outside the product
+build configuration.
+
+## Qualify Executable Task Contracts
+
+Task-success datasets must pass strict schema validation and the five-control
+matrix before they can be used for agent/context comparisons:
+
+```bash
+npm run benchmark:qualify-task-success -- \
+  --dataset /absolute/path/task-success-dataset.json \
+  --pretty
+```
+
+The command emits one JSON report. Exit `0` is accepted, `1` rejected, `2`
+input-invalid, `3` indeterminate, and `4` a safety violation. Invalid judge runs
+remain in the report and are never scored as success. Scoped Node-test judges
+require exact Node `22.17.0`; deterministic file assertions use the same
+five-control qualification pipeline.
+
+The local runner is for operator-trusted repositories, not hostile code. Read
+the [task-success executable contract](../plans/task-success-verifier-design.md)
+before adding a dataset or judge.
 
 ## Run Ranking Evaluation
 

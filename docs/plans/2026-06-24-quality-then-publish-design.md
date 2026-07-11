@@ -5,8 +5,8 @@
 > [`current-roadmap.md`](current-roadmap.md) and current `main` release gates.
 
 - **Date:** 2026-06-24
-- **Status:** Approved (owner, 2026-06-24) → handing off to writing-plans for implementation plan
-- **Origin:** brainstorming session; findings from a 7-agent ultracode research sweep (retrieval SOTA, competitor context management, compression+prompt-caching, MCP ecosystem, scale/vector-store infra, positioning/launch). All load-bearing code claims below are **verified against current `main`**.
+- **Status at the time:** Approved (owner, 2026-06-24) → handed off for an implementation plan
+- **Origin:** brainstorming session; findings from a 7-agent ultracode research sweep (retrieval SOTA, competitor context management, compression+prompt-caching, MCP ecosystem, scale/vector-store infra, positioning/launch). Code observations below were checked against the then-current `main`, not today's repository.
 - **Supersedes nothing** — this sequences work that overlaps the existing roadmap (`NEXT-PHASES.md` P5/P6/P7/D5); it reframes P5 and inserts pre-publish efficiency/surface phases.
 
 ## Where the project stands
@@ -22,7 +22,7 @@ Core credibility work (Phases 1–8), the launch artifact (grep head-to-head: hy
 | `formatContextPack` emits a volatile header | ✅ `Query:` (l.36), `Tokens/utilization` (l.44), dynamic `Scores` (l.77) all lead the pack → defeats prompt caching on every MCP call. |
 | Server advertises only `{tools:{}}`, JSON-as-text | ✅ `server.ts:543` `{capabilities:{tools:{}}}`; all results via `jsonResponse()` (l.899). No resources / structuredContent. |
 
-**The convergent headline:** the reranker is the #1 quality lever — flagged independently by the retrieval-SOTA, competitor, and Anthropic-contextual-retrieval threads. It discards the expensive RRF signal at the final re-order step and targets the project's exact differentiation metric (tokens-to-first-correct-file). It is a drop-in behind the existing `RerankerProvider` on the transformers.js/onnxruntime stack already installed.
+**Historical recommendation:** the review ranked the reranker as its highest-priority quality lever. That was a planning judgment, not a measured current claim; later evidence and the active roadmap supersede it.
 
 **Recurring honesty risk (load-bearing):** none of the researched changes make Spacefolding a *universal winner*. The durable, proven edge is **exact-identifier top-1 localization**, which collapses under the symbol-removed ablation. Every quality change must be gated on re-running the blocking ablation, and positioning must keep the "no universal winner; durable edge = top-1 localization" framing.
 

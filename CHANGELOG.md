@@ -5,6 +5,34 @@ All notable changes to Spacefolding are documented here. This project adheres to
 
 ## [Unreleased]
 
+### Executable task qualification (2026-07-10)
+
+- Added a strict benchmark-only task schema, bounded shell-free process runner,
+  independent no-hardlink Git clones, source fingerprints, and full checkout
+  snapshots. (`769d3a4`, `6e8336e`, `4dade2f`, `f7b9fa9`, `7d1ae22`)
+- Added exact Node 22.17.0 structured-event judges and bounded file assertions.
+  Node summaries travel over a runner-owned control descriptor; zero, skipped,
+  todo-only, cancelled, load-failure, mutated-checkout, malformed-summary, and
+  runtime-mismatch cases fail closed. (`843180e`)
+- Added the five-control qualification runner and JSON CLI: pre-patch, gold,
+  untouched no-op, wrong patch, and repeated gold each run in a fresh clone.
+  Reports distinguish accepted, rejected, input-invalid, indeterminate, and
+  safety-violation outcomes. (`9d77f4c`)
+
+### Validity-aware context experiment (2026-07-10)
+
+- Added a benchmark-only, default-off evidence-anchor schema, deterministic
+  recall-condition derivation, and bounded validity-aware reranker over a locked
+  candidate pool. The experiment preserves base rankings for rollback and makes
+  no retrieval-quality or task-success claim pending longitudinal evaluation.
+  (`fa76604`)
+
+### Research governance (2026-07-10)
+
+- Consolidated implementation authority in `docs/plans/current-roadmap.md`,
+  reduced stale root plans to compatibility pointers, and added a strict claim
+  registry integrity check to CI. (`7b242c9`)
+
 ### Paper #2 — compression losslessness (2026-07-04)
 
 - **Compression-losslessness claim DEBUNKED.** Pre-retrieval LLMLingua-2 corpus compression is NOT lossless-enough for commit-level code retrieval: 4 of 15 (regime × rate) cells hit the pre-registered KILL criterion (typescript@10x, rust@2x/5x/10x). Manifest: `benchmarks/claims/compression-losslessness.json`; narrative: `benchmarks/COMPRESSION-CLAIM.md`; claim index `CLAIMS.md`. (c61f9cb)
