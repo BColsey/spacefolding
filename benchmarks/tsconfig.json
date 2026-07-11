@@ -11,5 +11,5 @@
     "skipLibCheck": true,
     "resolveJsonModule": true
   },
-  "include": ["*.ts", "task-success/**/*.ts", "../src/types/optional-deps.d.ts"]
+  "include": ["*.ts", "task-success/**/*.ts", "validity-aware/**/*.ts", "../src/types/optional-deps.d.ts"]
 }
