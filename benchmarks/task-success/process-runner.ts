@@ -1,0 +1,360 @@
+import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process';
+import { createHash } from 'node:crypto';
+import { lstatSync } from 'node:fs';
+import { isAbsolute, resolve } from 'node:path';
+import { performance } from 'node:perf_hooks';
+
+export const FIXED_CHILD_ENVIRONMENT = {
+  CI: '1',
+  NO_COLOR: '1',
+  TZ: 'UTC',
+  LANG: 'C',
+  LC_ALL: 'C',
+} as const;
+
+export type FixedChildEnvironmentKey = keyof typeof FIXED_CHILD_ENVIRONMENT;
+
+export interface ChildEnvironmentOptions {
+  /** Runner-owned, private directory. It becomes HOME. */
+  homeDir: string;
+  /** Runner-owned, private directory. It becomes TMPDIR/TMP/TEMP. */
+  tempDir: string;
+  /**
+   * Task-declared names are validation-only. They can select only fixed policy
+   * keys and can never supply or inherit a value.
+   */
+  allowlist?: readonly string[];
+}
+
+export interface BoundedProcessSpec {
+  /** Absolute executable selected by runner-owned policy, never by task data. */
+  executable: string;
+  args: readonly string[];
+  /** Exact absolute working directory; the runner does not resolve or rewrite it. */
+  cwd: string;
+  environment: ChildEnvironmentOptions;
+  stdin?: string | Uint8Array;
+  timeoutMs: number;
+  maxOutputBytes: number;
+  terminationGraceMs?: number;
+}
+
+export type BoundedProcessStatus =
+  | 'exited'
+  | 'nonzero'
+  | 'signaled'
+  | 'timed-out'
+  | 'output-limit'
+  | 'spawn-error';
+
+export interface ProcessSpawnError {
+  code: string | null;
+  message: string;
+}
+
+export interface BoundedProcessResult {
+  status: BoundedProcessStatus;
+  durationMs: number;
+  exitCode: number | null;
+  signal: NodeJS.Signals | null;
+  stdoutBytes: number;
+  stderrBytes: number;
+  outputBytes: number;
+  stdoutSha256: string;
+  stderrSha256: string;
+  spawnError: ProcessSpawnError | null;
+}
+
+const FIXED_CHILD_ENVIRONMENT_KEYS = new Set<string>(Object.keys(FIXED_CHILD_ENVIRONMENT));
+const EMPTY_SHA256 = createHash('sha256').digest('hex');
+const MAX_TIMEOUT_MS = 5 * 60 * 1000;
+const MAX_OUTPUT_BYTES = 1024 * 1024;
+const MAX_STDIN_BYTES = 2 * 1024 * 1024;
+const MAX_ARGS = 64;
+const MAX_ARG_BYTES = 8 * 1024;
+const DEFAULT_TERMINATION_GRACE_MS = 250;
+const MAX_TERMINATION_GRACE_MS = 5_000;
+
+function assertOwnedDirectory(path: string, label: string): void {
+  if (!isAbsolute(path) || resolve(path) !== path || path.includes('\0')) {
+    throw new Error(`${label} must be an absolute, lexically normalized path`);
+  }
+  const stat = lstatSync(path);
+  if (!stat.isDirectory() || stat.isSymbolicLink()) {
+    throw new Error(`${label} must be a runner-owned regular directory`);
+  }
+  if (typeof process.getuid === 'function' && stat.uid !== process.getuid()) {
+    throw new Error(`${label} must be owned by the current user`);
+  }
+}
+
+/**
+ * Build a new environment from runner-owned constants only. process.env is
+ * intentionally never read, spread, or accepted as an argument.
+ */
+export function buildChildEnvironment(options: ChildEnvironmentOptions): NodeJS.ProcessEnv {
+  assertOwnedDirectory(options.homeDir, 'homeDir');
+  assertOwnedDirectory(options.tempDir, 'tempDir');
+  if (options.homeDir === options.tempDir) {
+    throw new Error('homeDir and tempDir must be distinct runner-owned directories');
+  }
+
+  const allowlist = options.allowlist ?? [];
+  if (new Set(allowlist).size !== allowlist.length) {
+    throw new Error('environment allowlist must not contain duplicates');
+  }
+  for (const key of allowlist) {
+    if (!FIXED_CHILD_ENVIRONMENT_KEYS.has(key)) {
+      throw new Error(`environment key is not available in the fixed runner policy: ${key}`);
+    }
+  }
+
+  return Object.freeze({
+    ...FIXED_CHILD_ENVIRONMENT,
+    HOME: options.homeDir,
+    TMPDIR: options.tempDir,
+    TMP: options.tempDir,
+    TEMP: options.tempDir,
+  });
+}
+
+function validateProcessSpec(spec: BoundedProcessSpec): void {
+  if (!isAbsolute(spec.executable) || spec.executable.includes('\0')) {
+    throw new Error('executable must be an absolute runner-owned path');
+  }
+  if (!isAbsolute(spec.cwd) || resolve(spec.cwd) !== spec.cwd || spec.cwd.includes('\0')) {
+    throw new Error('cwd must be an absolute, lexically normalized path');
+  }
+  const cwdStat = lstatSync(spec.cwd);
+  if (!cwdStat.isDirectory()) throw new Error('cwd must be an existing directory');
+  if (!Array.isArray(spec.args) || spec.args.length > MAX_ARGS) {
+    throw new Error(`args must contain at most ${MAX_ARGS} entries`);
+  }
+  for (const [index, arg] of spec.args.entries()) {
+    if (typeof arg !== 'string' || arg.includes('\0') || Buffer.byteLength(arg) > MAX_ARG_BYTES) {
+      throw new Error(`args[${index}] must be a bounded string without NUL bytes`);
+    }
+  }
+  if (!Number.isSafeInteger(spec.timeoutMs) || spec.timeoutMs < 1 || spec.timeoutMs > MAX_TIMEOUT_MS) {
+    throw new Error(`timeoutMs must be an integer in [1, ${MAX_TIMEOUT_MS}]`);
+  }
+  if (
+    !Number.isSafeInteger(spec.maxOutputBytes)
+    || spec.maxOutputBytes < 1
+    || spec.maxOutputBytes > MAX_OUTPUT_BYTES
+  ) {
+    throw new Error(`maxOutputBytes must be an integer in [1, ${MAX_OUTPUT_BYTES}]`);
+  }
+  const graceMs = spec.terminationGraceMs ?? DEFAULT_TERMINATION_GRACE_MS;
+  if (!Number.isSafeInteger(graceMs) || graceMs < 0 || graceMs > MAX_TERMINATION_GRACE_MS) {
+    throw new Error(`terminationGraceMs must be an integer in [0, ${MAX_TERMINATION_GRACE_MS}]`);
+  }
+  if (spec.stdin !== undefined && Buffer.byteLength(spec.stdin) > MAX_STDIN_BYTES) {
+    throw new Error(`stdin exceeds ${MAX_STDIN_BYTES} bytes`);
+  }
+}
+
+function toSpawnError(error: unknown): ProcessSpawnError {
+  const nodeError = error as NodeJS.ErrnoException;
+  return {
+    code: typeof nodeError?.code === 'string' ? nodeError.code : null,
+    message: error instanceof Error ? error.message : String(error),
+  };
+}
+
+function synchronousSpawnError(startedAt: number, error: unknown): BoundedProcessResult {
+  return {
+    status: 'spawn-error',
+    durationMs: performance.now() - startedAt,
+    exitCode: null,
+    signal: null,
+    stdoutBytes: 0,
+    stderrBytes: 0,
+    outputBytes: 0,
+    stdoutSha256: EMPTY_SHA256,
+    stderrSha256: EMPTY_SHA256,
+    spawnError: toSpawnError(error),
+  };
+}
+
+function sendTerminationSignal(
+  child: ChildProcessWithoutNullStreams,
+  signal: NodeJS.Signals,
+  useProcessGroup: boolean,
+): void {
+  if (child.pid === undefined) return;
+  if (useProcessGroup) {
+    try {
+      process.kill(-child.pid, signal);
+      return;
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === 'ESRCH') return;
+      // Fall through to the portable direct-child attempt for EPERM/other errors.
+    }
+  }
+  try {
+    child.kill(signal);
+  } catch {
+    // The child may already have exited between the state check and signal.
+  }
+}
+
+/**
+ * Spawn a runner-owned executable without a shell and retain only bounded byte
+ * counts plus SHA-256 digests. Output text is never accumulated or returned.
+ */
+export async function runBoundedProcess(spec: BoundedProcessSpec): Promise<BoundedProcessResult> {
+  validateProcessSpec(spec);
+  const env = buildChildEnvironment(spec.environment);
+  const startedAt = performance.now();
+  const useProcessGroup = process.platform !== 'win32';
+  const graceMs = spec.terminationGraceMs ?? DEFAULT_TERMINATION_GRACE_MS;
+
+  let child: ChildProcessWithoutNullStreams;
+  try {
+    child = spawn(spec.executable, [...spec.args], {
+      cwd: spec.cwd,
+      env,
+      shell: false,
+      detached: useProcessGroup,
+      stdio: ['pipe', 'pipe', 'pipe'],
+      windowsHide: true,
+    });
+  } catch (error) {
+    return synchronousSpawnError(startedAt, error);
+  }
+
+  return new Promise<BoundedProcessResult>((resolveResult) => {
+    const stdoutHash = createHash('sha256');
+    const stderrHash = createHash('sha256');
+    let stdoutBytes = 0;
+    let stderrBytes = 0;
+    let forcedStatus: 'timed-out' | 'output-limit' | 'spawn-error' | null = null;
+    let spawnError: ProcessSpawnError | null = null;
+    let settled = false;
+    let timeoutTimer: NodeJS.Timeout | undefined;
+    let killTimer: NodeJS.Timeout | undefined;
+    let pendingClose: { exitCode: number | null; signal: NodeJS.Signals | null } | null = null;
+
+    const totalBytes = () => stdoutBytes + stderrBytes;
+
+    const stopReading = () => {
+      child.stdout.pause();
+      child.stderr.pause();
+    };
+
+    const requestTermination = (status: 'timed-out' | 'output-limit' | 'spawn-error') => {
+      if (forcedStatus !== null || settled) return;
+      forcedStatus = status;
+      stopReading();
+      sendTerminationSignal(child, 'SIGTERM', useProcessGroup);
+      killTimer = setTimeout(() => {
+        killTimer = undefined;
+        sendTerminationSignal(child, 'SIGKILL', useProcessGroup);
+        if (pendingClose !== null) {
+          const close = pendingClose;
+          pendingClose = null;
+          finalize(close.exitCode, close.signal);
+        }
+      }, graceMs);
+    };
+
+    const acceptOutput = (stream: 'stdout' | 'stderr', chunk: Buffer) => {
+      if (settled || forcedStatus !== null) return;
+      const remaining = spec.maxOutputBytes - totalBytes();
+      const acceptedLength = Math.max(0, Math.min(chunk.length, remaining));
+      if (acceptedLength > 0) {
+        const accepted = acceptedLength === chunk.length ? chunk : chunk.subarray(0, acceptedLength);
+        if (stream === 'stdout') {
+          stdoutHash.update(accepted);
+          stdoutBytes += acceptedLength;
+        } else {
+          stderrHash.update(accepted);
+          stderrBytes += acceptedLength;
+        }
+      }
+      if (acceptedLength < chunk.length) requestTermination('output-limit');
+    };
+
+    const onStdout = (chunk: Buffer | string) => {
+      acceptOutput('stdout', Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk));
+    };
+    const onStderr = (chunk: Buffer | string) => {
+      acceptOutput('stderr', Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk));
+    };
+    const onChildError = (error: Error) => {
+      spawnError ??= toSpawnError(error);
+      if (timeoutTimer) clearTimeout(timeoutTimer);
+    };
+    const onOutputError = (error: Error) => {
+      if (forcedStatus !== null || settled) return;
+      spawnError ??= toSpawnError(error);
+      requestTermination('spawn-error');
+    };
+    const onStdinError = () => {
+      // EPIPE is expected when a process exits before consuming all optional input.
+    };
+
+    const finalize = (exitCode: number | null, signal: NodeJS.Signals | null) => {
+      if (settled) return;
+      settled = true;
+      if (timeoutTimer) clearTimeout(timeoutTimer);
+      if (killTimer) clearTimeout(killTimer);
+      child.stdout.off('data', onStdout);
+      child.stderr.off('data', onStderr);
+      child.stdout.off('error', onOutputError);
+      child.stderr.off('error', onOutputError);
+      child.off('error', onChildError);
+      child.stdin.off('error', onStdinError);
+
+      let status: BoundedProcessStatus;
+      if (spawnError !== null) status = 'spawn-error';
+      else if (forcedStatus !== null) status = forcedStatus;
+      else if (signal !== null) status = 'signaled';
+      else if (exitCode === 0) status = 'exited';
+      else status = 'nonzero';
+
+      resolveResult({
+        status,
+        durationMs: performance.now() - startedAt,
+        exitCode: status === 'spawn-error' ? null : exitCode,
+        signal: status === 'spawn-error' ? null : signal,
+        stdoutBytes,
+        stderrBytes,
+        outputBytes: totalBytes(),
+        stdoutSha256: stdoutHash.digest('hex'),
+        stderrSha256: stderrHash.digest('hex'),
+        spawnError,
+      });
+    };
+
+    const onClose = (exitCode: number | null, signal: NodeJS.Signals | null) => {
+      // A terminated POSIX leader can exit before its descendants. Keep the
+      // promise open through the grace window, then KILL the original process
+      // group before settling so no descendant is silently orphaned.
+      if (forcedStatus !== null && useProcessGroup && killTimer !== undefined) {
+        pendingClose = { exitCode, signal };
+        return;
+      }
+      finalize(exitCode, signal);
+    };
+
+    child.stdout.on('data', onStdout);
+    child.stderr.on('data', onStderr);
+    child.stdout.on('error', onOutputError);
+    child.stderr.on('error', onOutputError);
+    child.once('error', onChildError);
+    child.stdin.on('error', onStdinError);
+    child.once('close', onClose);
+
+    timeoutTimer = setTimeout(() => requestTermination('timed-out'), spec.timeoutMs);
+
+    try {
+      if (spec.stdin === undefined) child.stdin.end();
+      else child.stdin.end(spec.stdin);
+    } catch {
+      // A process that exits immediately can close stdin synchronously. Its close
+      // event still supplies the authoritative structured result.
+    }
+  });
+}
