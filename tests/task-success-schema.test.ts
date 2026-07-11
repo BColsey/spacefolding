@@ -340,6 +340,12 @@ describe('task-success schema', () => {
     expect(errors).toContain('fixture.tasks[0].hiddenEvidence.goldPatch must be true');
     expect(errors).toContain('fixture.tasks[0].task.contamination.includesJudgeEvidence must be false');
     expect(errors.some((error) => error.includes('task.text exposes hidden file evidence'))).toBe(true);
+
+    const stemOnly = validDataset();
+    stemOnly.tasks[0].task.text = 'Fix arithmetic behavior without naming a file extension.';
+    expect(errorsFor(stemOnly)).toContain(
+      'fixture.tasks[0].task.text exposes hidden file evidence: src/arithmetic.mjs',
+    );
   });
 
   it('bounds timeout, output, and environment inheritance', () => {

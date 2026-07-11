@@ -26,7 +26,9 @@ import {
   sep,
 } from 'node:path';
 import { TextDecoder } from 'node:util';
-import { isSafeRepoRelativePath, TASK_SUCCESS_LIMITS } from './schema.js';
+import { parseTaskSuccessDiffContent, sameStringSet } from './diff-parser.js';
+import { isSafeRepoRelativePath } from './paths.js';
+import { TASK_SUCCESS_LIMITS } from './schema.js';
 import type { TaskPatch } from './types.js';
 
 export type GitObjectFormat = 'sha1' | 'sha256';
@@ -146,6 +148,7 @@ function createGitContext(existingRoot?: string): GitContext {
     LC_ALL: 'C',
     TZ: 'UTC',
     GIT_CONFIG_NOSYSTEM: '1',
+    GIT_NO_REPLACE_OBJECTS: '1',
     GIT_TERMINAL_PROMPT: '0',
     GCM_INTERACTIVE: 'never',
     GIT_OPTIONAL_LOCKS: '0',
@@ -715,56 +718,6 @@ export async function withDisposableWorktree<T>(
   return result as T;
 }
 
-function parsePatchPaths(content: string): string[] {
-  const paths: string[] = [];
-  let currentPath: string | undefined;
-  if (/^(?:GIT binary patch|Binary files )/m.test(content)) {
-    throw new Error('Control patch must not contain binary changes');
-  }
-  if (/^(?:rename|copy) (?:from|to) /m.test(content)) {
-    throw new Error('Control patch must not contain rename or copy metadata');
-  }
-  if (/^(?:old mode|new mode) /m.test(content)) {
-    throw new Error('Control patch must not contain mode changes');
-  }
-  for (const match of content.matchAll(/^(?:new|deleted) file mode (\S+)$/gm)) {
-    if (match[1] !== '100644' && match[1] !== '100755') {
-      throw new Error(`Control patch has an unsupported file mode: ${match[1]}`);
-    }
-  }
-
-  for (const line of content.split('\n')) {
-    if (line.startsWith('diff --git ')) {
-      const match = /^diff --git a\/(\S+) b\/(\S+)$/.exec(line);
-      if (!match || match[1] !== match[2] || !isSafeRepoRelativePath(match[1])) {
-        throw new Error(`Control patch has an unsafe or unsupported diff header: ${line}`);
-      }
-      currentPath = match[1];
-      if (currentPath.toLowerCase() === '.git' || currentPath.toLowerCase().startsWith('.git/')) {
-        throw new Error('Control patch must not modify .git');
-      }
-      paths.push(currentPath);
-      continue;
-    }
-    if (line.startsWith('--- ') || line.startsWith('+++ ')) {
-      const side = line.slice(4).split('\t', 1)[0];
-      if (side === '/dev/null') continue;
-      const prefix = line.startsWith('--- ') ? 'a/' : 'b/';
-      const path = side.startsWith(prefix) ? side.slice(2) : '';
-      if (!currentPath || path !== currentPath || !isSafeRepoRelativePath(path)) {
-        throw new Error(`Control patch has an unsafe or mismatched file header: ${line}`);
-      }
-    }
-  }
-  if (paths.length === 0) throw new Error('Control patch must contain at least one Git diff');
-  if (new Set(paths).size !== paths.length) throw new Error('Control patch must not repeat a diff path');
-  return paths;
-}
-
-function samePathSet(left: readonly string[], right: readonly string[]): boolean {
-  return left.length === right.length && left.every((path) => right.includes(path));
-}
-
 function assertNoSymlinkComponents(worktreePath: string, path: string): void {
   let current = worktreePath;
   for (const segment of path.split('/')) {
@@ -856,8 +809,8 @@ export async function applyControlPatch(
     }
     if (!isSafeRepoRelativePath(path)) throw new Error(`Control patch declares an unsafe path: ${path}`);
   }
-  const parsedPaths = parsePatchPaths(patch.content);
-  if (!samePathSet(patch.touchedFiles, parsedPaths)) {
+  const parsedDiff = parseTaskSuccessDiffContent(patch.content, 'Control patch');
+  if (!sameStringSet(patch.touchedFiles, parsedDiff.files)) {
     throw new Error('Control patch touchedFiles must exactly match diff paths');
   }
 
@@ -883,7 +836,7 @@ export async function applyControlPatch(
     });
 
     const modifiedPaths = await collectChangesWithContext(context, canonicalWorktree);
-    if (!samePathSet(modifiedPaths, patch.touchedFiles)) {
+    if (!sameStringSet(modifiedPaths, patch.touchedFiles)) {
       throw new Error(
         `Applied control patch changed unexpected paths: declared=${patch.touchedFiles.join(',')} actual=${modifiedPaths.join(',')}`,
       );

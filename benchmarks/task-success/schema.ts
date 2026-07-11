@@ -1,6 +1,12 @@
 import { createHash } from 'node:crypto';
 import { lstatSync, readFileSync } from 'node:fs';
-import { basename, isAbsolute, resolve } from 'node:path';
+import { isAbsolute, resolve } from 'node:path';
+import {
+  sameStringSet,
+  sameTaskPatchHunk,
+  validateTaskSuccessDiffContent,
+} from './diff-parser.js';
+import { isSafeRepoRelativePath, textMentionsRepoRelativePath } from './paths.js';
 import {
   TASK_SUCCESS_SCHEMA_VERSION,
   type FileAssertion,
@@ -11,6 +17,8 @@ import {
   type TaskSuccessTask,
   type TaskSuccessValidationResult,
 } from './types.js';
+
+export { isSafeRepoRelativePath } from './paths.js';
 
 export const TASK_SUCCESS_LIMITS = {
   maxDatasetBytes: 64 * 1024 * 1024,
@@ -36,12 +44,6 @@ const FULL_GIT_OID = /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/;
 const SHA256 = /^[0-9a-f]{64}$/;
 const TASK_ID = /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/;
 const GENERATOR_ID = /^[a-z0-9][a-z0-9._-]{0,127}$/;
-const SAFE_PATH_SEGMENT = /^[A-Za-z0-9._@+][A-Za-z0-9._@+,-]*$/;
-
-interface ParsedPatch {
-  files: string[];
-  hunks: TaskPatchHunk[];
-}
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -132,21 +134,6 @@ function requireStringArray(
   return result;
 }
 
-/**
- * Schema-v1 paths are portable POSIX-style repository-relative paths. The
- * intentionally conservative character set avoids quoted Git patch paths and
- * option-looking test targets until the runner grows a reviewed policy for them.
- */
-export function isSafeRepoRelativePath(value: unknown): value is string {
-  if (typeof value !== 'string' || value.length === 0 || value.length > 512) return false;
-  if (isAbsolute(value) || /^[A-Za-z]:/.test(value) || value.startsWith('//')) return false;
-  if (value.includes('\\') || value.includes('\0') || /[\r\n\t]/.test(value)) return false;
-  const segments = value.split('/');
-  if (segments.some((segment) => segment === '' || segment === '.' || segment === '..')) return false;
-  if (segments.some((segment) => segment.toLowerCase() === '.git')) return false;
-  return segments.every((segment) => SAFE_PATH_SEGMENT.test(segment));
-}
-
 function validateSafePaths(errors: string[], paths: string[], label: string): string[] {
   const safe: string[] = [];
   paths.forEach((path, index) => {
@@ -157,85 +144,6 @@ function validateSafePaths(errors: string[], paths: string[], label: string): st
     }
   });
   return safe;
-}
-
-function sameStringSet(left: string[], right: string[]): boolean {
-  return left.length === right.length && left.every((value) => right.includes(value));
-}
-
-function sameHunk(left: TaskPatchHunk, right: TaskPatchHunk): boolean {
-  return left.path === right.path
-    && left.oldStart === right.oldStart
-    && left.oldLines === right.oldLines
-    && left.newStart === right.newStart
-    && left.newLines === right.newLines;
-}
-
-function parsePatchContent(errors: string[], content: string, label: string): ParsedPatch {
-  const files: string[] = [];
-  const hunks: TaskPatchHunk[] = [];
-  let currentPath: string | undefined;
-
-  if (!content.endsWith('\n')) errors.push(`${label}.content must end with a newline`);
-  if (/^(?:GIT binary patch|Binary files )/m.test(content)) {
-    errors.push(`${label}.content must not contain a binary patch`);
-  }
-  if (/^(?:rename|copy) (?:from|to) /m.test(content)) {
-    errors.push(`${label}.content must not contain rename or copy metadata`);
-  }
-  if (/^(?:old mode|new mode) /m.test(content)) {
-    errors.push(`${label}.content must not contain mode changes`);
-  }
-  for (const match of content.matchAll(/^(?:new|deleted) file mode (\S+)$/gm)) {
-    if (match[1] !== '100644' && match[1] !== '100755') {
-      errors.push(`${label}.content has an unsupported file mode: ${match[1]}`);
-    }
-  }
-
-  for (const line of content.split('\n')) {
-    if (line.startsWith('diff --git ')) {
-      const match = /^diff --git a\/(\S+) b\/(\S+)$/.exec(line);
-      if (!match || match[1] !== match[2] || !isSafeRepoRelativePath(match[1])) {
-        errors.push(`${label}.content has an unsafe or unsupported diff header: ${line}`);
-        currentPath = undefined;
-        continue;
-      }
-      currentPath = match[1];
-      files.push(currentPath);
-      continue;
-    }
-
-    if (line.startsWith('--- ') || line.startsWith('+++ ')) {
-      const side = line.slice(4).split('\t', 1)[0];
-      if (side === '/dev/null') continue;
-      const expectedPrefix = line.startsWith('--- ') ? 'a/' : 'b/';
-      const path = side.startsWith(expectedPrefix) ? side.slice(2) : '';
-      if (!currentPath || path !== currentPath || !isSafeRepoRelativePath(path)) {
-        errors.push(`${label}.content has an unsafe or mismatched file header: ${line}`);
-      }
-      continue;
-    }
-
-    if (line.startsWith('@@')) {
-      const match = /^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@(?: .*)?$/.exec(line);
-      if (!match || !currentPath) {
-        errors.push(`${label}.content has an unsupported hunk header: ${line}`);
-        continue;
-      }
-      hunks.push({
-        path: currentPath,
-        oldStart: Number(match[1]),
-        oldLines: match[2] === undefined ? 1 : Number(match[2]),
-        newStart: Number(match[3]),
-        newLines: match[4] === undefined ? 1 : Number(match[4]),
-      });
-    }
-  }
-
-  if (files.length === 0) errors.push(`${label}.content must contain at least one Git diff`);
-  if (hunks.length === 0) errors.push(`${label}.content must contain at least one hunk`);
-  if (new Set(files).size !== files.length) errors.push(`${label}.content must not repeat a diff path`);
-  return { files, hunks };
 }
 
 function validateDeclaredHunk(
@@ -325,13 +233,17 @@ function validatePatch(
   }
 
   if (content !== undefined) {
-    const parsed = parsePatchContent(errors, content, label);
-    if (!sameStringSet(touchedFiles, parsed.files)) {
+    const parsed = validateTaskSuccessDiffContent(content, label);
+    errors.push(...parsed.errors);
+    if (parsed.parsed !== null && !sameStringSet(touchedFiles, parsed.parsed.files)) {
       errors.push(`${label}.touchedFiles must exactly match the patch diff paths`);
     }
     if (
-      declaredHunks.length !== parsed.hunks.length
-      || !declaredHunks.every((hunk, index) => sameHunk(hunk, parsed.hunks[index]))
+      parsed.parsed !== null
+      && (
+        declaredHunks.length !== parsed.parsed.hunks.length
+        || !declaredHunks.every((hunk, index) => sameTaskPatchHunk(hunk, parsed.parsed!.hunks[index]))
+      )
     ) {
       errors.push(`${label}.hunks must exactly match the patch hunk headers`);
     }
@@ -606,11 +518,8 @@ function validateTaskRecord(
   }
 
   if (promptText !== undefined) {
-    const lower = promptText.toLowerCase();
     for (const path of [...patchPaths, ...judgePaths]) {
-      const pathLower = path.toLowerCase();
-      const baseLower = basename(path).toLowerCase();
-      if (lower.includes(pathLower) || lower.includes(baseLower)) {
+      if (textMentionsRepoRelativePath(promptText, path)) {
         errors.push(`${label}.task.text exposes hidden file evidence: ${path}`);
       }
     }
