@@ -7,10 +7,14 @@ The canonical phase plan is
 [`docs/plans/current-roadmap.md`](docs/plans/current-roadmap.md):
 
 - completed: roadmap reconciliation and claim-registry integrity;
-- implemented substrate: executable five-control task qualification;
-- active: candidate generation and real task-set qualification;
-- implemented experiment core: evidence-anchored, validity-aware reranking;
-- next research phase: longitudinal/downstream evaluation of that core;
+- implemented substrate: draft generation, five-control task qualification, and
+  full-funnel retained qualification;
+- active: curator review and real task-set qualification;
+- implemented synthetic plumbing: evidence-anchored reranking, longitudinal
+  controls, blinded context arms, and the promotion protocol;
+- next evidence phase: frozen retained preregistration and paired downstream
+  agent/model runs;
+- gated phase: default-off runtime design only after valid retained evidence;
 - later: benchmark-gated hierarchy and diversity experiments;
 - optional: narrow product release after licensing and release gates.
 

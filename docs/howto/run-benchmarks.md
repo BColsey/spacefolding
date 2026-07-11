@@ -1,7 +1,7 @@
 ---
 title: Run Benchmarks
-description: How to run Spacefolding quality gates, retrieval benchmarks, acceptance checks, and claim protocols.
-last_updated: 2026-07-10
+description: How to run Spacefolding quality gates, task qualification, context experiments, and claim protocols.
+last_updated: 2026-07-11
 review_schedule: quarterly
 owner: maintainers
 doc_type: howto
@@ -26,15 +26,48 @@ npm test
 benchmark-only research modules, which are intentionally outside the product
 build configuration.
 
-## Qualify Executable Task Contracts
+## Run The Task-Success Qualification Pipeline
 
-Task-success datasets must pass strict schema validation and the five-control
-matrix before they can be used for agent/context comparisons:
+This four-stage pipeline creates evidence candidates, but no stage by itself
+establishes agent quality.
+
+### 1. Generate curator drafts
 
 ```bash
-npm run benchmark:qualify-task-success -- \
-  --dataset /absolute/path/task-success-dataset.json \
-  --pretty
+npm run benchmark:generate-task-success-drafts -- \
+  --repo /absolute/path/to/repository \
+  --output /tmp/task-success-drafts.json \
+  --max-commits 200 \
+  --limit 50 \
+  --min-files 1 \
+  --max-files 5
+```
+
+The generator accepts `--include-tests` when test-file changes are intentionally
+in scope. It writes only under `/tmp`, refuses to overwrite, excludes unsupported
+commits, and emits its exclusion counts.
+
+The output is deliberately **not** a `TaskSuccessDataset`. Every candidate is a
+draft with placeholders. A curator must supply an explicit wrong patch and a
+deterministic judge, then review task text, both patches, judge scope, history,
+hidden evidence, and the future context corpus for contamination. Do not feed a
+draft directly to qualification or an agent.
+
+### 2. Build the strict curated dataset
+
+Convert only reviewed drafts to the strict contract described in the
+[task-success executable contract](../plans/task-success-verifier-design.md).
+There is no automatic conversion command because wrong-patch construction,
+judge selection, and contamination decisions require curator accountability.
+
+No real curated task-success set is currently shipped by this repository.
+
+### 3. Qualify every curated task
+
+```bash
+npm run --silent benchmark:qualify-task-success -- \
+  --dataset /tmp/curated-task-success.json \
+  --pretty > /tmp/task-success-qualification.json
 ```
 
 The command emits one JSON report. Exit `0` is accepted, `1` rejected, `2`
@@ -43,9 +76,99 @@ remain in the report and are never scored as success. Scoped Node-test judges
 require exact Node `22.17.0`; deterministic file assertions use the same
 five-control qualification pipeline.
 
-The local runner is for operator-trusted repositories, not hostile code. Read
-the [task-success executable contract](../plans/task-success-verifier-design.md)
-before adding a dataset or judge.
+The local runner is for operator-trusted repositories, not hostile code.
+
+### 4. Retain the full qualification funnel
+
+```bash
+npm run benchmark:retain-task-success -- \
+  --dataset /tmp/curated-task-success.json \
+  --qualification-report /tmp/task-success-qualification.json \
+  --qualified-dataset-out /tmp/qualified-task-success.json \
+  --ledger-out /tmp/task-success-qualification-ledger.json \
+  --manifest-out /tmp/task-success-qualification-manifest.json
+```
+
+The ledger records every declared source task and outcome, including tasks left
+unrun after an early stop. Exit `0` means the artifacts were written; `1` means
+an output already exists; `2` means invalid inputs or no publishable retained
+tasks; and `3` means writing failed. Use `--force` only when intentionally
+replacing all named output artifacts.
+
+If no task is accepted or any safety violation occurs, the command writes the
+full ledger plus an explicit abort manifest, writes **no** qualified
+`TaskSuccessDataset`, and exits nonzero. The manifest always carries
+`empiricalClaimMade: false`.
+
+## Run Longitudinal Validity Plumbing
+
+With a versioned longitudinal input prepared outside the claim registry:
+
+```bash
+npm run benchmark:evaluate-validity-longitudinal -- \
+  --input /tmp/longitudinal-validity-input.json \
+  --out /tmp/longitudinal-validity-report.json
+```
+
+Exit `0` means the encoded controls passed, `1` a control failed, `2` the input
+was invalid, `3` the output path was invalid, and `4` writing failed. The CLI
+refuses to overwrite unless `--force` is supplied and refuses to write reports
+under `benchmarks/claims/`. Before writing, it replays and validates the report
+against the exact input object. Keep that input with any retained report: the
+standalone self-consistency validator cannot authenticate a source input, and
+the unkeyed digests are not signatures or trusted-time attestations.
+
+The evaluator exercises base, validity-aware, absent-anchors,
+shuffled-observations, future-anchor-replay, repeated-execution, and stale/current
+controls. Its report fixes `empiricalClaimMade: false`. Passing synthetic or
+structural controls is not a real-data retrieval or task-success result.
+
+## Materialize Context Arms
+
+`benchmarks/context-arms/index.ts` is currently an importable dry-run library,
+not a CLI. Do not invent a command or imply that it invokes an agent. Verify its
+current contract with:
+
+```bash
+npx vitest run tests/context-arms.test.ts
+```
+
+The library returns two deliberately separate objects:
+
+- `agentPayloads` contains only a public task projection and selected path/text
+  context. These index-aligned payloads contain no arm labels.
+- `evaluatorAudit` contains arm labels, hidden-scope exclusions, identities,
+  hashes, diagnostics, and control metadata. Never send this object to an agent
+  or model.
+
+Corpus-entry `blobSha256` values detect text inconsistency only. They do not
+authenticate that a path contains that text at the declared Git revision. The
+trusted evaluator must build entries from immutable Git blobs and retain that
+external path/revision provenance; do not accept caller-self-attested entries as
+claim evidence.
+
+The audit has `dryRun: true` and `empiricalClaimMade: false`; no agent/model run
+or production context integration exists.
+
+## Evaluate Promotion Protocol Eligibility
+
+After a preregistration and paired outcomes have actually been frozen and
+retained, evaluate the exact input with:
+
+```bash
+npm run benchmark:promotion-gate -- \
+  --input /tmp/promotion-gate-input.json \
+  --out /tmp/promotion-gate-report.json
+```
+
+Exit `0` is `eligible`, `1` is `hold`, `2` is invalid input, `3` is an invalid
+output path, and `4` is a write failure. The CLI refuses claim-registry output
+paths and will not overwrite without `--force`.
+
+`eligible` means only that the supplied artifacts satisfy the encoded protocol.
+Every report fixes `empiricalClaimMade: false`; eligibility is not a quality,
+novelty, outperformance, or runtime-promotion claim. No real frozen input or
+paired agent/model outcome is currently provided by the repository.
 
 ## Run Ranking Evaluation
 

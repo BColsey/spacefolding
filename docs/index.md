@@ -1,7 +1,7 @@
 ---
 title: Documentation Index
 description: A task-oriented map of Spacefolding documentation.
-last_updated: 2026-07-10
+last_updated: 2026-07-11
 review_schedule: quarterly
 owner: maintainers
 doc_type: reference
@@ -31,7 +31,7 @@ Start here when you know what you want to do but not which file has the answer.
 | Look up MCP tools. | [MCP tools reference](./reference/mcp-tools.md) |
 | Tune environment variables. | [Configuration reference](./configuration.md) |
 | Review the code layout. | [Architecture reference](./reference/architecture.md) |
-| Run quality, benchmark, and claim-protocol gates. | [Run benchmarks](./howto/run-benchmarks.md) |
+| Generate drafts, retain qualification, or run longitudinal/promotion plumbing. | [Run benchmarks](./howto/run-benchmarks.md) |
 
 ## Documentation Sets
 
@@ -42,7 +42,7 @@ Start here when you know what you want to do but not which file has the answer.
 ### How-To Guides
 
 - [Claude Code integration](./integration-guide.md) - Configure Spacefolding as an MCP server for Claude Code.
-- [Run benchmarks](./howto/run-benchmarks.md) - Build, test, run retrieval acceptance checks, and validate claim manifests.
+- [Run benchmarks](./howto/run-benchmarks.md) - Build, test, generate curator drafts, retain qualification, and run benchmark protocol CLIs.
 
 ### Reference
 
@@ -64,8 +64,8 @@ Research handoffs live under `docs/`; benchmark result snapshots live under
 docs:
 
 - [Current roadmap](./plans/current-roadmap.md)
-- [Task-success executable contract](./plans/task-success-verifier-design.md) - implemented qualification substrate and remaining evidence gates.
-- [Validity-aware temporal context](./plans/validity-aware-context-design.md) - implemented benchmark-only reranker core and pending longitudinal evaluation.
+- [Task-success executable contract](./plans/task-success-verifier-design.md) - implemented draft/verifier/retention substrate and pending real curation and qualification.
+- [Validity-aware temporal context](./plans/validity-aware-context-design.md) - implemented benchmark-only reranker, longitudinal, context-arm, and promotion plumbing; real downstream evidence remains pending.
 - [Research handoff](./RESEARCH-HANDOFF.md)
 - [Claims index](../CLAIMS.md) - live index of falsifiable context-management claims with pre-registered kill criteria.
 - [Frozen retrieval claim (Paper #1)](../benchmarks/FROZEN-CLAIM.md) - structural hybrid scoped to django+typescript; fails rust; no universal winner.
@@ -76,6 +76,11 @@ docs:
 - [Held-out datasets](../benchmarks/HELDOUT.md)
 - [Large repository held-out snapshot](../benchmarks/LARGE-REPO-HELDOUT.md)
 - [Academic comparison](../benchmarks/ACADEMIC-COMPARISON.md)
+
+The new longitudinal, context-arm, and promotion artifacts are synthetic
+benchmark plumbing with `empiricalClaimMade: false`. The repository currently
+contains no real curated task-success set, paired agent/model run, production
+validity-aware integration, or new novelty/outperformance result.
 
 Historical plans and benchmark snapshots retained for traceability:
 

@@ -1,8 +1,8 @@
 # Task-Success Executable Contract
 
-> **Status:** benchmark substrate implemented 2026-07-10; real candidate
-> generation and qualification remain pending. This contract does not claim that
-> Spacefolding improves agent pass@1.
+> **Status:** verifier, commit-draft generation, and retained-qualification
+> plumbing implemented 2026-07-11; real curator review and qualification remain
+> pending. This contract does not claim that Spacefolding improves agent pass@1.
 
 ## Decision
 
@@ -14,6 +14,10 @@ deterministic judge contracts:
 
 This phase does not call an LLM agent. It determines whether tasks are isolated,
 reproducible, and capable of distinguishing the historical bug from its gold fix.
+
+Commit-derived generation produces curator inputs, not executable tasks. A draft
+cannot cross into qualification until a human curator supplies an explicit wrong
+patch and deterministic judge and reviews contamination.
 
 ## Why This Comes First
 
@@ -84,6 +88,36 @@ runner uses a POSIX process group, timeout, TERM/KILL drain, and post-exit group
 confirmation. Random repository and HOME/TMP paths are normalized out of the
 structured event digest.
 
+## Commit-Draft Boundary
+
+The draft generator scans single-parent commits, derives an exact parent/fix
+identity and gold patch, records exclusion counts, and emits placeholders for
+the fields that cannot be inferred safely:
+
+```bash
+npm run benchmark:generate-task-success-drafts -- \
+  --repo /absolute/path/to/repository \
+  --output /tmp/task-success-drafts.json \
+  --max-commits 200 \
+  --limit 50 \
+  --min-files 1 \
+  --max-files 5
+```
+
+The output is intentionally a `task-success-commit-draft`, not a
+`TaskSuccessDataset`. The command writes only under `/tmp` and refuses to
+overwrite an existing file. Before conversion, the curator must:
+
+1. supply a cleanly applicable, explicit wrong patch;
+2. supply a deterministic Node-test or file-assertion judge;
+3. review task text for touched-file, symbol, answer, and historical leakage;
+4. review gold/wrong patches, judge scope, hidden evidence, and corpus material
+   for contamination; and
+5. reject ambiguous, trivial, non-reproducible, or unsafe candidates.
+
+Generation never certifies a task, and there is no generated real curated set in
+the repository.
+
 ## File Assertion Policy
 
 File assertions use strict AND semantics and support bounded `exists`,
@@ -128,6 +162,26 @@ Run qualification with:
 npm run benchmark:qualify-task-success -- --dataset /absolute/path/tasks.json
 ```
 
+After capturing the exact qualification report, retain the qualified dataset and
+complete outcome ledger with:
+
+```bash
+npm run benchmark:retain-task-success -- \
+  --dataset /tmp/curated-task-success.json \
+  --qualification-report /tmp/task-success-qualification.json \
+  --qualified-dataset-out /tmp/qualified-task-success.json \
+  --ledger-out /tmp/task-success-qualification-ledger.json \
+  --manifest-out /tmp/task-success-qualification-manifest.json
+```
+
+Retention cross-checks exact source bytes and report identities. The ledger has
+one entry for every declared source task, including accepted, rejected,
+input-invalid, indeterminate, safety-violation, and tasks left unrun after an
+early stop. If zero tasks are accepted or any safety violation occurs, the CLI
+publishes the full ledger and explicit abort manifest, publishes **no** qualified
+`TaskSuccessDataset`, and exits nonzero. A successful manifest still states
+`empiricalClaimMade: false`; retaining tasks is not an agent-quality result.
+
 ## Trust Boundary
 
 This is not a hostile-code sandbox. Operator-trusted code can still access the
@@ -146,13 +200,16 @@ ignored/generated mutation, repeatability, and dirty-source preservation.
 
 Still required before an agent-quality claim:
 
-1. commit-derived candidate generation;
-2. a curated real task set with retained qualification funnel;
-3. calibration/holdout split and minimum detectable effect;
-4. contamination diagnostics and retained report hashes;
-5. explicit context arms with self-search controlled;
-6. machine-derived verdict under pre-registered superiority/non-inferiority and
-   patch-locality gates.
+1. curator-owned wrong patches, judges, and contamination decisions for real
+   commit-derived drafts;
+2. a real task set with a retained, unsuppressed qualification funnel;
+3. a frozen calibration/holdout split and minimum detectable effects;
+4. retained preregistration, contamination diagnostics, report hashes, and
+   artifact custody;
+5. actual paired agent/model executions using blinded context payloads, with
+   self-search fixed by the protocol; and
+6. a machine-derived verdict under pre-registered superiority/non-inferiority
+   and patch-locality gates.
 
 ## Implementation Boundary And Rollback
 

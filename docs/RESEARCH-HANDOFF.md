@@ -4,16 +4,27 @@
 > handoff so a new session/person can pick up the research without re-deriving it.
 > **Read this first,** then follow the index to the detailed artifacts.
 
-> **2026-07-10 current-state update:** this document now preserves the historical
+> **2026-07-11 current-state update:** this document now preserves the historical
 > research arc; roadmap authority moved to
 > [`docs/plans/current-roadmap.md`](plans/current-roadmap.md). Claim-registry
 > integrity is implemented and enforced in CI. The task-success substrate now
 > includes independent disposable clones, authoritative judges, checkout
-> attestation, and five-control qualification. The deterministic validity-aware
-> reranker core is also implemented as a benchmark-only experiment. Candidate
-> generation, a real qualified task set, longitudinal evaluation, and a
-> pre-registered holdout gate remain pending; no quality claim exists. This
-> update supersedes the historical branch/status and next-step snapshots below.
+> attestation, five-control qualification, commit-draft generation, and retained
+> qualification ledgers. The deterministic validity-aware reranker,
+> longitudinal evaluator, blinded context-arm materializer, and promotion gate
+> are implemented as synthetic benchmark plumbing. Real curator review, a real
+> qualified task set, frozen retained preregistration, paired agent/model runs,
+> and production integration remain absent; no new quality, novelty, or
+> outperformance claim exists. This update supersedes the historical
+> branch/status and next-step snapshots below.
+
+> **Research-transfer boundary:** [RaMem](https://arxiv.org/abs/2606.22844),
+> [LongMemEval-V2](https://arxiv.org/abs/2605.12493),
+> [ContextBench](https://arxiv.org/abs/2602.05892),
+> [STALE](https://arxiv.org/abs/2605.06527), and
+> [Temporal Validity / MemStrata](https://arxiv.org/abs/2606.26511) motivate the
+> current hypothesis and controls. Their reported results do not transfer to
+> Spacefolding or prove a coding-agent outcome here.
 
 ## TL;DR — where things stand
 
@@ -112,19 +123,27 @@ new program makes that the contribution. See the companion program doc.
 
 1. **Read** [`docs/plans/current-roadmap.md`](plans/current-roadmap.md) and the
    active [`task-success executable contract`](plans/task-success-verifier-design.md).
-2. **Generate and qualify a real task set** with the implemented task-success
-   substrate. Retain rejected, invalid, and indeterminate tasks; do not filter
-   the qualification funnel to accepted tasks.
-3. **Paper #2 is done** — compression-losslessness (verdict DEBUNK; 4/15 KILL cells),
+2. **Curate and qualify real tasks:** use the draft generator, then supply an
+   explicit wrong patch and deterministic judge and review task/patch/judge/
+   corpus contamination. Retain every outcome and early-stop entry. Zero
+   accepted tasks or any safety violation must produce only the full ledger and
+   abort manifest—never a qualified dataset.
+3. **Freeze retained preregistration:** bind calibration/holdout identities,
+   MDEs, gate thresholds, model/agent identity, budgets, controls, seeds, and
+   artifact custody before outcomes.
+4. **Run paired downstream arms:** keep blinded `agentPayloads` separate from the
+   evaluator-only audit, retain all failures/costs/locality outcomes, and pass
+   the exact retained inputs through the promotion protocol.
+5. **Design runtime integration only after evidence:** `eligible` is protocol
+   eligibility, not empirical success. A valid retained result is a prerequisite
+   to a separate default-off, non-destructive runtime design.
+6. **Paper #2 is done** — compression-losslessness (verdict DEBUNK; 4/15 KILL cells),
    recorded in `benchmarks/claims/compression-losslessness.json` with narrative
    companion `benchmarks/COMPRESSION-CLAIM.md`; the v1 cross-compressor pilot (gpt2)
    generalizes the debunk. Reranker-reliability was the *original* Paper #2
    candidate, **superseded and never run** (see `CLAIMS.md`).
-4. For each target: **operationalize on the harness → realism gate → honest result.**
-5. Build the longitudinal evaluator described in
-   [`validity-aware-context-design.md`](plans/validity-aware-context-design.md),
-   then compare downstream context arms on a frozen holdout.
-6. **Optional release track:** the historical `quality-then-publish` work was
+7. For each target: **operationalize on the harness → realism gate → honest result.**
+8. **Optional release track:** the historical `quality-then-publish` work was
    merged. Evaluate current `main` against the release and licensing gates in
    `docs/plans/current-roadmap.md`; do not publish from the old branch snapshot.
 
@@ -136,6 +155,18 @@ new program makes that the contribution. See the companion program doc.
 - `docs/plans/task-success-verifier-design.md` — active executable-contract design.
 - `docs/plans/validity-aware-context-design.md` — active experimental R5 design.
 - `docs/plans/2026-06-26-meta-evaluation-program.md` — historical program record that established the research-first direction.
+
+**Current benchmark protocol plumbing (no empirical claim)**
+
+- [`benchmarks/task-success/generate-commit-drafts.ts`](../benchmarks/task-success/generate-commit-drafts.ts) — commit-derived curator drafts, not executable tasks.
+- [`benchmarks/task-success/retain-qualified.ts`](../benchmarks/task-success/retain-qualified.ts) — exact-source retention CLI and full outcome/abort artifacts.
+- [`benchmarks/validity-aware/longitudinal-evaluator.ts`](../benchmarks/validity-aware/longitudinal-evaluator.ts) — synthetic longitudinal controls and canonical reports.
+- [`benchmarks/context-arms/index.ts`](../benchmarks/context-arms/index.ts) — dry-run payload/audit materializer with no CLI or model invocation.
+- [`benchmarks/promotion-gate/cli.ts`](../benchmarks/promotion-gate/cli.ts) — protocol-eligibility evaluator; `eligible` is not an empirical conclusion.
+
+These manifests, audits, and reports use `empiricalClaimMade: false` where the
+schema provides the field. No real curated set or paired agent/model report is
+included.
 
 **Strategic / design**
 - `docs/plans/2026-06-24-quality-then-publish-design.md` — the (held) publish design.

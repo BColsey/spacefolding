@@ -5,6 +5,32 @@ All notable changes to Spacefolding are documented here. This project adheres to
 
 ## [Unreleased]
 
+### Evidence-pipeline plumbing (2026-07-11)
+
+- Added commit-derived task-success draft generation. Drafts bind parent/fix
+  revisions and gold patches but require curator-owned wrong patches,
+  deterministic judges, and contamination review before they can become strict
+  task datasets.
+- Added retained qualification ledgers and manifests. Every source task and
+  outcome remains visible; zero accepted tasks or any safety violation produces
+  the full ledger plus an abort manifest, no qualified dataset, and a non-zero
+  exit.
+- Added the longitudinal validity evaluator, dry-run context-arm materializer,
+  and promotion-gate CLI. Agent payloads are separated from evaluator audits,
+  and promotion `eligible` means protocol eligibility only.
+- Added npm scripts and runnable documentation for draft generation,
+  qualification retention, longitudinal evaluation, and promotion checks. The
+  context-arm surface remains an importable library and has no CLI.
+- Hardened benchmark credibility checks: grep comparisons now require identical
+  finite task evidence, compression verdicts require the exact LLMLingua-2
+  realism path and a retained 15-cell aggregate specification, and completed
+  claims surface unretained-evidence diagnostics.
+
+All new manifests, audits, and reports use `empiricalClaimMade: false` where
+defined. This plumbing includes no real curated task set, real longitudinal or
+paired agent/model run, production integration, or new novelty/outperformance
+claim.
+
 ### Executable task qualification (2026-07-10)
 
 - Added a strict benchmark-only task schema, bounded shell-free process runner,

@@ -1,6 +1,6 @@
 # Current Roadmap
 
-> **Status:** active as of 2026-07-10. This is the sole implementation-order
+> **Status:** active as of 2026-07-11. This is the sole implementation-order
 > authority. Root-level `NEXT-*` and `IMPLEMENTATION-PLAN.md` files are
 > compatibility pointers; dated plans are historical records.
 
@@ -16,6 +16,12 @@ structural retrieval, inspectable context packs, commit-derived evaluation,
 contamination controls, strong lexical baselines, paired confidence intervals,
 realism gates, and published negative results. New mechanisms remain experiments
 until a pre-registered downstream gate supports a scoped claim.
+
+The candidate generator, qualification-retention pipeline, longitudinal
+evaluator, context-arm materializer, and promotion gate are now implemented as
+benchmark plumbing. Their draft, manifest, audit, and report outputs do not
+establish a real-data result. Where an artifact carries the field, it is fixed
+to `empiricalClaimMade: false`.
 
 ## Planning Authority
 
@@ -34,16 +40,28 @@ until a pre-registered downstream gate supports a scoped claim.
 | R3.1 documentation authority | complete | `7b242c9` |
 | R3.2 claim-registry integrity | complete | `7b242c9` |
 | R4.1 task schema and strict validation | complete | `769d3a4`, `f7b9fa9` |
-| R4.2 commit-derived candidate generation | **pending** | no generator exists yet |
+| R4.2 commit-derived candidate drafts | complete plumbing | generator emits drafts with curator-required placeholders; no curated set exists |
 | R4.3 bounded process execution | complete core | `6e8336e`, `f7b9fa9`, `843180e` |
 | R4.3 independent clone isolation and checkout attestation | complete core | `4dade2f`, `f7b9fa9`, `7d1ae22` |
 | R4.4 authoritative Node/file judges | complete core | `843180e` |
 | R4.5 five-control qualification and JSON CLI | complete core | `9d77f4c` |
+| R4.5 retained qualification ledger | complete plumbing | records every source task and aborts publication on zero accepted tasks or any safety violation |
 | R4.6 real qualified task set and claim registration | **pending/gated** | requires retained real-data evidence |
 | R5.1 deterministic anchors, conditions, and bounded reranking | complete experimental core | `fa76604` |
-| R5.2 longitudinal evaluator and downstream context-arm experiment | **pending** | no claim-valid run exists |
+| R5.2 longitudinal evaluator | complete synthetic plumbing | no real longitudinal dataset or claim-valid run exists |
+| R5.2 downstream context arms | complete dry-run library plumbing | no context-arm CLI and no agent/model run exists |
+| R5.2 promotion gate | complete synthetic protocol plumbing | `eligible` means protocol eligibility only; no promotion evidence exists |
 | R5.3 runtime storage/context-pack integration | **not started/gated** | requires a positive R5 result |
 | R6 hierarchy, diversity, and graph experiments | deferred | one-at-a-time after R5 |
+
+## Current Evidence Boundary
+
+As of 2026-07-11, the repository has no real curated task-success set, frozen
+retained holdout, longitudinal real-data report, paired agent/model run, or
+production validity-aware integration. It therefore makes no new claim of
+novelty, general context-management superiority, or outperformance. Synthetic
+fixtures and unit tests validate protocol behavior only; their results must not
+be reported as application performance.
 
 ## R4 — Turn The Verifier Into Real Evidence
 
@@ -51,6 +69,8 @@ until a pre-registered downstream gate supports a scoped claim.
 
 The benchmark-only verifier now provides:
 
+- commit-derived **draft** generation with exact parent/fix revisions, derived
+  gold patches, exclusion counts, and mandatory curator placeholders;
 - a versioned task schema with exact base revision, gold and wrong patches,
   hidden-evidence declarations, judge policy, and bounded execution metadata;
 - a fresh independent `git clone --no-hardlinks` for every control, with a
@@ -67,6 +87,9 @@ The benchmark-only verifier now provides:
   wrong patch fails, and repeated gold agrees;
 - result classes and process exits: accepted `0`, rejected `1`, input-invalid
   `2`, indeterminate `3`, and safety-violation `4`.
+- retained qualification artifacts that bind source hashes, preserve a ledger
+  row for every task and outcome, and publish the accepted-task dataset only
+  when at least one task is accepted and no safety violation occurred.
 
 Run a schema-valid dataset with:
 
@@ -87,17 +110,21 @@ or microVM backend.
 
 ### Remaining R4 Work
 
-1. Generate commit-derived candidates with parent revision, gold patch, touched
-   hunks, explicit wrong-patch input, and judge placeholders. Generation must not
-   certify tasks.
-2. Curate judges and qualify a real calibration set. Retain accepted, rejected,
-   input-invalid, indeterminate, and safety results without survivorship
-   filtering.
-3. Freeze a holdout split, minimum detectable effect, contamination checks,
-   report hashes, and artifact-retention rules.
-4. Add agent/context arms only after the task set passes qualification.
+1. Curators must review every generated draft, supply an explicit wrong patch
+   and deterministic judge, and perform task-text, patch, judge, history, and
+   corpus contamination review. A generated draft is not a
+   `TaskSuccessDataset` and cannot be qualified directly.
+2. Qualify a real calibration set and retain the complete funnel: accepted,
+   rejected, input-invalid, indeterminate, safety-violation, and unrun outcomes.
+   The retention ledger must not apply survivorship filtering.
+3. Treat zero accepted tasks and every safety violation as an explicit abort:
+   retain the full ledger and abort manifest, publish no qualified dataset, and
+   return a non-zero process exit.
+4. Freeze a retained calibration/holdout split, minimum detectable effects,
+   contamination decisions, artifact hashes, and custody rules before outcomes.
 5. Register an R4/R5 claim only when its verdict is machine-derivable from
-   retained evidence. Verifier infrastructure by itself is not a quality claim.
+   retained real evidence. Verifier infrastructure by itself is not a quality
+   claim.
 
 R4 exits when a real task set is reproducibly qualified, invalid tasks are
 retained and explained, the live source remains unchanged across all outcomes,
@@ -105,19 +132,45 @@ and no hidden judge or patch evidence reaches future agent prompts.
 
 ## R5 — Evaluate Validity-Aware Temporal Context
 
-### Landed Experimental Core
+### Landed Experimental And Protocol Core
 
 The benchmark-only R5 slice records versioned evidence anchors, derives recall
 conditions deterministically, and re-ranks only a locked top-N pool. It preserves
 base scores and object identity, treats future evidence as absent during replay,
 honors explicit invalidation, and has a true `enabled: false` identity rollback.
 
-The design is informed by
-[RaMem](https://arxiv.org/abs/2606.22844) and
-[LongMemEval-V2](https://arxiv.org/abs/2605.12493). Their results motivate the
-hypothesis; they do not establish transfer to coding agents or Spacefolding.
+The longitudinal evaluator now exercises base, validity-aware, absent-anchors,
+shuffled-observations, future-anchor-replay, and repeated-execution arms, plus
+stale/current positive controls. Its reports are synthetic benchmark plumbing with
+`empiricalClaimMade: false`; no real longitudinal dataset has been evaluated.
 
-### Next R5 Experiment
+The context-arm library materializes blinded, byte-budgeted agent payloads for
+no-context, lexical, structural, validity-aware, shuffled, and wrong controls.
+It keeps agent payloads separate from evaluator-only arm labels, hidden evidence,
+diagnostics, hashes, and control metadata. Only `agentPayloads` may cross the
+agent boundary; `evaluatorAudit` must remain with the evaluator. The library is
+a dry-run surface and intentionally has no CLI or model invocation.
+
+The promotion evaluator accepts frozen protocol inputs and derives `eligible`,
+`hold`, or `invalid` under paired confidence-interval gates. Every report fixes
+`empiricalClaimMade: false`. An `eligible` decision means only that the supplied
+artifacts satisfy the encoded promotion protocol; it is not a truth claim,
+runtime authorization, novelty result, or evidence that Spacefolding wins.
+
+### Primary Research Motivation
+
+The hypothesis and control design are motivated by primary research on
+contextual reinstatement and validity-aware recall
+([RaMem](https://arxiv.org/abs/2606.22844)), longitudinal environment experience
+([LongMemEval-V2](https://arxiv.org/abs/2605.12493)), process-oriented coding
+context evaluation ([ContextBench](https://arxiv.org/abs/2602.05892)), stale
+implicit-conflict handling ([STALE](https://arxiv.org/abs/2605.06527)), and
+temporal validity/supersession ledgers
+([Temporal Validity / MemStrata](https://arxiv.org/abs/2606.26511)). These papers
+motivate mechanisms and controls only. Their reported results do not transfer to
+Spacefolding, its coding-agent setting, or its future benchmark outcomes.
+
+### Remaining R5 Evidence Work
 
 Build a longitudinal calibration/holdout dataset containing stale decisions,
 renamed or removed symbols, repeated failures, upgrades, branch changes,
@@ -129,18 +182,23 @@ environment gotchas, false premises, and interrupted workflows. Compare:
 - stale/current positive controls;
 - repeated deterministic execution.
 
-Then run downstream arms under the R4 verifier: no supplied context, FTS/BM25F,
-tunable agentic grep, current structural context, validity-aware context, oracle
-context, and wrong/shuffled context. Self-search must be either locked or exposed
-as an explicit baseline.
+After a real task set is qualified and frozen, run paired downstream arms under
+the R4 verifier. The implemented dry-run materializer covers no supplied context,
+lexical allowed-corpus context, current structural locked-pool context,
+validity-aware locked-pool context, and same-budget wrong/shuffled controls.
+Agentic grep, oracle context, or any self-search-capable arm requires an explicit
+additional protocol; it is not silently represented by the current library.
+The v1 materializer locks self-search to `none`.
 
 Pre-register a disjunctive gate before running: improve task success at bounded
 cost, or reduce context cost under a task-success non-inferiority margin, without
 regressing patch locality. Retrieval Hits@K alone cannot pass the gate.
 
-Only a positive holdout result authorizes a non-destructive runtime anchor
-storage/lifecycle design, context-pack diagnostics, and a production default-off
-flag. No database migration or runtime API change is authorized yet.
+Only retained paired holdout evidence that passes the frozen protocol may
+authorize a non-destructive runtime anchor storage/lifecycle design,
+context-pack diagnostics, and a production default-off flag. No database
+migration, runtime API change, model integration, or product default is
+authorized yet.
 
 ## R6 — Later One-Variable Experiments
 
@@ -154,14 +212,22 @@ After R5 evidence, test one mechanism at a time under the same downstream gate:
 
 ## Ordered Next Steps
 
-1. Implement R4.2 candidate generation.
-2. Curate and qualify a real task set; preserve the full qualification funnel.
-3. Freeze calibration/holdout statistics and evidence-retention rules.
-4. Implement the R5 longitudinal evaluator and controls.
-5. Run downstream context arms and derive a scoped verdict.
-6. Promote runtime anchors only if that verdict passes the pre-registered gate.
-7. Evaluate R6 mechanisms individually.
-8. Consider release after evidence, licensing, packaging, and audit gates pass.
+1. **Real curation and qualification:** generate drafts, supply curator-owned
+   wrong patches and judges, review contamination, qualify the real calibration
+   set, and retain every outcome and abort.
+2. **Frozen retained preregistration:** freeze the retained calibration/holdout
+   identities, minimum detectable effects, disjunctive gate, budgets, controls,
+   model/agent identity, seeds, and artifact custody before viewing outcomes.
+3. **Paired downstream runs:** run baseline and candidate arms on the same frozen
+   tasks, with blinded context payloads and evaluator audits kept separate;
+   retain outcomes, costs, locality, failures, and control results.
+4. **Evidence-gated runtime design:** only after a valid retained gate result,
+   design a default-off, non-destructive runtime anchor lifecycle with an explicit
+   rollback. Otherwise hold the mechanism at benchmark scope.
+
+R6 experiments and release work remain deferred until this sequence completes.
+Runnable benchmark commands are maintained in
+[`../howto/run-benchmarks.md`](../howto/run-benchmarks.md).
 
 ## Change Gates
 
