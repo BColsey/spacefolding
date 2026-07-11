@@ -618,6 +618,15 @@ function requireActiveDisposableWorktree(worktreePath: string): string {
   return canonical;
 }
 
+/**
+ * Resolve a runner-created checkout only while its disposable-clone callback
+ * is active. Consumers receive no mutation authority beyond the path itself;
+ * the registry remains module-private and is revoked before clone cleanup.
+ */
+export function resolveActiveDisposableWorktree(worktreePath: string): string {
+  return requireActiveDisposableWorktree(worktreePath);
+}
+
 export async function withDisposableWorktree<T>(
   repository: InspectedRepository,
   callback: (worktreePath: string) => Promise<T> | T,
