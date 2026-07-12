@@ -22,6 +22,7 @@
   <a href="#quick-start">Quick Start</a> |
   <a href="#how-it-works">How It Works</a> |
   <a href="#core-surfaces">Surfaces</a> |
+  <a href="#evidence-pipeline">Evidence Pipeline</a> |
   <a href="#large-repository-benchmarks">Benchmarks</a> |
   <a href="#documentation">Docs</a> |
   <a href="#development">Development</a>
@@ -37,8 +38,9 @@ Spacefolding has two roles:
   returns prompt-ready files, symbols, and snippets through CLI, MCP, and an
   optional web inspector.
 - As a **research instrument**, it is a realism-gated evaluation harness for
-  agent-context claims: commit-derived tasks, paired-bootstrap CIs,
-  symbol-removed ablations, positive controls, and explicit kill criteria.
+  agent-context claims: commit-derived drafts, five-control task qualification,
+  retained outcome ledgers, longitudinal controls, blinded context arms,
+  paired-bootstrap CIs, positive controls, and explicit promotion/kill criteria.
 
 The current strategic direction is research-first. The engine remains useful
 local infrastructure, but the defensible contribution is the methodology for
@@ -213,6 +215,81 @@ flowchart TB
 | Compression | Deterministic, local, OpenAI-compatible LLM, or LLMLingua providers |
 | Storage | SQLite persistence, FTS5, vector index cache, code symbols, and dependencies |
 | Integration | Docker, CLI, stdio/SSE MCP transport, web inspector, import/export |
+| Evaluation | Commit-derived drafts, executable qualification, retained ledgers, longitudinal controls, blinded context arms, and promotion gates |
+
+## Evidence Pipeline
+
+From a source checkout, Spacefolding includes a benchmark-only pipeline for
+testing whether a context strategy helps a coding agent without turning
+synthetic plumbing into a product claim:
+
+```text
+Git commits → curator drafts → executable qualification → retained evidence
+            → longitudinal controls → blinded context arms → promotion decision
+```
+
+Generate candidate drafts from an operator-trusted repository:
+
+```bash
+npm run benchmark:generate-task-success-drafts -- \
+  --repo "$PWD" \
+  --output /tmp/task-success-drafts.json \
+  --max-commits 200 \
+  --limit 50
+```
+
+Drafts cannot be qualified directly. A curator must supply an explicit wrong
+patch and deterministic judge, review contamination, and build a strict task
+dataset. Qualify and retain that complete funnel with:
+
+```bash
+npm run --silent benchmark:qualify-task-success -- \
+  --dataset /tmp/curated-task-success.json \
+  --pretty > /tmp/task-success-qualification.json
+
+npm run benchmark:retain-task-success -- \
+  --dataset /tmp/curated-task-success.json \
+  --qualification-report /tmp/task-success-qualification.json \
+  --qualified-dataset-out /tmp/qualified-task-success.json \
+  --ledger-out /tmp/task-success-qualification-ledger.json \
+  --manifest-out /tmp/task-success-qualification-manifest.json
+```
+
+The retention step preserves accepted, rejected, invalid, indeterminate,
+safety, and unrun outcomes. Zero accepted tasks or any safety violation writes
+the ledger and abort manifest but no qualified dataset.
+
+The next benchmark-only layers provide:
+
+| Layer | Current role |
+| --- | --- |
+| Longitudinal evaluator | Replays base, validity-aware, absent, shuffled, future-evidence, and repeatability controls against an exact input. |
+| Context-arm materializer | Produces byte-budgeted `agentPayloads` separately from the evaluator-only audit; it has no CLI or model invocation. |
+| Promotion gate | Evaluates paired holdout outcomes under frozen task-success, context-cost, and patch-locality thresholds. |
+
+Run the longitudinal and promotion CLIs after preparing their versioned inputs:
+
+```bash
+npm run benchmark:evaluate-validity-longitudinal -- \
+  --input /tmp/longitudinal-validity-input.json \
+  --out /tmp/longitudinal-validity-report.json
+
+npm run benchmark:promotion-gate -- \
+  --input /tmp/promotion-gate-input.json \
+  --out /tmp/promotion-gate-report.json
+```
+
+> **Evidence boundary.** These modules are experimental benchmark plumbing.
+> Their reports and audits use `empiricalClaimMade: false`; promotion
+> `eligible` means protocol eligibility only. The repository does not yet ship a
+> real curated task set, paired agent/model run, production validity-aware
+> integration, or evidence that Spacefolding outperforms other context systems.
+
+See [run benchmarks](docs/howto/run-benchmarks.md) for schemas, exit codes,
+trust boundaries, and the complete workflow. See the
+[current roadmap](docs/plans/current-roadmap.md) for the ordered real-evidence
+phase. These are repository-development commands; the published npm package
+intentionally excludes benchmark sources.
 
 ## Large Repository Benchmarks
 
@@ -252,6 +329,10 @@ criterion (typescript@10x, rust@2x/5x/10x). The narrative and the per-cell
 manifest live in
 [`benchmarks/COMPRESSION-CLAIM.md`](benchmarks/COMPRESSION-CLAIM.md) and
 [`benchmarks/claims/compression-losslessness.json`](benchmarks/claims/compression-losslessness.json).
+The retained aggregate specification covers the full 15-cell grid, but its 27
+raw `/tmp` evaluation artifacts are not retained in the repository. Claim
+registry integrity therefore passes with an explicit warning that the historical
+evidence is not certified.
 
 ### Structural vs keyword recall (secondary signal)
 
@@ -300,7 +381,7 @@ the full tables, commands, and caveats.
 | Understand executable task qualification. | [Task-success contract](docs/plans/task-success-verifier-design.md) |
 | Understand validity-aware temporal context. | [Validity-aware design](docs/plans/validity-aware-context-design.md) |
 | Review the historical research arc. | [Research handoff](docs/RESEARCH-HANDOFF.md) |
-| Run a realism-gated claim evaluation. | [Run benchmarks](docs/howto/run-benchmarks.md) |
+| Run task qualification, longitudinal controls, promotion gates, or a realism-gated claim evaluation. | [Run benchmarks](docs/howto/run-benchmarks.md) |
 | Understand the model. | [How Spacefolding works](docs/concepts/how-spacefolding-works.md) |
 | Tune retrieval behavior. | [Retrieval pipeline](docs/concepts/retrieval-pipeline.md) |
 | Use command-line commands. | [CLI reference](docs/reference/cli.md) |
