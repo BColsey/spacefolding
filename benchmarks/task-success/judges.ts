@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto';
+import type { VitestJudgeSummary } from './vitest-policy.js';
 import {
   chmodSync,
   closeSync,
@@ -31,6 +32,7 @@ import type {
   ScopedCommandJudge,
   TaskExecutionLimits,
   TaskJudge,
+  VitestJudge,
 } from './types.js';
 
 export type JudgeOutcome = 'pass' | 'fail' | 'invalid';
@@ -141,6 +143,7 @@ export interface JudgeResult {
   process: JudgeProcessSummary | null;
   assertions: FileAssertionResult[];
   nodeTestSummary: NodeTestJudgeSummary | null;
+  vitestSummary?: VitestJudgeSummary;
 }
 
 type PathProblem = 'missing' | 'non-regular' | 'symlink' | 'unsafe' | 'io-error';
@@ -464,7 +467,7 @@ function assertionPathReason(problem: PathProblem): JudgeReasonCode {
   return 'assertion_io_error';
 }
 
-function summarizeProcess(value: BoundedProcessResult): JudgeProcessSummary {
+export function summarizeProcess(value: BoundedProcessResult): JudgeProcessSummary {
   return {
     status: value.status,
     exitCode: value.exitCode,
@@ -477,7 +480,7 @@ function summarizeProcess(value: BoundedProcessResult): JudgeProcessSummary {
   };
 }
 
-function result(
+export function result(
   startedAt: number,
   outcome: JudgeOutcome,
   reasonCode: JudgeReasonCode,
@@ -485,6 +488,7 @@ function result(
     process?: JudgeProcessSummary | null;
     assertions?: FileAssertionResult[];
     nodeTestSummary?: NodeTestJudgeSummary | null;
+    vitestSummary?: VitestJudgeSummary;
   } = {},
 ): JudgeResult {
   return {
@@ -494,6 +498,7 @@ function result(
     process: options.process ?? null,
     assertions: options.assertions ?? [],
     nodeTestSummary: options.nodeTestSummary ?? null,
+    ...(options.vitestSummary ? { vitestSummary: options.vitestSummary } : {}),
   };
 }
 
@@ -546,7 +551,7 @@ function validAssertion(assertion: FileAssertion): boolean {
     && (assertion.operator !== 'sha256' || SHA256.test(assertion.value));
 }
 
-function createPrivateRoot(prefix: string): string {
+export function createPrivateRoot(prefix: string): string {
   const root = mkdtempSync(join(realpathSync(tmpdir()), prefix));
   chmodSync(root, 0o700);
   return root;
@@ -886,11 +891,14 @@ export async function evaluateTaskJudge(
   }
   const kind = typeof judge === 'object' && judge !== null && !Array.isArray(judge)
     ? (judge as { kind?: unknown }).kind : undefined;
-  if (kind !== 'scoped-command' && kind !== 'file-assertion') {
+  if (kind !== 'scoped-command' && kind !== 'file-assertion' && kind !== 'vitest') {
     return result(startedAt, 'invalid', 'judge_configuration_invalid');
   }
   if (!validExecution(execution, kind === 'file-assertion')) {
     return result(startedAt, 'invalid', 'judge_execution_invalid');
+  }
+  if (kind === 'vitest') {
+    return (await import('./vitest-judge.js')).evaluateVitestJudge(judge as VitestJudge, root, execution, startedAt);
   }
   return kind === 'scoped-command'
     ? evaluateCommand(judge as ScopedCommandJudge, root, execution, startedAt)

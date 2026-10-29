@@ -1,0 +1,65 @@
+{
+  "passed": true,
+  "checks": [
+    {
+      "name": "blocking.all_strategies_present",
+      "passed": true,
+      "actual": "all 8 strategies",
+      "expected": "all 8 retrieval strategies reported (keyword, bm25, bm25body, path-match, fts, vector, symbol-only, structural)"
+    },
+    {
+      "name": "blocking.composite_contrasts_computed",
+      "passed": true,
+      "actual": "recall@10 + hits@1 contrasts computed",
+      "expected": "successGate.recallAt10VsBestLexical and hitsAt1VsFts non-null (composite gate wired)"
+    },
+    {
+      "name": "blocking.structural_recallAt10_no_regression",
+      "passed": true,
+      "actual": 0.868421,
+      "expected": "structural recallAt10 ≥ baseline 0.868 − 0.03 (≥ 0.838)"
+    },
+    {
+      "name": "blocking.structural_hitsAt1_no_regression",
+      "passed": true,
+      "actual": 0.526316,
+      "expected": "structural hitsAt1 ≥ baseline 0.526 − 0.03 (≥ 0.496)"
+    },
+    {
+      "name": "blocking.fts_recallAt10_no_regression",
+      "passed": true,
+      "actual": 0.631579,
+      "expected": "fts recallAt10 ≥ baseline 0.632 − 0.03 (≥ 0.602)"
+    },
+    {
+      "name": "blocking.fts_hitsAt1_no_regression",
+      "passed": true,
+      "actual": 0.157895,
+      "expected": "fts hitsAt1 ≥ baseline 0.158 − 0.03 (≥ 0.128)"
+    },
+    {
+      "name": "blocking.bm25_recallAt10_no_regression",
+      "passed": true,
+      "actual": 0.614035,
+      "expected": "bm25 recallAt10 ≥ baseline 0.614 − 0.03 (≥ 0.584)"
+    },
+    {
+      "name": "blocking.bm25_hitsAt1_no_regression",
+      "passed": true,
+      "actual": 0.210526,
+      "expected": "bm25 hitsAt1 ≥ baseline 0.211 − 0.03 (≥ 0.181)"
+    },
+    {
+      "name": "blocking.keyword_recallAt10_no_regression",
+      "passed": true,
+      "actual": 0.798246,
+      "expected": "keyword recallAt10 ≥ baseline 0.798 − 0.03 (≥ 0.768)"
+    },
+    {
+      "name": "blocking.keyword_hitsAt1_no_regression",
+      "passed": true,
+      "actual": 0.421053,
+      "expected": "keyword hitsAt1 ≥ baseline 0.421 − 0.03 (≥ 0.391)"
+    }
+  ]
+}

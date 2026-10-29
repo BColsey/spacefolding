@@ -1,4 +1,5 @@
 import * as http from 'node:http';
+import { assertHttpBinding, httpPolicyOptions, validateHttpRequest, type HttpPolicyOptions } from '../security/http-policy.js';
 import type { PipelineOrchestrator } from '../pipeline/orchestrator.js';
 import type { RetrievalResult } from '../core/retriever.js';
 import type { RetrievalMode, RetrievalStrategy } from '../types/index.js';
@@ -112,6 +113,7 @@ load();
 </body></html>`;
 
 interface WebRequest {
+  headers?: http.IncomingHttpHeaders;
   method?: string;
   url?: string;
 }
@@ -121,8 +123,8 @@ interface WebResponse {
   end(data: string): void;
 }
 
-function sendJson(res: WebResponse, status: number, data: unknown): void {
-  res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8' });
+function sendJson(res: WebResponse, status: number, data: unknown, headers: http.OutgoingHttpHeaders = {}): void {
+  res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8', ...headers });
   res.end(JSON.stringify(data));
 }
 
@@ -167,8 +169,14 @@ function retrievalDiagnosticsByChunkId(retrieval: RetrievalResult[]): Map<string
   return new Map(retrieval.map((result) => [result.chunkId, result]));
 }
 
-export function createWebRequestHandler(pipeline: PipelineOrchestrator) {
+export function createWebRequestHandler(pipeline: PipelineOrchestrator, options: HttpPolicyOptions = {}) {
+  const policy = httpPolicyOptions(options);
   return async (req: WebRequest, res: WebResponse): Promise<void> => {
+    const denied = validateHttpRequest(req.headers ?? {}, policy);
+    if (denied) {
+      sendJson(res, denied.status, { error: denied.error }, denied.status === 401 ? { 'WWW-Authenticate': 'Basic realm="Spacefolding"' } : {});
+      return;
+    }
     try {
       const url = new URL(req.url ?? '/', 'http://127.0.0.1');
 
@@ -301,8 +309,10 @@ export function startWebServer(options: {
   port: number;
   host?: string;
   pipeline: PipelineOrchestrator;
-}): http.Server {
-  const handler = createWebRequestHandler(options.pipeline);
+} & HttpPolicyOptions): http.Server {
+  const policy = httpPolicyOptions(options);
+  assertHttpBinding(options.host ?? '127.0.0.1', policy);
+  const handler = createWebRequestHandler(options.pipeline, policy);
   const server = http.createServer((req, res) => {
     void handler(req, res);
   });

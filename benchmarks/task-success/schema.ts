@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto';
+import { validateVitestJudge } from './vitest-policy.js';
 import { lstatSync, readFileSync } from 'node:fs';
 import { isAbsolute, resolve } from 'node:path';
 import {
@@ -356,6 +357,10 @@ function validateJudge(
     errors.push(`${label} must be an object`);
     return [];
   }
+  if (value.kind === 'vitest') {
+    if (!validateVitestJudge(value)) errors.push(`${label} must be a bounded, hash-bound ${'vitest-4.1.9-node-22.17.0-v1'} judge`);
+    return validateVitestJudge(value) ? value.tests.map(test => test.path) : [];
+  }
   if (value.kind === 'scoped-command') {
     return validateCommandJudge(errors, value, label, patchPaths);
   }
@@ -378,7 +383,7 @@ function validateJudge(
     return paths;
   }
   exactKeys(errors, value, ['kind'], label);
-  errors.push(`${label}.kind must be scoped-command or file-assertion`);
+  errors.push(`${label}.kind must be scoped-command, file-assertion, or vitest`);
   return [];
 }
 

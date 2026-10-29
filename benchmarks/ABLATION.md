@@ -89,13 +89,7 @@ Capping at 10 loses recall but doesn't meaningfully improve ranking quality. The
 1. **The FTS5 bug fix was the single biggest win** — from 0.379 to 0.604 R@10 for the full pipeline.
 2. **FTS5 is the backbone** — it provides 80% of the retrieval quality on its own.
 3. **Vector search with deterministic embeddings adds nothing useful** — sometimes slightly helps recall, sometimes hurts ranking.
-4. **Graph traversal hurts more than it helps** — should be disabled by default or only activated conditionally.
+4. **Graph traversal hurts more than it helps** in this historical ablation.
 5. **Keyword still wins overall** — but the gap narrowed from 2x (Phase 1) to 1.3x (this ablation).
 
-## What Would Close the Gap
-
-1. **Real ONNX embeddings** — the #1 improvement. Would make vector search actually useful, which would make fusion work as designed.
-2. **FTS5 + keyword path boosting** — combine FTS5's BM25 with keyword's path-matching. This alone might match or beat keyword.
-3. **Conditional graph traversal** — only activate when FTS+vector confidence is low.
-4. **Weighted fusion** — give FTS higher weight than vectors when using deterministic embeddings.
-5. **Result cap at 15-20** — not 10 (loses recall) and not 50 (dilutes precision).
+Further work is tracked only in the [roadmap](../docs/ROADMAP.md).

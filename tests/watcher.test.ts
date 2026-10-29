@@ -51,7 +51,7 @@ describe('FileWatcher', () => {
 
     await (watcher as unknown as WatcherInternals).ingestFile(filePath, 'change');
 
-    expect(reingestFile).toHaveBeenCalledWith('src/service.ts', content);
+    expect(reingestFile).toHaveBeenCalledWith('src/service.ts', content, undefined, undefined, dir);
     expect(ingest).not.toHaveBeenCalled();
   });
 

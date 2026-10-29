@@ -1,7 +1,7 @@
 ---
 title: Run Benchmarks
 description: How to run Spacefolding quality gates, task qualification, context experiments, and claim protocols.
-last_updated: 2026-07-11
+last_updated: 2026-10-28
 review_schedule: quarterly
 owner: maintainers
 doc_type: howto
@@ -11,8 +11,12 @@ doc_type: howto
 
 Use this guide when you need to validate build quality, retrieval quality,
 focused context efficiency, or a realism-gated context-management claim.
+Future work is tracked in the [roadmap](../ROADMAP.md).
 
 ## Run the Standard Quality Gate
+
+Use Node `22.17.0` for the complete suite, matching CI and the scoped Node-test
+judge's exact runtime requirement.
 
 ```bash
 npm run build
@@ -24,7 +28,11 @@ npm test
 
 `lint` checks production TypeScript. `lint:benchmarks` separately checks the
 benchmark-only research modules, which are intentionally outside the product
-build configuration.
+build configuration. Installed-package validation is `npm run smoke:package`.
+A [retained local operational receipt](../../benchmarks/evidence/runtime-validation/2026-10-28/manifest.json)
+contains hashes and logs for the suite, package, default local model, frozen
+deterministic gate, and Docker isolation/persistence checks. It is not model-quality
+or agent-quality evidence.
 
 ## Run The Task-Success Qualification Pipeline
 
@@ -56,11 +64,21 @@ draft directly to qualification or an agent.
 ### 2. Build the strict curated dataset
 
 Convert only reviewed drafts to the strict contract described in the
-[task-success executable contract](../plans/task-success-verifier-design.md).
-There is no automatic conversion command because wrong-patch construction,
+[task-success executable contract](../reference/task-success-contract.md).
+There is no generic automatic conversion command: wrong-patch construction,
 judge selection, and contamination decisions require curator accountability.
+The retained Spacefolding calibration uses a specific reviewed curation recipe,
+not automatic inference of judges from commit messages.
 
-No real curated task-success set is currently shipped by this repository.
+The retained [real calibration funnel](../../benchmarks/task-success/calibration/qualification-funnel.json)
+links the original intake, reviewed tasks, hidden behavioral tests, both executed
+curation versions, qualified subsets and source/policy archives. The original
+intake remains an immutable historical draft record. Changed judges get a new
+curation version; earlier rejected outcomes are not overwritten.
+
+This is one-repository calibration with explicitly bounded witnesses. Its gold
+history and evaluator artifacts must not enter future agent inputs. It does not
+establish holdout performance, independent human validation, or agent improvement.
 
 ### 3. Qualify every curated task
 
@@ -73,10 +91,33 @@ npm run --silent benchmark:qualify-task-success -- \
 The command emits one JSON report. Exit `0` is accepted, `1` rejected, `2`
 input-invalid, `3` indeterminate, and `4` a safety violation. Invalid judge runs
 remain in the report and are never scored as success. Scoped Node-test judges
-require exact Node `22.17.0`; deterministic file assertions use the same
-five-control qualification pipeline.
+require exact Node `22.17.0`; the separate Vitest policy also pins Vitest `4.1.9`.
+Deterministic file assertions use the same five-control qualification pipeline.
 
-The local runner is for operator-trusted repositories, not hostile code.
+The local runner is for operator-trusted repositories and judges, not hostile code.
+
+To replay the retained calibration from a full-history Spacefolding checkout,
+use a new output directory and rebind its absolute trusted repository path in a
+copy. Do not rewrite the frozen evidence:
+
+```bash
+REPLAY_DIR="$(mktemp -d)"
+node --input-type=module - "$REPLAY_DIR" <<'JS'
+import { readFileSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+const dataset = JSON.parse(readFileSync(
+  'benchmarks/task-success/calibration/spacefolding-curated-v2.json', 'utf8'));
+for (const task of dataset.tasks) task.repository.path = process.cwd();
+writeFileSync(join(process.argv[2], 'curated.json'), JSON.stringify(dataset), { flag: 'wx' });
+JS
+npm run --silent benchmark:qualify-task-success -- \
+  --dataset "$REPLAY_DIR/curated.json" --pretty > "$REPLAY_DIR/report.json"
+```
+
+This executes every control again. It requires the pinned Node/Vitest runtime,
+installed runner dependencies and every declared historical Git object. The tests
+and package scripts from the historical checkout are not executed. Source-only
+agent workspace export and hostile-code isolation remain separate downstream gates.
 
 ### 4. Retain the full qualification funnel
 
@@ -102,6 +143,9 @@ full ledger plus an explicit abort manifest, writes **no** qualified
 
 ## Run Longitudinal Validity Plumbing
 
+The schemas, scoring boundaries, and encoded controls are described in the
+[validity-aware context reference](../reference/validity-aware-context.md).
+
 With a versioned longitudinal input prepared outside the claim registry:
 
 ```bash
@@ -125,9 +169,8 @@ structural controls is not a real-data retrieval or task-success result.
 
 ## Materialize Context Arms
 
-`benchmarks/context-arms/index.ts` is currently an importable dry-run library,
-not a CLI. Do not invent a command or imply that it invokes an agent. Verify its
-current contract with:
+`benchmarks/context-arms/index.ts` is an importable dry-run library with no CLI
+or agent/model invocation. Verify its contract with:
 
 ```bash
 npx vitest run tests/context-arms.test.ts
@@ -172,7 +215,9 @@ paired agent/model outcome is currently provided by the repository.
 
 ## Run Ranking Evaluation
 
-Write generated JSON under `/tmp` so benchmark artifacts do not get committed:
+Write working JSON under `/tmp`. When reporting empirical results, retain the
+exact inputs, outputs, and identities in durable artifact storage; temporary
+paths alone are not retained evidence.
 
 ```bash
 npx tsx benchmarks/evaluate.ts \
@@ -277,7 +322,7 @@ running the GPU/code-embedding regime named by the claim. For local deterministi
 non-regression, use the frozen blocking subset:
 
 ```bash
-npx tsx benchmarks/evaluate.ts \
+BENCHMARK_RETRIEVAL_DEPTH=200 npx tsx benchmarks/evaluate.ts \
   --strategy all \
   --corpus-snapshot benchmarks/fixtures/self-corpus.json \
   --json > /tmp/spacefolding-eval-frozen.json
@@ -322,9 +367,9 @@ npx tsx benchmarks/evaluate.ts \
 
 ## Run A Claim Protocol
 
-The forward research program treats each field claim as a pre-registered
-experiment: claim -> operationalization -> positive control -> realism gate ->
-paired CI -> honest verdict. The manifest validator keeps that spine explicit.
+Claim manifests encode scope, operationalization, positive controls, realism
+gates, paired confidence intervals, and verdicts. The validator checks this
+protocol structure; it does not certify the underlying empirical evidence.
 
 Validate the public claim registry and every referenced JSON manifest:
 
@@ -344,7 +389,13 @@ npx tsx benchmarks/claim-protocol.ts \
   benchmarks/claims/reranker-reliability.json
 ```
 
-For the completed Paper #2 (compression losslessness, verdict DEBUNK), see the claim manifest `benchmarks/claims/compression-losslessness.json`, the narrative companion `benchmarks/COMPRESSION-CLAIM.md`, and the report path `benchmarks/compression-claim-report.ts`. Live claim status/verdicts are indexed in `CLAIMS.md` at the repo root.
+For the historical Paper #2 compression-losslessness verdict and its unverified
+evidence limitations, see the claim manifest
+`benchmarks/claims/compression-losslessness.json`, the narrative companion
+`benchmarks/COMPRESSION-CLAIM.md`, and the report path
+`benchmarks/compression-claim-report.ts`. `claims:check` validates registry
+structure, not missing historical artifacts or empirical correctness. Live status
+is indexed in `CLAIMS.md` at the repo root.
 
 A claim manifest must include:
 
@@ -363,15 +414,32 @@ commands for research controls.
 
 ## Run The Compression-Losslessness Report
 
-This is a non-inferiority (killed/survives) comparator — distinct from the reranker improvement comparator, which expects candidate > baseline.
+Prepare a frozen v2 decision specification using the
+[provenance and decision contract](../reference/benchmark-provenance.md), then run:
 
 ```bash
 npx tsx benchmarks/compression-claim-report.ts \
-  --baseline /tmp/A-real.json --candidate /tmp/B-5x-real.json \
-  --rate 0.2 --regime real --json
+  --decision-spec /tmp/compression-decision-v2.json --json
 ```
 
-See `benchmarks/COMPRESSION-CLAIM.md` for the verdict and full grid.
+The spec pins the task set, complete input/configuration/runtime identity,
+non-inferiority margin, minimum sample size, confidence interval settings, and
+observation-derived baseline controls. Exit 0 means acceptably non-inferior,
+1 harmful, and 2 inconclusive/invalid. Boundary equality is inconclusive.
+
+Old cell/aggregate arithmetic is diagnostic, not a new non-inferiority decision.
+V1 artifacts require explicit historical replay:
+
+```bash
+npx tsx benchmarks/compression-claim-report.ts \
+  --aggregate-spec benchmarks/compression-losslessness-aggregate.json \
+  --historical-replay --json
+```
+
+This labels replay `historical-unverified` and requires the original raw reports
+at the paths in the aggregate specification. Missing reports cannot be certified
+by prose or the claim registry. See `benchmarks/COMPRESSION-CLAIM.md` for the
+historical grid and evidence limitations.
 
 ## Read Current Snapshots
 
@@ -386,3 +454,7 @@ Benchmark snapshots are point-in-time records:
 
 - [Retrieval pipeline](../concepts/retrieval-pipeline.md)
 - [CLI reference](../reference/cli.md)
+- [Task-success executable contract](../reference/task-success-contract.md)
+- [Benchmark provenance and decisions](../reference/benchmark-provenance.md)
+- [Validity-aware context reference](../reference/validity-aware-context.md)
+- [Roadmap](../ROADMAP.md)

@@ -15,8 +15,8 @@
 
 | Claim | Manifest | Status | Verdict | One-line |
 |---|---|---|---|---|
-| Retrieval localization (Paper #1) | `benchmarks/FROZEN-CLAIM.md` *(md only — no JSON manifest)* | done / frozen | **confirm** (django+typescript); **fail** (rust, scoped out) | Structural (hybrid) Hits@1 localization beats lexical on django+typescript. A "competitive + wins a specific edge" claim, **not** "beats every baseline". |
-| Compression losslessness (Paper #2) | `benchmarks/claims/compression-losslessness.json` (`2026-07-compression-losslessness`) + narrative companion `benchmarks/COMPRESSION-CLAIM.md` | done | **debunk** (nuanced) | Pre-retrieval LLMLingua-2 corpus compression is **not** lossless-enough for commit-level code retrieval: 4 of 15 (regime×rate) cells KILL — typescript@10x, rust@2x/5x/10x. |
+| Retrieval localization (Paper #1) | `benchmarks/FROZEN-CLAIM.md` *(md only — no JSON manifest)* | done / frozen | **confirm** (django+typescript); **fail** (rust, scoped out) | Structural (hybrid) Hits@1 localization beats FTS5 on django+typescript in the reported GPU regime; it does not beat every lexical baseline. A "competitive + wins a specific edge" claim, **not** "beats every baseline". |
+| Compression losslessness (Paper #2) | `benchmarks/claims/compression-losslessness.json` (`2026-07-compression-losslessness`) + narrative companion `benchmarks/COMPRESSION-CLAIM.md` | done | **debunk** (historical, unverified) | Reported 4 of 15 cells KILL — typescript@10x, rust@2x/5x/10x. Raw inputs are missing and the ablation control was mislabeled; new empirical promotion is held. |
 
 ## Candidate (pre-run)
 
@@ -24,7 +24,7 @@
 |---|---|---|---|---|
 | Reranker reliability | `benchmarks/claims/reranker-reliability.json` (`2026-06-reranker-reliability`) | candidate | **pending** | Originally selected as Paper #2; superseded by the compression claim; never run. |
 
-## Pending follow-ups (pre-registered, not yet separate claims)
+## Historical pilot evidence (not a separate claim)
 
 - **LLMLingua v1 cross-compressor replication** — pre-registered as **arm-C** inside
   `compression-losslessness.json` (LLMLingua v1 perplexity on the v2-KILL cells, to test
@@ -34,13 +34,15 @@
   `transformers` 4.57; v1 model pinned to **`gpt2`** (GPT2-small, the documented v1-family
   option — Qwen2.5-1.5B OOMs on large files within ~10 GB VRAM). **Subset pilot (`--max-files`,
   NOT the full-corpus claim):** rust@5x-v1 **KILLED** (ΔR@10 = −0.300, CI [−0.389, −0.215]) on a
-  v2-KILL cell → **the v2 debunk generalizes across LLMLingua families** (the "strong" branch);
-  django@5x-v1 **also KILLED** (ΔR@10 = −0.299) where **v2 survived** → **v1 is strictly worse
-  than v2** for code retrieval. Net: the preliminary signal *strengthens* the debunk, the
-  opposite of the "family-conditional nuance" worry. The decisive **full 15-cell grid is
-  ingestion-bound (~40 s/file × up to 39 k files ≈ multi-day)** and remains a separate
-  decision; 2 of 4 KILL cells piloted. See
-  [`docs/plans/2026-07-06-whats-next.md`](docs/plans/2026-07-06-whats-next.md).
+  v2-KILL cell; django@5x-v1 **also KILLED** (ΔR@10 = −0.299) where **v2 survived**.
+  The historical account interpreted this as evidence of cross-family failure and
+  worse v1 performance. Those interpretations remain preliminary: this is a
+  reported subset pilot, not a retained full-corpus replication. The historical
+  account described coverage as 2 of 4 KILL cells and estimated the **full 15-cell
+  grid** at **~40 s/file × up to 39 k files ≈ multi-day**. This index preserves that
+  account; it does not independently verify its artifacts or establish a broader
+  claim. Further work and evidence requirements live only in the
+  [roadmap](docs/ROADMAP.md).
 
 ## Notes
 

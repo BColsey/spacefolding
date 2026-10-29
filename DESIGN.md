@@ -2,9 +2,8 @@
 
 Current status: this design is the engine contract and benchmark substrate for a
 research-first project. The runtime engine remains a useful local-first context
-tool, but the forward contribution is the realism-gated evaluation program in
-`docs/RESEARCH-HANDOFF.md` and
-`docs/plans/2026-06-26-meta-evaluation-program.md`. The acceptance gate's
+tool. The [roadmap](docs/ROADMAP.md) is the sole source of implementation
+priorities and evidence gates. The acceptance gate's
 composite retrieval claim is regime-dependent — it holds on the GPU
 code-embedding model and fails honestly on the deterministic (CPU) provider used
 in CI; see `benchmarks/COMMIT-DERIVED-FINDINGS.md` for the current, honest

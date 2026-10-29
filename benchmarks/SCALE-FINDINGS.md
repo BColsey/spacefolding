@@ -1,8 +1,8 @@
 # Storage scale findings
 
-The Phase-1 "wins at scale" thesis is a scale claim, so the storage engine must
-survive the 10k–60k-file range before the grep head-to-head (Phase 8) invests in
-its harness. Two Phase-4 hardening properties are measured here:
+This historical measurement exercised storage in the 10k–60k-file range to
+assess the feasibility of large-repository retrieval comparisons.
+Two hardening properties are measured here:
 **(1)** the engine ingests + serves large corpora, and **(2)** reopening a
 populated DB no longer DROPs+rebuilds the `vec0` table (`getVectorIndexRebuildCount`
 stays at 1 across reopen). Generated with `benchmarks/scale-benchmark.ts`
@@ -44,8 +44,10 @@ embedding quality; sqlite-vec KNN is active, not the brute-force fallback).
 - Single-process, single-query latency. Real concurrent load / multi-query is not
   exercised here (out of scope for the scale-ceiling check).
 - 60k was the largest tested (kibana capped). kibana's full ~110k and the 81k
-  typescript / 60k rust corpora are expected to extrapolate linearly; confirming
-  the >60k tail is a cheap follow-up.
+  typescript / 60k rust corpora were expected to extrapolate linearly, but the
+  >60k tail was not measured here.
+
+Further work is tracked only in the [roadmap](../docs/ROADMAP.md).
 
 ## Reproduce
 

@@ -88,11 +88,10 @@ Compatible with both `evaluate.ts` and `e2e-benchmark.ts`. Each task:
 }
 ```
 
-## Follow-up status
+## Related evidence
 
-The former `NEXT-STEPS.md` Step 1 work landed: datasets span the declared
-corpora, BM25F/FTS baselines and paired confidence intervals are available, and
+Datasets span the declared corpora, BM25F/FTS baselines and paired confidence intervals are available, and
 the symbol-removed gap is published. See
 [`COMMIT-DERIVED-FINDINGS.md`](COMMIT-DERIVED-FINDINGS.md),
 [`FROZEN-CLAIM.md`](FROZEN-CLAIM.md), and the active
-[`current roadmap`](../docs/plans/current-roadmap.md) for remaining work.
+[roadmap](../docs/ROADMAP.md) for further work.

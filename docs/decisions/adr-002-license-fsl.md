@@ -40,15 +40,13 @@ license text was modified.
   use (the frictionless-install strategy) while still gating commercial
   competition.
 
-## Consequences / open items
+## Consequences
 
 - `package.json` keeps `"license": "SEE LICENSE IN LICENSE"`. FSL-1.1-ALv2 is a
   valid SPDX id but not OSI-approved, so an explicit SPDX value would make npm
   emit a license warning; the SEE-LICENSE form stays accurate and warning-free.
-- **Commercial-license contact + pricing are an open business item** (owner to
-  fill in [`LICENSING.md`](../../LICENSING.md)): contact email, pricing page,
-  and/or self-serve purchase link. This must be set before monetization actually
-  operates.
-- A CLA may be needed once commercial licensing begins (contributions are under
-  FSL for now). Legal review of the final setup is recommended before any paid
-  launch — this ADR records the model decision, not legal sign-off.
+- Commercial-distribution information is maintained in
+  [`LICENSING.md`](../../LICENSING.md). Release requirements and their priority
+  belong to the [roadmap](../ROADMAP.md).
+- Contributions are under FSL. This ADR records the license-model decision,
+  not legal sign-off for a paid launch.

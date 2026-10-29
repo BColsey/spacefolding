@@ -183,9 +183,12 @@ class SqliteVecIndex implements VectorIndex {
       .prepare(`SELECT 1 AS ok FROM ${VEC_TABLE} WHERE chunkId = ?`)
       .get(chunkId) as { ok: number } | undefined;
     const buf = new Float32Array(embedding);
-    this.db
-      .prepare(`INSERT OR REPLACE INTO ${VEC_TABLE}(chunkId, embedding) VALUES (?, ?)`)
-      .run(chunkId, Buffer.from(buf.buffer));
+    this.db.transaction(() => {
+      // vec0 does not implement SQLite's INSERT OR REPLACE conflict handling.
+      if (existed) this.db.prepare(`DELETE FROM ${VEC_TABLE} WHERE chunkId = ?`).run(chunkId);
+      this.db.prepare(`INSERT INTO ${VEC_TABLE}(chunkId, embedding) VALUES (?, ?)`)
+        .run(chunkId, Buffer.from(buf.buffer));
+    })();
     this.setCount(this.count + (existed ? 0 : 1));
   }
 
@@ -207,6 +210,7 @@ class SqliteVecIndex implements VectorIndex {
         }
         const existed = exists.get(chunkId) as { ok: number } | undefined;
         const buf = new Float32Array(embedding);
+        if (existed) this.db.prepare(`DELETE FROM ${VEC_TABLE} WHERE chunkId = ?`).run(chunkId);
         insert.run(chunkId, Buffer.from(buf.buffer));
         if (!existed) added += 1;
       }

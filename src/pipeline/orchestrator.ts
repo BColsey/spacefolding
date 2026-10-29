@@ -1,6 +1,7 @@
 import { randomUUID, createHash } from 'node:crypto';
 import { lstatSync, readFileSync, readdirSync } from 'node:fs';
-import { basename, extname, join, relative } from 'node:path';
+import { basename, extname, isAbsolute, join, relative } from 'node:path';
+import { createProjectIgnore, projectRootFor, storagePathFor } from '../core/watch-paths.js';
 import type {
   ChunkType,
   CompressionResult,
@@ -86,7 +87,7 @@ export class PipelineOrchestrator {
     embeddingModel?: string,
     reranker?: RerankerProvider | null,
   ) {
-    this.embeddingModel = embeddingModel ?? defaultEmbeddingModelForProvider(embeddingProvider);
+    this.embeddingModel = embeddingIdentity(embeddingProvider, embeddingModel ?? defaultEmbeddingModelForProvider(embeddingProvider));
     this.structuralIndexer = new StructuralIndexer();
     const effectiveReranker = reranker === undefined
       ? new DeterministicRerankerProvider()
@@ -94,7 +95,7 @@ export class PipelineOrchestrator {
     this.retriever = new HybridRetriever(storage, embeddingProvider ?? {
       embed: async () => [],
       embedBatch: async () => [],
-    }, effectiveReranker);
+    }, effectiveReranker, this.embeddingModel);
   }
 
   /** Run the full pipeline: score, route, compress, persist */
@@ -271,7 +272,8 @@ export class PipelineOrchestrator {
     text: string,
     type?: string,
     path?: string,
-    language?: string
+    language?: string,
+    projectRoot?: string
   ): Promise<ContextChunk> {
     const normalizedPath = path !== undefined ? normalizePath(path) : undefined;
     // Deduplication: file content is scoped by path so identical files at
@@ -281,10 +283,10 @@ export class PipelineOrchestrator {
     const resolvedLanguage = normalizedPath !== undefined
       ? explicitLanguage ?? inferLanguageFromPath(normalizedPath)
       : explicitLanguage;
-    const existing = this.storage.findChunkByContentHash(contentHash, normalizedPath);
+    const existing = this.storage.findChunkByContentHash(contentHash, normalizedPath, projectRoot);
     if (existing) {
       if (normalizedPath !== undefined && existing.metadata?.split) {
-        const refreshed = await this.refreshStoredChunksForPath(normalizedPath, resolvedLanguage);
+        const refreshed = await this.refreshStoredChunksForPath(normalizedPath, resolvedLanguage, projectRoot);
         return refreshed.find((chunk) => chunk.id === existing.id) ?? existing;
       }
       return this.refreshStoredChunk(existing, resolvedLanguage);
@@ -296,6 +298,13 @@ export class PipelineOrchestrator {
         : await this.ingester.ingestTextAsync(source, text, type as ContextChunk['type']);
 
     const chunk = result.primary;
+    if (projectRoot !== undefined) {
+      chunk.metadata.projectRoot = projectRoot;
+      for (const child of result.split?.children ?? []) child.metadata.projectRoot = projectRoot;
+    } else if (normalizedPath !== undefined) {
+      chunk.metadata.fileSnapshot = true;
+      for (const child of result.split?.children ?? []) child.metadata.fileSnapshot = true;
+    }
     chunk.metadata.contentHash = contentHash;
 
     // If split occurred, store parent (metadata-only) + children (with embeddings)
@@ -329,26 +338,41 @@ export class PipelineOrchestrator {
     path: string,
     text: string,
     type?: string,
-    language?: string
+    language?: string,
+    projectRoot?: string
   ): Promise<FileReingestResult> {
     const normalizedPath = normalizePath(path);
     const fullContentHash = this.contentHash(text);
     const resolvedLanguage = normalizeLanguage(language) ?? inferLanguageFromPath(normalizedPath);
-    const existingPathChunks = this.storage.queryChunks({ path: normalizedPath });
-    const alreadyCurrent = existingPathChunks.some((chunk) =>
-      this.chunkContentHash(chunk) === fullContentHash && (chunk.metadata?.split || !chunk.parentId)
-    );
-
-    if (alreadyCurrent) {
-      const refreshedChunks = await this.refreshStoredChunksForPath(normalizedPath, resolvedLanguage);
+    if (projectRoot !== undefined) projectRoot = projectRootFor(projectRoot);
+    const existingPathChunks = this.fileChunks(normalizedPath, projectRoot);
+    const contextKind = projectRoot === undefined ? null : getProjectContextKind(normalizedPath, {
+      includeDocs: true, includeTests: true, includeBenchmarks: true,
+    });
+    const metadata = projectRoot === undefined ? {} : {
+      projectRoot,
+      ...(contextKind ? { projectContext: true, projectContextKind: contextKind } : {}),
+    };
+    if (contextKind === 'agent-instruction') {
+      return this.syncInstructions(normalizedPath, text, projectRoot!, existingPathChunks, metadata);
+    }
+    type ??= contextKind ? 'reference' : undefined;
+    const current = existingPathChunks.find(chunk => !chunk.parentId && this.chunkContentHash(chunk) === fullContentHash);
+    const currentTree = current ? existingPathChunks.filter(chunk => chunk.id === current.id || chunk.parentId === current.id) : [];
+    if (current && (!current.metadata.split || currentTree.length === Number(current.metadata.childCount) + 1)) {
+      const keep = new Set(currentTree.map(chunk => chunk.id));
+      const deletedChunks = this.deleteChunks(existingPathChunks.filter(chunk => !keep.has(chunk.id)).map(chunk => chunk.id));
+      const refreshedChunks: ContextChunk[] = [];
+      for (const chunk of this.hydrateChildIds(currentTree)) {
+        chunk.metadata = { ...chunk.metadata, ...metadata };
+        if (type !== undefined) chunk.type = type as ChunkType;
+        this.storage.storeChunk(chunk);
+        refreshedChunks.push(await this.refreshStoredChunk(chunk, resolvedLanguage));
+      }
       return {
-        path: normalizedPath,
-        changed: false,
-        chunks: refreshedChunks.map((chunk) => chunk.id),
-        reusedChunks: refreshedChunks.length,
-        createdChunks: 0,
-        deletedChunks: 0,
-        totalChunks: refreshedChunks.length,
+        path: normalizedPath, changed: deletedChunks > 0,
+        chunks: refreshedChunks.map(chunk => chunk.id), reusedChunks: refreshedChunks.length,
+        createdChunks: 0, deletedChunks, totalChunks: refreshedChunks.length,
       };
     }
 
@@ -369,6 +393,8 @@ export class PipelineOrchestrator {
     };
 
     const result = await this.ingester.ingestFileAsync(normalizedPath, text, resolvedLanguage, type as ChunkType | undefined);
+    result.primary.metadata = { ...result.primary.metadata, ...metadata };
+    for (const child of result.split?.children ?? []) child.metadata = { ...child.metadata, ...metadata };
     const keptIds = new Set<string>();
     const storedChunkIds: string[] = [];
     let reusedChunks = 0;
@@ -473,8 +499,10 @@ export class PipelineOrchestrator {
   /** Ingest all files in a directory tree */
   async ingestDirectory(
     dirPath: string,
-    type?: string
+    type?: string,
+    projectRoot = projectRootFor(dirPath)
   ): Promise<{ files: number; chunks: string[]; skipped: number }> {
+    dirPath = projectRootFor(dirPath);
     const walk = walkDir(dirPath);
     const files = walk.files;
     const chunks: string[] = [];
@@ -487,78 +515,96 @@ export class PipelineOrchestrator {
         continue;
       }
 
-      const chunk = await this.ingest('file', content, type, filePath);
-      chunks.push(chunk.id);
+      const result = await this.reingestFile(storagePathFor(filePath, projectRoot), content, type, undefined, projectRoot);
+      chunks.push(...result.chunks);
       this.enforceMaxChunks();
     }
 
     return { files: files.length, chunks, skipped };
   }
 
-  /** Ingest a project with code plus selected project-level context files. */
-  async ingestProject(
-    dirPath: string,
-    options: ProjectIngestOptions = {}
-  ): Promise<ProjectIngestResult> {
+  private fileChunks(path: string, projectRoot?: string): ContextChunk[] {
+    const chunks = this.storage.queryChunks({ path });
+    if (projectRoot !== undefined && chunks.some(chunk => chunk.source === 'file' && chunk.metadata.fileSnapshot !== true
+      && (typeof chunk.metadata.projectRoot !== 'string' || !isAbsolute(chunk.metadata.projectRoot)))) {
+      throw new Error('Legacy unscoped file chunks require a fresh database or ingest-project --adopt-legacy-files after backup.');
+    }
+    return chunks.filter(chunk => chunk.source === 'file' && (projectRoot === undefined
+      ? typeof chunk.metadata.projectRoot !== 'string' || !isAbsolute(chunk.metadata.projectRoot)
+      : chunk.metadata.projectRoot === projectRoot));
+  }
+
+  private async syncInstructions(
+    path: string, text: string, projectRoot: string, before: ContextChunk[], metadata: Record<string, unknown>,
+  ): Promise<FileReingestResult> {
+    const kept = new Set<string>();
+    for (const section of segmentAgentInstructions(text)) {
+      const chunk = await this.ingest('file', section.text, section.type, path, undefined, projectRoot);
+      this.annotateChunkTree(chunk, { ...metadata, instructionCategory: section.category });
+      kept.add(chunk.id);
+      for (const id of chunk.childrenIds) kept.add(id);
+    }
+    const old = new Set(before.map(chunk => chunk.id));
+    const deletedChunks = this.deleteChunks(before.filter(chunk => !kept.has(chunk.id)).map(chunk => chunk.id));
+    const createdChunks = [...kept].filter(id => !old.has(id)).length;
+    return { path, changed: createdChunks + deletedChunks > 0, chunks: [...kept],
+      reusedChunks: kept.size - createdChunks, createdChunks, deletedChunks, totalChunks: kept.size };
+  }
+
+  /** Synchronize a project. Legacy adoption explicitly asserts ownership of unscoped relative file chunks. */
+  async ingestProject(dirPath: string, options: ProjectIngestOptions = {}, adoptLegacyFiles = false): Promise<ProjectIngestResult> {
+    dirPath = projectRootFor(dirPath);
+    const legacy = this.storage.getAllChunks().filter(chunk => chunk.source === 'file' && chunk.path !== undefined
+      && !isAbsolute(chunk.path) && chunk.metadata.fileSnapshot !== true && (typeof chunk.metadata.projectRoot !== 'string' || !isAbsolute(chunk.metadata.projectRoot)));
+    if (legacy.length > 0 && !adoptLegacyFiles) {
+      throw new Error('Legacy unscoped file chunks require a fresh database or ingest-project --adopt-legacy-files after backup.');
+    }
     const resolvedOptions = {
       includeDocs: options.includeDocs ?? true,
       includeTests: options.includeTests ?? false,
       includeBenchmarks: options.includeBenchmarks ?? false,
     };
+    const before = this.storage.getAllChunks().filter(chunk => chunk.source === 'file' && chunk.metadata.projectRoot === dirPath);
     const walk = walkProjectFiles(dirPath, resolvedOptions);
-    const files = walk.files;
+    // Walk successfully before changing legacy ownership.
+    for (const chunk of legacy) {
+      chunk.metadata.projectRoot = dirPath;
+      this.storage.storeChunk(chunk);
+      before.push(chunk);
+    }
     const chunks: string[] = [];
     let skipped = walk.skipped;
     let codeFiles = 0;
     let projectContextFiles = 0;
-
-    for (const filePath of files) {
-      const relativePath = normalizePath(relative(dirPath, filePath));
-      const contextKind = getProjectContextKind(relativePath, resolvedOptions);
-      const isCode = isCodePath(relativePath);
+    for (const filePath of walk.files) {
+      const path = normalizePath(relative(dirPath, filePath));
+      const contextKind = getProjectContextKind(path, resolvedOptions);
       const content = readTextFileForIngest(filePath);
-
-      if (content === null) {
-        skipped++;
-        continue;
-      }
-
-      if (contextKind === 'agent-instruction') {
-        projectContextFiles++;
-        for (const section of segmentAgentInstructions(content)) {
-          const chunk = await this.ingest('file', section.text, section.type, relativePath);
-          this.annotateChunkTree(chunk, {
-            projectContext: true,
-            projectContextKind: contextKind,
-            instructionCategory: section.category,
-            projectRoot: dirPath,
-          });
-          chunks.push(chunk.id);
-        }
-        continue;
-      }
-
-      const chunk = await this.ingest(
-        'file',
-        content,
-        contextKind ? 'reference' : undefined,
-        relativePath
-      );
-      if (contextKind) {
-        projectContextFiles++;
-        this.annotateChunkTree(chunk, {
-          projectContext: true,
-          projectContextKind: contextKind,
-          projectRoot: dirPath,
-        });
-      } else if (isCode) {
-        codeFiles++;
-      }
-      chunks.push(chunk.id);
-      this.enforceMaxChunks();
+      if (content === null) { skipped++; continue; }
+      const result = await this.reingestFile(path, content, contextKind ? 'reference' : undefined, undefined, dirPath);
+      if (contextKind) projectContextFiles++;
+      else if (isCodePath(path)) codeFiles++;
+      chunks.push(...result.chunks);
     }
+    this.storage.setProjectOptions(dirPath, resolvedOptions);
+    // Only pre-scan rows are deletion candidates. A concurrent successful update is not absence.
+    if (skipped === 0) {
+      const selected = new Set(walk.files.map(path => normalizePath(relative(dirPath, path))));
+      const ignored = createProjectIgnore(dirPath);
+      const obsolete = before.filter(chunk => {
+        if (chunk.path === undefined || selected.has(chunk.path)) return false;
+        const path = join(dirPath, chunk.path);
+        if (ignored(path) || !isProjectFilePath(chunk.path, resolvedOptions)) return true;
+        try { return !lstatSync(path).isFile(); }
+        catch (error) { return ['ENOENT', 'ENOTDIR'].includes((error as NodeJS.ErrnoException).code ?? ''); }
+      });
+      this.storage.deleteUnchangedChunks(obsolete);
+    }
+    return { files: walk.files.length, chunks, skipped, codeFiles, projectContextFiles };
+  }
 
-    return { files: files.length, chunks, skipped, codeFiles, projectContextFiles };
+  getProjectOptions(root: string): ProjectIngestOptions {
+    return this.storage.getProjectOptions(projectRootFor(root)) ?? {};
   }
 
   /** Get storage stats: chunk counts, token totals, per-file breakdown */
@@ -615,8 +661,8 @@ export class PipelineOrchestrator {
   }
 
   /** Delete all chunks currently associated with a file path. */
-  deleteChunksForPath(path: string): number {
-    const chunks = this.storage.queryChunks({ path: normalizePath(path) });
+  deleteChunksForPath(path: string, projectRoot?: string): number {
+    const chunks = this.fileChunks(normalizePath(path), projectRoot === undefined ? undefined : projectRootFor(projectRoot));
     return this.deleteChunks(chunks.map((chunk) => chunk.id));
   }
 
@@ -650,7 +696,15 @@ export class PipelineOrchestrator {
   }
 
   close(): void {
-    this.storage.close();
+    try {
+      this.embeddingProvider?.close?.();
+    } finally {
+      try {
+        this.compressionProvider.close?.();
+      } finally {
+        this.storage.close();
+      }
+    }
   }
 
   /** Get dependencies for a chunk */
@@ -801,10 +855,11 @@ export class PipelineOrchestrator {
 
   private async refreshStoredChunksForPath(
     path: string,
-    language?: string
+    language?: string,
+    projectRoot?: string
   ): Promise<ContextChunk[]> {
     const refreshedChunks: ContextChunk[] = [];
-    const chunks = this.hydrateChildIds(this.storage.queryChunks({ path: normalizePath(path) }));
+    const chunks = this.hydrateChildIds(this.fileChunks(normalizePath(path), projectRoot));
     for (const chunk of chunks) {
       refreshedChunks.push(await this.refreshStoredChunk(chunk, language));
     }
@@ -1062,6 +1117,15 @@ export class PipelineOrchestrator {
   }
 }
 
+/** Version the encoding convention as well as the model name; changing it requires backfill. */
+export function embeddingIdentity(provider: EmbeddingProvider | undefined, model: string): string {
+  const quality = provider?.quality ?? provider?.constructor?.name ?? 'none';
+  const config = quality === 'gpu'
+    ? `normalized-v1:${process.env.GPU_EMBEDDING_DEVICE ?? 'cuda'}:${process.env.GPU_EMBEDDING_SEED ?? ''}`
+    : quality === 'local' ? 'mean-normalized-fp32-v1' : 'v1';
+  return `${quality}:${model}:${config}`;
+}
+
 function defaultEmbeddingModelForProvider(provider?: EmbeddingProvider): string {
   const providerName = provider?.constructor?.name;
   if (!provider || providerName === 'DeterministicEmbeddingProvider') {
@@ -1074,25 +1138,7 @@ function defaultEmbeddingModelForProvider(provider?: EmbeddingProvider): string 
 }
 
 const BINARY_EXTENSIONS = new Set(['.png', '.jpg', '.jpeg', '.gif', '.ico', '.woff', '.woff2', '.ttf', '.eot', '.svg', '.webp', '.mp3', '.mp4', '.zip', '.gz', '.tar', '.db']);
-const PROJECT_SKIP_DIRS = new Set([
-  '.cache',
-  '.git',
-  '.hg',
-  '.next',
-  '.svn',
-  '.turbo',
-  '.venv',
-  '__pycache__',
-  'build',
-  'coverage',
-  'data',
-  'dist',
-  'node_modules',
-  'out',
-  'target',
-  'vendor',
-  'venv',
-]);
+
 
 function walkDir(dir: string, isRoot = true): WalkResult {
   const results: string[] = [];
@@ -1143,7 +1189,8 @@ export function walkProjectFiles(
   dir: string,
   options: Required<ProjectIngestOptions>,
   rootDir: string = dir,
-  isRoot = true
+  isRoot = true,
+  ignored = createProjectIgnore(rootDir)
 ): WalkResult {
   const results: string[] = [];
   let skipped = 0;
@@ -1164,13 +1211,12 @@ export function walkProjectFiles(
       skipped++;
       continue;
     }
-    if (stat.isSymbolicLink()) continue;
+    if (stat.isSymbolicLink() || ignored(fullPath)) continue;
 
     if (stat.isDirectory()) {
-      if (PROJECT_SKIP_DIRS.has(entry)) continue;
       if (!options.includeBenchmarks && entry === 'benchmarks') continue;
       if (!options.includeTests && isTestPath(entry)) continue;
-      const childWalk = walkProjectFiles(fullPath, options, rootDir, false);
+      const childWalk = walkProjectFiles(fullPath, options, rootDir, false, ignored);
       results.push(...childWalk.files);
       skipped += childWalk.skipped;
       continue;
@@ -1183,7 +1229,7 @@ export function walkProjectFiles(
     if (!options.includeTests && isTestPath(normalized)) continue;
     if (!options.includeBenchmarks && relativePath.split('/').includes('benchmarks')) continue;
 
-    if (isCodePath(entry) || getProjectContextKind(relativePath, options)) {
+    if (isProjectFilePath(relativePath, options)) {
       results.push(fullPath);
     }
   }
@@ -1207,6 +1253,16 @@ export function countProjectFiles(dirPath: string, options: ProjectIngestOptions
 
 function isCodePath(filePath: string): boolean {
   return isSupportedCodeLanguage(inferLanguageFromPath(filePath));
+}
+
+export function isProjectFilePath(path: string, options: ProjectIngestOptions = {}): boolean {
+  const normalized = normalizePath(path);
+  if (!options.includeTests && isTestPath(normalized)) return false;
+  if (!options.includeBenchmarks && normalized.split('/').includes('benchmarks')) return false;
+  return isCodePath(normalized) || getProjectContextKind(normalized, {
+    includeDocs: options.includeDocs ?? true, includeTests: options.includeTests ?? false,
+    includeBenchmarks: options.includeBenchmarks ?? false,
+  }) !== null;
 }
 
 function getProjectContextKind(

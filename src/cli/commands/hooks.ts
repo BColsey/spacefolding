@@ -1,11 +1,13 @@
 import { existsSync, readFileSync } from 'node:fs';
-import { resolve } from 'node:path';
+import { isAbsolute, resolve } from 'node:path';
+import { isProjectFilePath } from '../../pipeline/orchestrator.js';
 import type { PipelineOrchestrator } from '../../pipeline/orchestrator.js';
 import { createIngestPolicy, type IngestPolicy } from '../../security/ingest-policy.js';
 import {
   shouldIgnorePath,
   storagePathFor,
-  loadGitignorePatterns,
+  createProjectIgnore,
+  projectRootFor,
 } from '../../core/watch-paths.js';
 
 /**
@@ -278,52 +280,34 @@ export async function runReindex(
     return { action: 'denied', storagePath: absPath };
   }
 
-  // shouldIgnore: node_modules/.git/dist/binary/symlink/.gitignore churn filter.
-  const gitignore = loadGitignorePatterns(cwd);
-  if (shouldIgnorePath(absPath, gitignore)) {
-    return { action: 'ignored', storagePath: absPath };
-  }
-
-  // storagePathFor MUST match FileWatcher exactly (orphan-path-key risk).
   const storagePath = storagePathFor(absPath, cwd);
-
-  // Unlink: the file is gone → delete its chunks.
-  if (!deps.exists(absPath)) {
-    const dbPath = deps.resolveDbPath(cwd);
-    const pipeline = await deps.openPipeline(dbPath);
-    try {
-      const deleted = pipeline.deleteChunksForPath(storagePath);
-      deps.logError(`[spacefolding hook reindex] deleted ${deleted} chunks for ${storagePath}`);
-      return { action: 'deleted', storagePath, deletedChunks: deleted };
-    } finally {
-      pipeline.close();
-    }
-  }
-
-  const content = deps.readFileText(absPath);
-  if (content === null) {
-    deps.logError(`[spacefolding hook reindex] could not read ${absPath}; skipping.`);
-    return { action: 'missing', storagePath };
-  }
-
+  const projectRoot = isAbsolute(storagePath) ? undefined : projectRootFor(cwd);
   const dbPath = deps.resolveDbPath(cwd);
   const pipeline = await deps.openPipeline(dbPath);
   try {
-    const result = await pipeline.reingestFile(storagePath, content);
+    const options = projectRoot ? pipeline.getProjectOptions(projectRoot) : {};
+    const ignored = projectRoot ? createProjectIgnore(cwd)(absPath) : shouldIgnorePath(absPath);
+    if (ignored || !isProjectFilePath(storagePath, options)) {
+      return { action: 'ignored', storagePath: absPath };
+    }
+    if (!deps.exists(absPath)) {
+      const deleted = pipeline.deleteChunksForPath(storagePath, projectRoot);
+      deps.logError(`[spacefolding hook reindex] deleted ${deleted} chunks for ${storagePath}`);
+      return { action: 'deleted', storagePath, deletedChunks: deleted };
+    }
+    const content = deps.readFileText(absPath);
+    if (content === null) {
+      deps.logError(`[spacefolding hook reindex] could not read ${absPath}; skipping.`);
+      return { action: 'missing', storagePath };
+    }
+    const result = await pipeline.reingestFile(storagePath, content, undefined, undefined, projectRoot);
     deps.logError(
       `[spacefolding hook reindex] ${storagePath} ` +
         `(${result.reusedChunks} reused, ${result.createdChunks} created, ${result.deletedChunks} deleted)`,
     );
-    return {
-      action: 'reindexed',
-      storagePath,
-      reusedChunks: result.reusedChunks,
-      createdChunks: result.createdChunks,
-      deletedChunks: result.deletedChunks,
-    };
-  } finally {
-    pipeline.close();
-  }
+    return { action: 'reindexed', storagePath, reusedChunks: result.reusedChunks,
+      createdChunks: result.createdChunks, deletedChunks: result.deletedChunks };
+  } finally { pipeline.close(); }
 }
 
 /** PreCompact hook: re-inject a brief index-state note post-compaction. */

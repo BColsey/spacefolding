@@ -1,0 +1,14 @@
+
+> spacefolding@0.1.0 lint
+> tsc --noEmit
+
+
+> spacefolding@0.1.0 lint:benchmarks
+> tsc --noEmit -p benchmarks/tsconfig.json
+
+
+> spacefolding@0.1.0 claims:check
+> tsx benchmarks/claim-registry.ts CLAIMS.md
+
+Claim registry integrity OK (evidence not certified): 3 claims, 2 JSON manifests, 1 legacy md-only claim
+Diagnostic: CLAIMS.md: claim "Compression losslessness (Paper #2)": completed claim references 27 unretained generated /tmp artifact(s); registry integrity does not certify retained evidence: /tmp/spacefolding-compression-django-A-real.json, /tmp/spacefolding-compression-django-B-2x.json, /tmp/spacefolding-compression-django-B-5x.json, /tmp/spacefolding-compression-django-B-10x.json, /tmp/spacefolding-compression-django-A-ablated.json, /tmp/spacefolding-compression-django-B-5x-ablated.json, /tmp/spacefolding-compression-django-B-10x-ablated.json, /tmp/spacefolding-compression-typescript-A-real.json, /tmp/spacefolding-compression-typescript-B-2x.json, /tmp/spacefolding-compression-typescript-B-5x.json, /tmp/spacefolding-compression-typescript-B-10x.json, /tmp/spacefolding-compression-typescript-A-ablated.json, /tmp/spacefolding-compression-typescript-B-5x-ablated.json, /tmp/spacefolding-compression-typescript-B-10x-ablated.json, /tmp/spacefolding-compression-rust-A-real.json, /tmp/spacefolding-compression-rust-B-2x.json, /tmp/spacefolding-compression-rust-B-5x.json, /tmp/spacefolding-compression-rust-B-10x.json, /tmp/spacefolding-compression-rust-A-ablated.json, /tmp/spacefolding-compression-rust-B-5x-ablated.json, /tmp/spacefolding-compression-rust-B-10x-ablated.json, /tmp/spacefolding-compression-C-v1-2x.json, /tmp/spacefolding-compression-C-v1-5x.json, /tmp/spacefolding-compression-C-v1-10x.json, /tmp/spacefolding-compression-C-v1-5x-ablated.json, /tmp/spacefolding-compression-C-v1-10x-ablated.json, /tmp/spacefolding-compression-smoke.json

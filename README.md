@@ -45,10 +45,9 @@ Spacefolding has two roles:
 The current strategic direction is research-first. The engine remains useful
 local infrastructure, but the defensible contribution is the methodology for
 stress-testing claims such as "rerankers reliably improve code localization" or
-"long context obviates retrieval." Read
-[`docs/RESEARCH-HANDOFF.md`](docs/RESEARCH-HANDOFF.md) and
-[`docs/plans/2026-06-26-meta-evaluation-program.md`](docs/plans/2026-06-26-meta-evaluation-program.md)
-before treating any benchmark result as a product claim.
+"long context obviates retrieval." The [roadmap](docs/ROADMAP.md) owns the
+implementation order and evidence gates; the [claims index](CLAIMS.md) records
+the scope and limitations of existing benchmark claims.
 
 ## Non-goals
 
@@ -63,8 +62,8 @@ proves the feature improves a coding-agent task**:
 - Enterprise / Cedar-style ABAC access control
 - Multimodal lakehouse / `s3://` object-storage graphs
 
-This is the enforceable form of the positioning decision in
-[`docs/plans/2026-07-06-concept-validity-vs-omnigraph.md`](docs/plans/2026-07-06-concept-validity-vs-omnigraph.md).
+The [roadmap](docs/ROADMAP.md) maintains this scope and the gates for adding
+new capabilities.
 
 Spacefolding's proven edge is **top-1 localization (Hits@1) over lexical search
 on django and typescript** — putting the exact owning file at rank 1 before an
@@ -78,7 +77,7 @@ files, symbols, and snippets most likely to matter for the task, then returns a
 prompt-sized bundle the agent can read immediately.
 
 Spacefolding is **local-first × invisible-plugin (4 advertised MCP tools) ×
-structural + vector hybrid**: it runs on your machine (no data leaves the repo),
+structural + vector hybrid**: its default providers run on your machine (optional LLM compression sends selected context to the configured endpoint),
 plugs into Claude Code or any MCP client as a small tool surface, and combines
 paths, symbols, references, FTS5, vectors, and dependency signals instead of
 relying on one search signal alone.
@@ -155,6 +154,8 @@ Use Docker for the fastest isolated setup:
 git clone https://github.com/BColsey/spacefolding.git
 cd spacefolding
 cp .env.example .env
+chmod 600 .env
+printf 'SF_HTTP_TOKEN=%s\n' "$(openssl rand -hex 32)" >> .env
 docker compose up --build
 ```
 
@@ -281,14 +282,15 @@ npm run benchmark:promotion-gate -- \
 
 > **Evidence boundary.** These modules are experimental benchmark plumbing.
 > Their reports and audits use `empiricalClaimMade: false`; promotion
-> `eligible` means protocol eligibility only. The repository does not yet ship a
-> real curated task set, paired agent/model run, production validity-aware
-> integration, or evidence that Spacefolding outperforms other context systems.
+> `eligible` means protocol eligibility only. A
+> [real calibration qualification funnel](benchmarks/task-success/calibration/qualification-funnel.json)
+> is retained, but no paired agent/model run, production validity-aware integration,
+> or evidence that Spacefolding outperforms other context systems is claimed.
 
 See [run benchmarks](docs/howto/run-benchmarks.md) for schemas, exit codes,
 trust boundaries, and the complete workflow. See the
-[current roadmap](docs/plans/current-roadmap.md) for the ordered real-evidence
-phase. These are repository-development commands; the published npm package
+[roadmap](docs/ROADMAP.md) for implementation priorities and evidence gates.
+These are repository-development commands; the published npm package
 intentionally excludes benchmark sources.
 
 ## Large Repository Benchmarks
@@ -316,10 +318,10 @@ and the rust-exclusion reason live in [`benchmarks/FROZEN-CLAIM.md`](benchmarks/
 > commit-derived held-out tasks, a correctly-implemented BM25F beats it on
 > top-1 (Hits@1) on django and rust. Its one durable, genuine edge is top-1
 > localization over FTS, which holds on django and typescript and FAILS on
-> rust. That edge is exact-identifier matching, not learned semantics: it
-> collapses under the symbol-removed ablation (django 0.875 to 0.524,
-> typescript 0.604 to 0.320). The full claim, CIs, and the rust-exclusion
-> reason live in benchmarks/FROZEN-CLAIM.md.
+> rust. A separate **deterministic-embedding Recall@10** ablation drops from
+> 0.875 to 0.524 on django and 0.604 to 0.320 on typescript. Those are not
+> GPU Hits@1 observations and do not establish the mechanism of the top-1 win.
+> The full claim and configuration limits live in benchmarks/FROZEN-CLAIM.md.
 
 ### The compression-losslessness debunk (Paper #2)
 
@@ -377,10 +379,9 @@ the full tables, commands, and caveats.
 | --- | --- |
 | Start from scratch. | [Quick-start tutorial](docs/tutorials/quick-start.md) |
 | Decide whether Spacefolding fits. | [Why Spacefolding](docs/concepts/why-spacefolding.md) |
-| Follow the current implementation order. | [Current roadmap](docs/plans/current-roadmap.md) |
-| Understand executable task qualification. | [Task-success contract](docs/plans/task-success-verifier-design.md) |
-| Understand validity-aware temporal context. | [Validity-aware design](docs/plans/validity-aware-context-design.md) |
-| Review the historical research arc. | [Research handoff](docs/RESEARCH-HANDOFF.md) |
+| Follow the implementation order and evidence gates. | [Roadmap](docs/ROADMAP.md) |
+| Understand executable task qualification. | [Task-success contract](docs/reference/task-success-contract.md) |
+| Understand validity-aware temporal context. | [Validity-aware context reference](docs/reference/validity-aware-context.md) |
 | Run task qualification, longitudinal controls, promotion gates, or a realism-gated claim evaluation. | [Run benchmarks](docs/howto/run-benchmarks.md) |
 | Understand the model. | [How Spacefolding works](docs/concepts/how-spacefolding-works.md) |
 | Tune retrieval behavior. | [Retrieval pipeline](docs/concepts/retrieval-pipeline.md) |

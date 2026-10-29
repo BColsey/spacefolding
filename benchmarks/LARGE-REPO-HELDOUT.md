@@ -186,6 +186,5 @@ large local machines but should not be the default for small laptops.
 - Corpus source-file count alone does not predict runtime. TypeScript has only
   739 supported source files but 20,713 extracted symbols, and still took
   materially longer than expected.
-- Future large-repository benchmarking should add progress logging, per-stage
-  timing, resumable/partial JSON output, and an explicit task limit flag on
-  `benchmarks/evaluate.ts`.
+
+Further work is tracked only in the [roadmap](../docs/ROADMAP.md).

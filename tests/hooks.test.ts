@@ -38,6 +38,7 @@ function makeFakePipeline(state: FakePipelineState): PipelineOrchestrator {
       oldestTimestamp: null,
       newestTimestamp: null,
     }),
+    getProjectOptions: () => ({}),
     reingestFile: vi.fn(async (path: string, text: string) => {
       state.reingestCalls.push({ path, text });
       state.chunks += 1;

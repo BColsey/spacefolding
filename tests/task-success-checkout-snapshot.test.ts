@@ -166,6 +166,7 @@ describe('disposable checkout snapshots', () => {
 
     await inActiveClone(fixture, (worktree) => {
       const path = join(worktree, 'src', 'value.txt');
+      chmodSync(path, 0o644);
       const before = captureDisposableCheckoutSnapshot(worktree);
       chmodSync(path, 0o600);
       const after = captureDisposableCheckoutSnapshot(worktree);

@@ -80,7 +80,8 @@ export class HybridRetriever {
   constructor(
     private storage: SQLiteRepository,
     private embeddingProvider: EmbeddingProvider,
-    reranker?: RerankerProvider | null
+    reranker?: RerankerProvider | null,
+    private embeddingModel?: string
   ) {
     this.reranker = reranker ?? null;
     this.vectorReliable = inferEmbeddingQuality(embeddingProvider) !== 'deterministic';
@@ -143,7 +144,7 @@ export class HybridRetriever {
       try {
         const queryEmbedding = await this.embeddingProvider.embed(query);
         if (queryEmbedding.length > 0) {
-          const vectorResults = this.storage.searchByVector(queryEmbedding, Math.max(topK, 50));
+          const vectorResults = this.storage.searchByVector(queryEmbedding, Math.max(topK, 50), this.embeddingModel);
           addSource(
             fused,
             'vector',

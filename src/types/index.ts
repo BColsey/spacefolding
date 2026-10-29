@@ -84,6 +84,13 @@ export interface TaskDescription {
   priority?: string;
 }
 
+/** Persisted project selection, shared by initial ingestion, watching and hooks. */
+export interface ProjectSelectionOptions {
+  includeDocs: boolean;
+  includeTests: boolean;
+  includeBenchmarks: boolean;
+}
+
 /** Filter for querying chunks */
 export interface ContextFilter {
   source?: string;
@@ -196,6 +203,8 @@ export const RETRIEVAL_MODES = [
 export type EmbeddingQuality = 'gpu' | 'local' | 'deterministic';
 
 export interface EmbeddingProvider {
+  /** Release a sidecar and reject pending work. Safe to call more than once. */
+  close?(): void;
   embed(text: string): Promise<number[]>;
   embedBatch(texts: string[]): Promise<number[][]>;
   /** Quality tier; consumed by the retriever to decide whether to trust vectors. */
@@ -210,6 +219,8 @@ export interface RerankerProvider {
 }
 
 export interface CompressionProvider {
+  /** Release a sidecar and reject pending work. Safe to call more than once. */
+  close?(): void;
   compress(task: TaskDescription, chunks: ContextChunk[]): Promise<CompressionResult>;
 }
 

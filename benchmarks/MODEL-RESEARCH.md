@@ -1,15 +1,15 @@
 # Embedding Model Research for Code Search/Retrieval
 
-Status: historical research note. The "Current Best" line below records the state when this note was written; later model-comparison and acceptance results are tracked in `benchmarks/MODEL-COMPARISON.md`, `benchmarks/RESULTS.md`, and `benchmarks/E2E-RESULTS.md`.
+Status: historical research note. The "Current Best" line below records the state when this note was written; later measured model comparisons are in [MODEL-VERIFICATION.md](./MODEL-VERIFICATION.md). Candidate rankings and expected gains below are historical hypotheses, not current recommendations or measured results. Further work is tracked only in the [roadmap](../docs/ROADMAP.md).
 
 **Date:** 2026-04-26
 **Current Best:** all-mpnet-base-v2 (CUDA, 768-dim) — R@10 = 0.729
 **Keyword Baseline:** R@10 = 0.787
-**Goal:** Find a model that beats keyword search on our code retrieval benchmark
+**Historical research question:** Could another model beat keyword search on this code retrieval benchmark?
 
 ## Executive Summary
 
-**Top 3 recommendations to test next:**
+**Historical candidate shortlist:**
 
 | Rank | Model | Why | Expected Impact |
 |:----:|-------|-----|-----------------|
@@ -173,7 +173,7 @@ python3 scripts/gpu-embedder.py --model Alibaba-NLP/gte-large-en-v1.5 --device c
 
 ---
 
-## Also Worth Considering (Lower Priority)
+## Other historical candidates
 
 ### `nomic-ai/nomic-embed-text-v1.5`
 
@@ -255,41 +255,29 @@ All three top candidates support 8192 tokens — meaning the model can see the *
 
 ---
 
-## Implementation Plan
+## Historical model invocation examples
 
-### Phase 1: Drop-in Testing (No code changes needed)
-
-Each model can be tested with our existing `gpu-embedder.py` by just changing the `--model` argument:
+The original research note used these `gpu-embedder.py` invocations:
 
 ```bash
-# Test 1: bge-m3
+# bge-m3
 python3 scripts/gpu-embedder.py --model BAAI/bge-m3 --device cuda --max-seq-length 8192
 
-# Test 2: gte-modernbert-base
+# gte-modernbert-base
 python3 scripts/gpu-embedder.py --model Alibaba-NLP/gte-modernbert-base --device cuda --max-seq-length 8192
 
-# Test 3: gte-large-en-v1.5
+# gte-large-en-v1.5
 python3 scripts/gpu-embedder.py --model Alibaba-NLP/gte-large-en-v1.5 --device cuda --max-seq-length 8192
 ```
 
-Then re-run the benchmark:
+Its benchmark command was:
 ```bash
 npx tsx benchmarks/evaluate.ts
 ```
 
-### Phase 2: If bge-m3 wins, explore hybrid retrieval
-
-BGE-M3 supports sparse + dense + ColBERT retrieval simultaneously. This could replace our entire FTS5 + vector + graph pipeline with a single model call. Requires using the `FlagEmbedding` library instead of sentence-transformers.
-
-### Phase 3: Consider prompt-based models
-
-If no-prompt models don't close the gap, consider adding `--query-prefix` support to `gpu-embedder.py` and testing:
-- `BAAI/bge-large-en-v1.5` with prefix `"Represent this sentence for searching relevant passages: "`
-- `intfloat/e5-large-v2` with prefix `"query: "` and `"passage: "`
-
 ---
 
-## Expected Performance Gains
+## Historical performance hypotheses (not measured results)
 
 Based on the MTEB retrieval scores and model capabilities:
 

@@ -1,0 +1,8 @@
+Downloading model Xenova/bge-small-en-v1.5: config.json 100%Downloading model Xenova/bge-small-en-v1.5: tokenizer.json 9%Downloading model Xenova/bge-small-en-v1.5: tokenizer_config.json 100%
+Downloading model Xenova/bge-small-en-v1.5: onnx/model.onnx 100%
+Downloading model Xenova/bge-small-en-v1.5: tokenizer.json 18%
+Downloading model Xenova/bge-small-en-v1.5: tokenizer.json 28%Downloading model Xenova/bge-small-en-v1.5: tokenizer.json 37%Downloading model Xenova/bge-small-en-v1.5: tokenizer.json 46%Downloading model Xenova/bge-small-en-v1.5: tokenizer.json 55%Downloading model Xenova/bge-small-en-v1.5: tokenizer.json 64%Downloading model Xenova/bge-small-en-v1.5: tokenizer.json 74%Downloading model Xenova/bge-small-en-v1.5: tokenizer.json 83%Downloading model Xenova/bge-small-en-v1.5: tokenizer.json 92%Downloading model Xenova/bge-small-en-v1.5: tokenizer.json 100%
+{"containerOfflineModel":true,"dimensions":384,"networkCalls":0}
+{"containerHTTP":true,"authentication":true,"hostRejection":true,"persistedChunks":1}
+{"containerHTTP":true,"authentication":true,"hostRejection":true,"persistedChunks":1}
+DOCKER_OFFLINE_CACHE_INGEST_RETRIEVE_AUTH_RECREATE=PASS

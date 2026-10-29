@@ -9,12 +9,15 @@ import {
   QUALIFICATION_REPORT_SCHEMA_VERSION,
   SOURCE_FINGERPRINT_POLICY_VERSION,
   TASK_SUCCESS_CONTROL_ORDER,
+  semanticJudgeSignature,
+  type ControlQualificationResult,
   type QualificationClassification,
   type QualificationReasonCode,
   type TaskSuccessQualificationReport,
 } from './qualification-runner.js';
 import { CHECKOUT_SNAPSHOT_POLICY_VERSION } from './checkout-snapshot.js';
 import { NODE_TEST_POLICY_VERSION, NODE_TEST_RUNTIME_VERSION } from './judges.js';
+import { parseVitestSummary, VITEST_POLICY_VERSION, VITEST_RUNTIME_VERSION } from './vitest-policy.js';
 import { parseTaskSuccessDataset } from './schema.js';
 import {
   TASK_SUCCESS_CONTROL_EXPECTATIONS,
@@ -103,6 +106,8 @@ export interface RetainedQualificationManifest {
       qualificationRuntimePolicies: Pick<
         TaskSuccessQualificationReport['runtime'],
         | 'nodeTestPolicyVersion'
+        | 'vitestPolicyVersion'
+        | 'requiredVitestRuntime'
         | 'fileAssertionPolicyVersion'
         | 'checkoutSnapshotPolicyVersion'
         | 'disposableClonePolicyVersion'
@@ -352,14 +357,19 @@ function expectedControl(task: TaskSuccessTask, name: TaskSuccessControlName): {
   };
 }
 
-function validateRuntime(value: unknown): void {
+function validateRuntime(value: unknown, requiresVitest: boolean): void {
   const runtime = record(value, 'qualification report.runtime');
+  const vitest = requiresVitest || Object.hasOwn(runtime, 'vitestPolicyVersion') || Object.hasOwn(runtime, 'requiredVitestRuntime');
   exactKeys(runtime, [
     'nodeVersion', 'requiredNodeTestRuntime', 'gitVersion', 'platform', 'architecture',
     'nodeTestPolicyVersion', 'fileAssertionPolicyVersion', 'checkoutSnapshotPolicyVersion',
     'disposableClonePolicyVersion', 'sourceFingerprintPolicyVersion',
     'processIsolationPolicyVersion', 'trustedRepositoryOnly', 'hostileCodeSandbox',
+    ...(vitest ? ['vitestPolicyVersion', 'requiredVitestRuntime'] : []),
   ], 'qualification report.runtime');
+  if (vitest && (runtime.vitestPolicyVersion !== VITEST_POLICY_VERSION || runtime.requiredVitestRuntime !== VITEST_RUNTIME_VERSION)) {
+    fail('qualification_report_invalid', 'qualification report Vitest policy identity is invalid');
+  }
   if (typeof runtime.nodeVersion !== 'string' || runtime.nodeVersion.length === 0) {
     fail('qualification_report_invalid', 'qualification report.runtime.nodeVersion is invalid');
   }
@@ -418,7 +428,7 @@ function validateCheckout(value: unknown, label: string): Record<string, unknown
 function validateJudge(value: unknown, task: TaskSuccessTask, expected: 'pass' | 'fail', label: string): void {
   const judge = record(value, label);
   const declaredJudge = task.judge;
-  exactKeys(judge, ['outcome', 'reasonCode', 'durationMs', 'process', 'assertions', 'nodeTestSummary'], label);
+  exactKeys(judge, ['outcome', 'reasonCode', 'durationMs', 'process', 'assertions', 'nodeTestSummary', ...(declaredJudge.kind === 'vitest' ? ['vitestSummary'] : [])], label);
   if (judge.outcome !== expected) fail('qualification_report_invalid', `${label}.outcome does not match control`);
   finiteDuration(judge.durationMs, `${label}.durationMs`);
   if (!Array.isArray(judge.assertions)) fail('qualification_report_invalid', `${label}.assertions must be an array`);
@@ -469,6 +479,15 @@ function validateJudge(value: unknown, task: TaskSuccessTask, expected: 'pass' |
   }
   digest(process.stdoutSha256, `${label}.process.stdoutSha256`);
   digest(process.stderrSha256, `${label}.process.stderrSha256`);
+
+  if (declaredJudge.kind === 'vitest') {
+    const summary = parseVitestSummary(judge.vitestSummary, declaredJudge.tests.map(test => test.path));
+    if (judge.nodeTestSummary !== null || !summary || summary.classification !== expected || summary.invalidReason !== null
+      || judge.reasonCode !== (expected === 'pass' ? 'judge_passed' : 'judge_tests_failed')) {
+      fail('qualification_report_invalid', `${label} does not derive the versioned Vitest outcome`);
+    }
+    return;
+  }
 
   const summary = record(judge.nodeTestSummary, `${label}.nodeTestSummary`);
   exactKeys(summary, [
@@ -816,6 +835,15 @@ function validateTaskResult(value: unknown, task: TaskSuccessTask, label: string
     resultClassification === 'accepted',
     `${label}.repeatedGold`,
   );
+  if (task.judge.kind === 'vitest' && resultClassification === 'accepted') {
+    const controls = result.controls as ControlQualificationResult[];
+    const runtimes = controls.map(control => control.judge?.vitestSummary?.runtimeSha256);
+    if (new Set(runtimes).size !== 1 || runtimes[0] === undefined
+      || repeated.goldSignature !== semanticJudgeSignature(controls[1])
+      || repeated.repeatedGoldSignature !== semanticJudgeSignature(controls[4])) {
+      fail('qualification_report_invalid', `${label} Vitest runtime/signatures do not derive from all five controls`);
+    }
+  }
   const sourceBefore = validateFingerprint(result.sourceBefore, `${label}.sourceBefore`);
   const sourceAfter = validateFingerprint(result.sourceAfter, `${label}.sourceAfter`);
   if (![true, false, null].includes(result.sourceUnchanged as boolean | null)) {
@@ -842,8 +870,9 @@ function validateTaskResult(value: unknown, task: TaskSuccessTask, label: string
     }
     return resultClassification;
   }
-  if (sourceBefore.headOid !== task.repository.baseRevision) {
-    fail('qualification_report_invalid', `${label}.sourceBefore is not bound to the source revision`);
+  // The operator checkout may be newer than the historical task base checked out in each clone.
+  if ((sourceBefore.headOid as string).length !== task.repository.baseRevision.length) {
+    fail('qualification_report_invalid', `${label}.sourceBefore uses a different Git object format`);
   }
   if (result.controls.length === 0) {
     fail('qualification_report_invalid', `${label} must contain an attempted control`);
@@ -864,8 +893,8 @@ function validateTaskResult(value: unknown, task: TaskSuccessTask, label: string
     }
     return resultClassification;
   }
-  if (sourceAfter.headOid !== task.repository.baseRevision) {
-    fail('qualification_report_invalid', `${label}.sourceAfter is not bound to the source revision`);
+  if ((sourceAfter.headOid as string).length !== task.repository.baseRevision.length) {
+    fail('qualification_report_invalid', `${label}.sourceAfter uses a different Git object format`);
   }
   const sourceUnchanged = sourceBefore.digest === sourceAfter.digest;
   if (result.sourceUnchanged !== sourceUnchanged) {
@@ -929,7 +958,7 @@ function validateQualificationReport(
     || report.stoppedEarly !== (completed < declared)) {
     fail('qualification_report_invalid', 'qualification report task counts are inconsistent');
   }
-  validateRuntime(report.runtime);
+  validateRuntime(report.runtime, dataset.tasks.some(task => task.judge.kind === 'vitest'));
   finiteDuration(report.durationMs, 'qualification report.durationMs');
   const taskClassifications = report.tasks.map((taskResult, index) => validateTaskResult(
     taskResult,
@@ -1110,6 +1139,7 @@ export function buildRetainedQualification(
   };
   const qualificationRuntimePolicies = {
     nodeTestPolicyVersion: report.runtime.nodeTestPolicyVersion,
+    ...(report.runtime.vitestPolicyVersion ? {vitestPolicyVersion:report.runtime.vitestPolicyVersion, requiredVitestRuntime:report.runtime.requiredVitestRuntime} : {}),
     fileAssertionPolicyVersion: report.runtime.fileAssertionPolicyVersion,
     checkoutSnapshotPolicyVersion: report.runtime.checkoutSnapshotPolicyVersion,
     disposableClonePolicyVersion: report.runtime.disposableClonePolicyVersion,

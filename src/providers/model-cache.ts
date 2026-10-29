@@ -13,8 +13,7 @@ import { homedir } from 'node:os';
  *   ${XDG_CACHE_HOME:-$HOME/.cache}/spacefolding/models
  *
  * Honors an explicit MODEL_PATH override (kept for back-compat / pinning a
- * specific cache location), since the transformers.js env.localModelPath is the
- * actual consumer.
+ * specific cache location), for both local model lookup and downloaded-file caching.
  */
 export function getDefaultModelCacheDir(): string {
   const xdgCache = process.env.XDG_CACHE_HOME;
@@ -33,5 +32,20 @@ export function ensureModelCacheDir(): string {
     ? process.env.MODEL_PATH
     : getDefaultModelCacheDir();
   mkdirSync(dir, { recursive: true });
+  return dir;
+}
+
+/** Point local lookup AND downloaded files at the advertised shared cache. */
+export function configureModelCache(env: {
+  allowLocalModels: boolean;
+  localModelPath: string;
+  cacheDir: string | null;
+  useBrowserCache: boolean;
+}): string {
+  const dir = ensureModelCacheDir();
+  env.allowLocalModels = true;
+  env.localModelPath = dir;
+  env.cacheDir = dir;
+  env.useBrowserCache = false;
   return dir;
 }

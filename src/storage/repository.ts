@@ -4,12 +4,14 @@ import type {
   ContextChunk,
   ContextFilter,
   ContextTier,
+  ProjectSelectionOptions,
   DependencyLink,
   CompressionResult,
   StructuralQuery,
   StructuralSearchResult,
 } from '../types/index.js';
 import { randomUUID } from 'node:crypto';
+import { isDeepStrictEqual } from 'node:util';
 import Database from 'better-sqlite3';
 import { mkdirSync } from 'node:fs';
 import { dirname } from 'node:path';
@@ -20,6 +22,7 @@ import { BruteForceVectorIndex, tryCreateSqliteVecIndex, VEC_META_TABLE } from '
 export class SQLiteRepository {
   private db: Database.Database;
   private vectorIndex: VectorIndex | null = null;
+  private vectorDataVersion = -1;
 
   constructor(dbPath: string = './data/spacefolding.db') {
     mkdirSync(dirname(dbPath), { recursive: true });
@@ -45,6 +48,35 @@ export class SQLiteRepository {
     this.db.pragma(`user_version = ${CURRENT_VERSION}`);
   }
 
+  getProjectOptions(root: string): ProjectSelectionOptions | null {
+    const row = this.db.prepare('SELECT options FROM project_indexes WHERE root = ?').get(root) as { options: string } | undefined;
+    if (!row) return null;
+    const options = JSON.parse(row.options) as ProjectSelectionOptions;
+    if (['includeDocs', 'includeTests', 'includeBenchmarks'].some(key => typeof options[key as keyof ProjectSelectionOptions] !== 'boolean')) {
+      throw new Error('Stored project selection is invalid; re-run ingest-project with explicit options.');
+    }
+    return options;
+  }
+
+  setProjectOptions(root: string, options: ProjectSelectionOptions): void {
+    this.db.prepare('INSERT INTO project_indexes(root, options) VALUES (?, ?) ON CONFLICT(root) DO UPDATE SET options = excluded.options')
+      .run(root, JSON.stringify(options));
+  }
+
+  /** Delete only rows that still equal the pre-scan snapshot, atomically against other writers. */
+  deleteUnchangedChunks(chunks: ContextChunk[]): number {
+    if (chunks.length === 0) return 0;
+    return this.db.transaction(() => {
+      let deleted = 0;
+      for (const chunk of chunks) {
+        if (!isDeepStrictEqual(this.getChunk(chunk.id), chunk)) continue;
+        this.deleteChunk(chunk.id);
+        deleted++;
+      }
+      return deleted;
+    }).immediate();
+  }
+
   /** Read a connection-level PRAGMA value (e.g. 'busy_timeout'). Diagnostics/tests. */
   pragma(name: string): unknown {
     return this.db.pragma(name, { simple: true });
@@ -52,6 +84,7 @@ export class SQLiteRepository {
 
   /** Initialise the vector index. Tries sqlite-vec first, falls back to in-memory brute-force. */
   initVectorIndex(dimensions: number = 384): void {
+    this.vectorDataVersion = this.db.pragma('data_version', { simple: true }) as number;
     // Try sqlite-vec extension
     const vecIndex = tryCreateSqliteVecIndex(this.db, dimensions);
     if (vecIndex) {
@@ -256,14 +289,14 @@ export class SQLiteRepository {
   }
 
   /** Find a previously ingested chunk by content hash, scoped by path for files. */
-  findChunkByContentHash(contentHash: string, path?: string): ContextChunk | null {
+  findChunkByContentHash(contentHash: string, path?: string, projectRoot?: string): ContextChunk | null {
     const rows = this.db
       .prepare(path ? 'SELECT * FROM chunks WHERE path = ?' : 'SELECT * FROM chunks WHERE path IS NULL')
       .all(...(path ? [path] : [])) as Row[];
     for (const row of rows) {
       try {
         const meta = JSON.parse(row.metadata);
-        if (meta.contentHash === contentHash) return rowToChunk(row);
+        if (meta.contentHash === contentHash && meta.projectRoot === projectRoot) return rowToChunk(row);
       } catch { continue; }
     }
     return null;
@@ -561,58 +594,48 @@ export class SQLiteRepository {
   // ── Vector Store ──────────────────────────────────────────
 
   storeEmbedding(chunkId: string, embedding: number[], model: string): void {
-    const buffer = new Float32Array(embedding).buffer;
-    this.db
-      .prepare(
-        `INSERT OR REPLACE INTO chunk_embeddings (chunkId, embedding, model, dimensions, timestamp)
-         VALUES (?, ?, ?, ?, ?)`
-      )
-      .run(chunkId, Buffer.from(buffer), model, embedding.length, Date.now());
-    if (this.vectorIndex && this.vectorIndex.dimensions() !== embedding.length) {
-      this.initVectorIndex(embedding.length);
-      return;
-    }
-    if (this.vectorIndex) {
-      this.vectorIndex.add(chunkId, embedding);
-    }
+    this.storeEmbeddingsMany([{ chunkId, embedding }], model);
   }
 
-  storeEmbeddingsMany(
-    items: Array<{ chunkId: string; embedding: number[] }>,
-    model: string,
-  ): void {
+  private invalidatePersistedVectorIndex(): void {
+    const exists = this.db.prepare('SELECT 1 FROM sqlite_master WHERE name = ?').get(VEC_META_TABLE);
+    if (exists) this.db.prepare(`DELETE FROM ${VEC_META_TABLE} WHERE key IN ('dimension', 'count')`).run();
+  }
+
+  storeEmbeddingsMany(items: Array<{ chunkId: string; embedding: number[] }>, model: string): void {
     if (items.length === 0) return;
     const dim = items[0].embedding.length;
-    if (this.vectorIndex && this.vectorIndex.dimensions() !== dim) {
-      this.initVectorIndex(dim);
+    if (dim === 0 || items.some(item => item.embedding.length !== dim || !item.embedding.every(Number.isFinite))) {
+      throw new Error('Embedding batch must contain finite vectors with matching nonzero dimensions');
     }
-    const insertEmb = this.db.prepare(
-      `INSERT OR REPLACE INTO chunk_embeddings (chunkId, embedding, model, dimensions, timestamp)
-       VALUES (?, ?, ?, ?, ?)`
+    const insert = this.db.prepare(
+      'INSERT OR REPLACE INTO chunk_embeddings(chunkId, embedding, model, dimensions, timestamp) VALUES (?, ?, ?, ?, ?)'
     );
-    const insertManyEmb = this.db.transaction((rows: Array<[string, Buffer, string, number, number]>) => {
-      for (const r of rows) insertEmb.run(...r);
-    });
-    const now = Date.now();
-    insertManyEmb(
-      items.map((it) => [
-        it.chunkId,
-        Buffer.from(new Float32Array(it.embedding).buffer),
-        model,
-        it.embedding.length,
-        now,
-      ]),
-    );
-    if (this.vectorIndex) {
-      this.vectorIndex.addMany(items);
+    try {
+      this.db.transaction(() => {
+        const now = Date.now();
+        for (const item of items) insert.run(item.chunkId, Buffer.from(new Float32Array(item.embedding).buffer), model, dim, now);
+        if (this.vectorIndex) {
+          if (this.vectorIndex.dimensions() !== dim) this.initVectorIndex(dim);
+          else this.vectorIndex.addMany(items);
+        } else {
+          // A backfill-only connection must not leave another process's persisted vec0 cache valid.
+          this.invalidatePersistedVectorIndex();
+        }
+      })();
+    } catch (error) {
+      this.vectorIndex = null;
+      this.vectorDataVersion = -1;
+      throw error;
     }
   }
 
   private deleteEmbedding(chunkId: string): void {
-    this.db.prepare('DELETE FROM chunk_embeddings WHERE chunkId = ?').run(chunkId);
-    if (this.vectorIndex) {
-      this.vectorIndex.remove(chunkId);
-    }
+    this.db.transaction(() => {
+      this.db.prepare('DELETE FROM chunk_embeddings WHERE chunkId = ?').run(chunkId);
+      if (this.vectorIndex) this.vectorIndex.remove(chunkId);
+      else this.invalidatePersistedVectorIndex();
+    })();
   }
 
   getEmbedding(chunkId: string): { embedding: number[]; model: string } | null {
@@ -625,9 +648,19 @@ export class SQLiteRepository {
   }
 
   /** Vector similarity search via the ANN index (sqlite-vec, or in-memory brute-force initialized by initVectorIndex). */
-  searchByVector(queryEmbedding: number[], topK: number = 50): { chunkId: string; score: number }[] {
+  searchByVector(queryEmbedding: number[], topK: number = 50, model?: string): { chunkId: string; score: number }[] {
     if (queryEmbedding.length === 0) return [];
-    if (!this.vectorIndex || this.vectorIndex.dimensions() !== queryEmbedding.length) {
+    if (model !== undefined) {
+      const incompatible = this.db.prepare(`
+        SELECT 1 FROM chunks c LEFT JOIN chunk_embeddings e ON e.chunkId = c.id
+        WHERE (e.chunkId IS NULL AND COALESCE(json_extract(c.metadata, '$.split'), 0) != 1)
+           OR (e.chunkId IS NOT NULL AND (e.model != ? OR e.dimensions != ?))
+        LIMIT 1
+      `).get(model, queryEmbedding.length);
+      if (incompatible) throw new Error('Vector index is incompatible or incomplete; run backfill-embeddings with the current provider/model before vector search.');
+    }
+    const dataVersion = this.db.pragma('data_version', { simple: true }) as number;
+    if (!this.vectorIndex || this.vectorIndex.dimensions() !== queryEmbedding.length || dataVersion !== this.vectorDataVersion) {
       this.initVectorIndex(queryEmbedding.length);
     }
     return this.vectorIndex!.search(queryEmbedding, topK);

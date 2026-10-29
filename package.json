@@ -39,6 +39,7 @@
   ],
   "scripts": {
     "build": "tsc",
+    "pretest": "node scripts/check-test-runtime.mjs",
     "test": "vitest run",
     "test:watch": "vitest",
     "start": "node dist/main.js serve",

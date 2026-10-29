@@ -54,7 +54,7 @@ async function requestWeb(pipeline: PipelineOrchestrator, url: string, method = 
   let body = '';
   const handler = createWebRequestHandler(pipeline);
   await handler(
-    { method, url },
+    { method, url, headers: { host: '127.0.0.1' } },
     {
       writeHead(nextStatus) {
         status = nextStatus;
@@ -354,7 +354,7 @@ describe('CLI interface', () => {
       const storage = new SQLiteRepository(dbPath);
       try {
         const chunks = storage.getAllChunks();
-        expect(chunks.map((chunk) => chunk.path)).toContain(join(dir, 'src', 'index.ts'));
+        expect(chunks).toEqual(expect.arrayContaining([expect.objectContaining({ path: 'src/index.ts', metadata: expect.objectContaining({ projectRoot: dir }) })]));
         expect(JSON.stringify(chunks)).toContain('publicValue');
         expect(JSON.stringify(chunks)).not.toContain('privateValue');
         expect(JSON.stringify(chunks)).not.toContain('linked-private');

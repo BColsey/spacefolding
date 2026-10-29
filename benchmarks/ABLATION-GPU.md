@@ -94,10 +94,4 @@ The GPU embedding provider uses a Python subprocess bridge:
 
 This avoids the need for CUDA toolkit at the Node.js level and leverages the existing Python ML ecosystem.
 
-## What to Do Next
-
-1. **Disable graph traversal by default** — It hurts NDCG/MRR by 22% and barely helps recall
-2. **Use vector-only as the default strategy** — It's the strongest single component
-3. **Result capping at 15** — Currently returns all 35 chunks; cap to improve precision
-4. **Try code-specific models** — CodeBERT, UniXCoder, orCodeSage for better code understanding
-5. **Weighted score fusion** — Use actual cosine similarity + BM25 scores instead of rank-only RRF
+Further work is tracked only in the [roadmap](../docs/ROADMAP.md).

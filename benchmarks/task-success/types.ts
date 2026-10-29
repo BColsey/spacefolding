@@ -71,7 +71,14 @@ export interface TaskPatchHunk {
   newLines: number;
 }
 
-export type TaskJudge = ScopedCommandJudge | FileAssertionJudge;
+export type TaskJudge = ScopedCommandJudge | FileAssertionJudge | VitestJudge;
+
+/** Hidden evaluator-owned tests, executed only by the separately versioned Vitest policy. */
+export interface VitestJudge {
+  kind: 'vitest';
+  policyId: 'vitest-4.1.9-node-22.17.0-v1';
+  tests: Array<{ path: string; content: string; sha256: string }>;
+}
 
 /**
  * A task selects a runner-owned policy and supplies only scoped arguments.

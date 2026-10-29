@@ -25,6 +25,8 @@ export class GpuEmbeddingProvider implements EmbeddingProvider {
   readonly quality = 'gpu' as const;
   private process: ChildProcess | null = null;
   private ready = false;
+  private closed = false;
+  private stopProcess: ((error: Error) => void) | null = null;
   private pending = new Map<number, {
     resolve: (value: number[][]) => void;
     reject: (error: Error) => void;
@@ -38,19 +40,24 @@ export class GpuEmbeddingProvider implements EmbeddingProvider {
     private pythonPath: string = process.env.PYTHON_PATH ?? 'python3',
   ) {}
 
-  private async ensureReady(): Promise<void> {
-    if (this.ready && this.process) return;
-    if (this.initPromise) return this.initPromise;
-
-    this.initPromise = this.launch();
+  private ensureReady(): Promise<void> {
+    if (this.closed) return Promise.reject(new Error('GPU embedder is closed'));
+    if (this.ready && this.process) return Promise.resolve();
+    if (!this.initPromise) {
+      const startup = this.launch();
+      this.initPromise = startup;
+      const clearStartup = () => {
+        if (this.initPromise === startup) this.initPromise = null;
+      };
+      void startup.then(clearStartup, clearStartup);
+    }
     return this.initPromise;
   }
 
   private launch(): Promise<void> {
     return new Promise((resolve, reject) => {
       const scriptPath = fileURLToPath(new URL('../../scripts/gpu-embedder.py', import.meta.url));
-
-      this.process = spawn(this.pythonPath, [
+      const child = spawn(this.pythonPath, [
         scriptPath,
         '--model', this.modelId,
         '--device', this.device,
@@ -58,65 +65,56 @@ export class GpuEmbeddingProvider implements EmbeddingProvider {
         stdio: ['pipe', 'pipe', 'pipe'],
         env: { ...process.env, PYTHONUNBUFFERED: '1' },
       });
+      this.process = child;
+      const rl = createInterface({ input: child.stdout! });
+      const timeout = setTimeout(() => {
+        fail(new Error('GPU embedder startup timed out (120s). Model download may still be in progress.'));
+      }, 120_000);
 
-      this.process.on('error', (err) => {
-        reject(new Error(`GPU embedder spawn failed: ${err.message}`));
+      // All terminal paths share cleanup, including explicit close during startup.
+      // Child identity prevents a late exit/error from clearing a replacement.
+      const fail = (error: Error) => {
+        if (this.process !== child) return;
+        clearTimeout(timeout);
+        this.ready = false;
+        this.process = null;
+        this.initPromise = null;
+        this.stopProcess = null;
+        rl.close();
+        for (const handler of this.pending.values()) handler.reject(error);
+        this.pending.clear();
+        reject(error);
+        child.kill();
+      };
+      this.stopProcess = fail;
+      child.on('error', (err) => fail(new Error(`GPU embedder spawn failed: ${err.message}`)));
+      child.stdin!.on('error', (err) => fail(new Error(`GPU embedder input failed: ${err.message}`)));
+      child.on('exit', (code) => {
+        fail(new Error(`GPU embedder exited${this.ready ? '' : ' before ready'} (code ${code})`));
       });
-
-      const rl = createInterface({ input: this.process.stdout! });
       rl.on('line', (line) => {
+        if (this.process !== child) return;
         try {
           const msg = JSON.parse(line);
-
-          // Ready signal
           if (msg.status === 'ready') {
+            clearTimeout(timeout);
             this.ready = true;
             resolve();
             return;
           }
-
-          // Response to an embedding request
-          const reqId = msg.id;
-          const handler = this.pending.get(reqId);
+          const handler = this.pending.get(msg.id);
           if (!handler) return;
-
-          this.pending.delete(reqId);
-
-          if (msg.error) {
-            handler.reject(new Error(msg.error));
-          } else {
-            handler.resolve(msg.embeddings as number[][]);
-          }
+          this.pending.delete(msg.id);
+          if (msg.error) handler.reject(new Error(msg.error));
+          else handler.resolve(msg.embeddings as number[][]);
         } catch {
-          // Ignore malformed lines
+          // Ignore malformed lines.
         }
       });
-
-      this.process.stderr?.on('data', (data: Buffer) => {
+      child.stderr?.on('data', (data: Buffer) => {
         const text = data.toString().trim();
         if (text) process.stderr?.write?.(`[gpu-embedder] ${text}\n`);
       });
-
-      this.process.on('exit', (code) => {
-        this.ready = false;
-        this.process = null;
-        // Reject all pending requests
-        for (const [id, handler] of this.pending) {
-          this.pending.delete(id);
-          handler.reject(new Error(`GPU embedder exited (code ${code})`));
-        }
-        if (!this.ready) {
-          reject(new Error(`GPU embedder exited before ready (code ${code})`));
-        }
-      });
-
-      // Timeout: 120s for first-time model download
-      setTimeout(() => {
-        if (!this.ready) {
-          this.process?.kill();
-          reject(new Error('GPU embedder startup timed out (120s). Model download may still be in progress.'));
-        }
-      }, 120_000);
     });
   }
 
@@ -128,6 +126,8 @@ export class GpuEmbeddingProvider implements EmbeddingProvider {
   async embedBatch(texts: string[]): Promise<number[][]> {
     if (texts.length === 0) return [];
     await this.ensureReady();
+    const child = this.process;
+    if (this.closed || !child || !this.ready) throw new Error('GPU embedder is closed or unavailable');
 
     return new Promise((resolve, reject) => {
       const id = this.nextId++;
@@ -150,15 +150,14 @@ export class GpuEmbeddingProvider implements EmbeddingProvider {
       });
 
       const msg = JSON.stringify({ id, texts });
-      this.process!.stdin!.write(msg + '\n');
+      child.stdin!.write(msg + '\n', (err) => {
+        if (err && this.process === child) this.stopProcess?.(new Error(`GPU embedder input failed: ${err.message}`));
+      });
     });
   }
 
   close(): void {
-    if (this.process) {
-      this.process.kill('SIGTERM');
-      this.process = null;
-      this.ready = false;
-    }
+    this.closed = true;
+    this.stopProcess?.(new Error('GPU embedder is closed'));
   }
 }

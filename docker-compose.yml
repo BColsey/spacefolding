@@ -19,6 +19,7 @@ services:
       - PORT=3000
       - WEB_PORT=8080
       - WEB_HOST=0.0.0.0
+      - SF_HTTP_TOKEN=${SF_HTTP_TOKEN:?Set SF_HTTP_TOKEN in .env before starting HTTP inspection}
     env_file:
       - .env
     restart: unless-stopped

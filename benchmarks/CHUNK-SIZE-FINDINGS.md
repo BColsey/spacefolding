@@ -165,9 +165,8 @@ for Python-heavy, GPU-embedded repos where it both *improves* GPU `structural`
 (django R@10 0.868→0.930) and halves tokens-to-first-hit. It is offered as an
 opt-in, **not** as the shipped global default, because as a default it fails the
 CI gate and narrows the claim on typescript. If the owner later decides the
-django/token-efficiency win outweighs the typescript-claim narrowing and the
-import-duplication artifact, that is a deliberate positioning call requiring a
-re-pinned baseline and a re-scoped FROZEN-CLAIM — not a silent default flip.
+django/token-efficiency trade-off merits further evaluation, that work is governed
+only by the [roadmap](../docs/ROADMAP.md).
 
 ## AST chunking — pure-JS de-risk + default decision
 
@@ -226,8 +225,8 @@ pure-JS mechanism is still shipped as an **opt-in that removes the sidecar
 dependency** for users who run small chunks and want guaranteed clean function
 boundaries (e.g. for downstream display) — strictly better than the prior
 Python-only path — but the benchmark gives no retrieval reason to default it on.
-The 50 MB `tree-sitter-wasms` grammar pack is the cost of a default-on ship; a
-future enablement should vendor only the needed grammars (~5–8 MB).
+The historical packaging comparison was a 50 MB `tree-sitter-wasms` grammar pack
+versus ~5–8 MB for only the needed grammars; it did not establish a new default.
 
 ### Sidecar failure budget + guaranteed fallback (documented, per the brief)
 
@@ -283,11 +282,11 @@ the reference no longer drifts; only a deliberate re-freeze + re-pin changes it.
 0.03 margin is unchanged, and only the chunk-sensitive lexical comparators settle
 to their frozen-corpus values (`bm25` R@10 0.724→0.662). The blocking gate is
 **green** on the frozen corpus and stays offline/deterministic. `ci.yml` and
-ADR-001 updated. (The informational composite job + the E2E self-corpus job still
-walk the live tree; they carry margin and are non-blocking, but freezing them too
-is a cheap follow-up.)
+ADR-001 updated. At the time of this measurement, the informational composite
+job and the E2E self-corpus job still walked the live tree; they carried margin
+and were non-blocking.
 
-## Scale note (discipline: re-confirm Phase-4 at the chosen size)
+## Scale implications
 
 Smaller chunks raise chunk count (~136→~197 chunks retrieved/task on django) and
 stress ingest. The rust corpus (**37,022 `.rs` files, 1.4 GB**) already ingests

@@ -1,0 +1,201 @@
+{
+  "schemaVersion": 1,
+  "kind": "local-operational-validation",
+  "generatedAt": "2026-10-28T10:58:13.951Z",
+  "empiricalClaimMade": false,
+  "artifactCustody": "local-retained-unverified",
+  "source": {
+    "head": "3d2ebc36f569caa16e16f37c95a4d66f38a408e1",
+    "workingTreeDirty": true,
+    "implementation": {
+      "sourceSha256": "0a14f580ae96fed5406652f935459eaefa4ee30384db50214e474ce50e04a4ca",
+      "runtimeSha256": "e86e59ee09bb37bdab0ded6c3346c501e2cf78d7a6d4e77875cb7deea017e12b",
+      "lockfileSha256": "c592cd27f7c558f3312a59ffff33c8d8343eb997ab554abf96b6b23525800990"
+    }
+  },
+  "node": "v22.17.0",
+  "tests": {
+    "passed": 1008,
+    "filesPassed": 76
+  },
+  "deterministicGate": {
+    "passed": true,
+    "checks": 10
+  },
+  "localModel": {
+    "id": "Xenova/bge-small-en-v1.5",
+    "dimensions": 384,
+    "offlineNetworkCalls": 0,
+    "cacheMissThenHit": true,
+    "externalArtifacts": {
+      "complete": true,
+      "artifacts": {
+        "model": {
+          "status": "verified",
+          "sha256": "98f0c614c7d86677582b3281a12f075d04fb678967d414dbc1ac223c14275635"
+        },
+        "nodeRuntime": {
+          "status": "verified",
+          "sha256": "283e7c4dfa9b44d5d2b2baef5d3974fc51096afc5534a9bfd78d7b12dfea9d6e"
+        },
+        "python": {
+          "status": "not-applicable",
+          "sha256": null
+        },
+        "structuralPython": {
+          "status": "not-applicable",
+          "sha256": null
+        },
+        "reranker": {
+          "status": "not-applicable",
+          "sha256": null
+        }
+      }
+    },
+    "fixture": {
+      "dataset": {
+        "tasks": [
+          {
+            "id": "local-runtime",
+            "task": "LocalRuntimeSentinel",
+            "intent": "search",
+            "relevant_files": [
+              "app.ts"
+            ]
+          }
+        ]
+      },
+      "source": "export function LocalRuntimeSentinel() { return \"current local model context\"; }\n"
+    }
+  },
+  "container": {
+    "image": "spacefolding-roadmap-runtime:check-20261028-b",
+    "imageId": "sha256:17b8cdfc58dfd1d9cc8f0b4593ec9364778f574eb04e03a81082399dcf76c9cf",
+    "temporaryContainersAndVolumesRemoved": true,
+    "replayCommand": "SF_RUNTIME_CHECK_DIR=<fixture-directory> bash benchmarks/evidence/runtime-validation/2026-10-28/docker-runtime-check.sh",
+    "replayPrerequisites": "Fixture directory needs models/ (warmed BGE cache), project/app.ts (source in localModel.fixture), and image-tag (container.image). The script runs only disposable sf-roadmap-* containers/volumes and removes them."
+  },
+  "checks": [
+    {
+      "name": "build",
+      "command": "npm run build (also repeated by npm run smoke:package)",
+      "exitCode": 0,
+      "exitCodeSource": "parent-observed-native-bash-tool"
+    },
+    {
+      "name": "production-types",
+      "command": "npm run lint",
+      "exitCode": 0,
+      "exitCodeSource": "parent-observed-native-bash-tool"
+    },
+    {
+      "name": "benchmark-types",
+      "command": "npm run lint:benchmarks",
+      "exitCode": 0,
+      "exitCodeSource": "parent-observed-native-bash-tool"
+    },
+    {
+      "name": "claim-registry",
+      "command": "npm run claims:check",
+      "exitCode": 0,
+      "exitCodeSource": "parent-observed-native-bash-tool"
+    },
+    {
+      "name": "full-suite",
+      "command": "PATH=/home/ben/.nvm/versions/node/v22.17.0/bin:$PATH; umask 0077; npm test",
+      "exitCode": 0,
+      "exitCodeSource": "parent-observed-native-bash-tool"
+    },
+    {
+      "name": "installed-package",
+      "command": "npm run smoke:package",
+      "exitCode": 0,
+      "exitCodeSource": "parent-observed-native-bash-tool"
+    },
+    {
+      "name": "deterministic-retrieval",
+      "command": "BENCH_EMBEDDING=deterministic SPACEFOLDING_DISABLE_AST_SUBPROCESS=1 BENCHMARK_RETRIEVAL_DEPTH=200 npx tsx benchmarks/evaluate.ts --corpus-snapshot benchmarks/fixtures/self-corpus.json --strategy all --workers 2 --json; npx tsx benchmarks/check-acceptance.ts --blocking-subset --retrieval-json <report> --json",
+      "exitCode": 0,
+      "exitCodeSource": "parent-observed-native-bash-tool"
+    },
+    {
+      "name": "container",
+      "command": "docker build -t spacefolding-roadmap-runtime:check-20261028-b .; isolated offline cache/ingest/retrieve/auth/Host/health/recreation smoke",
+      "exitCode": 0,
+      "exitCodeSource": "parent-observed-native-bash-tool"
+    },
+    {
+      "name": "local-real-model",
+      "command": "Warm-cache local BGE benchmark run twice; assert full 384-dimension coverage, observed vector participation and miss/hit sequence",
+      "exitCode": 0,
+      "exitCodeSource": "parent-observed-native-bash-tool"
+    },
+    {
+      "name": "local-offline-model",
+      "command": "Disable transformers remote models; reject env.fetch; assert finite normalized 384-dimension vector and zero network calls",
+      "exitCode": 0,
+      "exitCodeSource": "parent-observed-native-bash-tool"
+    }
+  ],
+  "artifacts": [
+    {
+      "path": "benchmarks/evidence/runtime-validation/2026-10-28/full-suite.log",
+      "sha256": "ed045a40c6af683f0c8850f1f432dad1054ae48f93e649d9ec294f0ed806d335"
+    },
+    {
+      "path": "benchmarks/evidence/runtime-validation/2026-10-28/type-and-claims.log",
+      "sha256": "0f0679da4b158300af6833991194df08313f88a7b0141efe5fe291deac46b105"
+    },
+    {
+      "path": "benchmarks/evidence/runtime-validation/2026-10-28/package-smoke.log",
+      "sha256": "d09a72b77aeb2f88940ff5d9dcb0e9442fc7f1b7b25894f0f3aa9570c1bca1c2"
+    },
+    {
+      "path": "benchmarks/evidence/runtime-validation/2026-10-28/docker-build.log",
+      "sha256": "dd3afac7d279156c1f1a6cd0ba54bc3d1cc87010969484819659f193b8a87310"
+    },
+    {
+      "path": "benchmarks/evidence/runtime-validation/2026-10-28/docker-runtime.log",
+      "sha256": "3c738f463c71f715e7388fa6f54382c2169c203570a960a8c8fa516bb65a8a20"
+    },
+    {
+      "path": "benchmarks/evidence/runtime-validation/2026-10-28/offline-model.log",
+      "sha256": "e036025283dbd0a71d0b8af4b1310e2f11d086ad20cadcdd92d4b7acabd4cfaa"
+    },
+    {
+      "path": "benchmarks/evidence/runtime-validation/2026-10-28/retrieval-evaluation.json.gz",
+      "sha256": "7f598c595fddd7dec08ca4eb37fc0754500ff9897dd237917339602da697c343",
+      "encoding": "gzip",
+      "uncompressedSha256": "10da9857ad2978119ed556ed184af70c2a7d700b7f1e7c38362c0c8318b0315a"
+    },
+    {
+      "path": "benchmarks/evidence/runtime-validation/2026-10-28/retrieval-gate.json",
+      "sha256": "89ec09e67fcfee3c6f937c13e0985fcdbdb58f899afac3287e8e28e829934c89"
+    },
+    {
+      "path": "benchmarks/evidence/runtime-validation/2026-10-28/local-model-cache-miss.json",
+      "sha256": "e6d80e63ebaec50671e1389e9d613ea20eaa53feb34feeb01e67b3ea3d076a40"
+    },
+    {
+      "path": "benchmarks/evidence/runtime-validation/2026-10-28/local-model-cache-hit.json",
+      "sha256": "879abf09274bbc58dd69d76aa872d76336258cf77dfe23b6b300db42ed046ae9"
+    },
+    {
+      "path": "benchmarks/evidence/runtime-validation/2026-10-28/docker-runtime-check.sh",
+      "sha256": "147e8dd078dbf2913aa7f66a71b7f378601fedd4df514f0863c19b4ac8aac82f"
+    },
+    {
+      "path": "benchmarks/evidence/runtime-validation/2026-10-28/docker-retained-replay.log",
+      "sha256": "3c738f463c71f715e7388fa6f54382c2169c203570a960a8c8fa516bb65a8a20"
+    }
+  ],
+  "limitations": [
+    "Operational validation, not comparative model/agent quality evidence",
+    "Large GPU/Python model inference was not validated",
+    "27 historical compression artifacts remain unretained",
+    "No real tasks qualified and no paired-agent experiment executed",
+    "Per-file/root writers must be serialized; filesystem and database are not one atomic transaction",
+    "This receipt is not authenticated custody or preregistration",
+    "Model weights/native dependencies are fingerprinted, not vendored; warm caches and the local Docker image must be retained or rebuilt separately"
+  ]
+}

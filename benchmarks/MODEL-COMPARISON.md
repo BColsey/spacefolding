@@ -77,9 +77,9 @@ GTE-ModernBERT beats keyword on 3 of 4 intents. The only loss is code_search (0.
 
 Key insight: **vector-only is the best strategy with GTE-ModernBERT** — FTS fusion and graph traversal both degrade performance. The model is so good that adding other signals hurts.
 
-## Recommendation
+## Historical provider tradeoffs
 
-**Default model: `Alibaba-NLP/gte-modernbert-base`**
+**`Alibaba-NLP/gte-modernbert-base` in this retired comparison:**
 - Smallest model (149M params, ~560MB)
 - Fastest inference of the top 3 (16ms on GPU)
 - Highest scores on all metrics
@@ -87,14 +87,11 @@ Key insight: **vector-only is the best strategy with GTE-ModernBERT** — FTS fu
 - Apache-2.0 license
 - Drop-in replacement: just set `GPU_EMBEDDING_MODEL=Alibaba-NLP/gte-modernbert-base`
 
-**Fallback: `BAAI/bge-m3`**
+**`BAAI/bge-m3` in this retired comparison:**
 - Slightly worse than GTE-ModernBERT but still beats keyword
 - Supports dense+sparse+colbert hybrid (future multi-vector retrieval)
 - MIT license
 - 1024 dimensions
 
-**Action items:**
-1. Change default GPU_EMBEDDING_MODEL to `Alibaba-NLP/gte-modernbert-base`
-2. Disable graph traversal by default (confirmed harmful across all models)
-3. Consider disabling FTS fusion when using this model (vector-only is best)
-4. Update .env.example and docs with new default
+These historical observations do not prescribe current defaults. Further work is
+tracked only in the [roadmap](../docs/ROADMAP.md).

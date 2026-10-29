@@ -719,7 +719,9 @@ export function validateContextArmExperimentInput(value: unknown): ContextArmVal
 function judgeScopePaths(judge: TaskJudge): string[] {
   const paths = judge.kind === 'scoped-command'
     ? judge.scope
-    : judge.assertions.map((assertion) => assertion.path);
+    : judge.kind === 'vitest'
+      ? judge.tests.map(test => test.path)
+      : judge.assertions.map((assertion) => assertion.path);
   return [...new Set(paths)].sort(byteCompare);
 }
 

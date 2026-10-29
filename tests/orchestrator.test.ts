@@ -222,19 +222,24 @@ describe('PipelineOrchestrator', () => {
   it('applies project context metadata to deduplicated split children', async () => {
     const readme = `# Demo\n\n${'Project documentation context for retrieval. '.repeat(80)}`;
     const dir = createProjectDir({ 'README.md': readme });
-    const { pipeline } = createTestPipeline({
+    const { pipeline, storage } = createTestPipeline({
       maxTokens: 60,
       overlapTokens: 0,
       strategy: 'markdown',
     });
 
     await pipeline.ingest('file', readme, 'reference', 'README.md');
+    // Simulate pre-ownership rows rather than newly labelled inline snapshots.
+    for (const chunk of pipeline.getAllChunks()) {
+      delete chunk.metadata.fileSnapshot;
+      storage.storeChunk(chunk);
+    }
     const beforeChildren = pipeline.getAllChunks()
       .filter((chunk) => chunk.path === 'README.md' && chunk.parentId);
     expect(beforeChildren.length).toBeGreaterThan(0);
     expect(beforeChildren.every((chunk) => chunk.metadata.projectContext === undefined)).toBe(true);
 
-    await pipeline.ingestProject(dir);
+    await pipeline.ingestProject(dir, {}, true);
     const afterChildren = pipeline.getAllChunks()
       .filter((chunk) => chunk.path === 'README.md' && chunk.parentId);
 

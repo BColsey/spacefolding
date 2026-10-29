@@ -1,9 +1,13 @@
-# Commit-derived benchmark — first honest results (WS0.6 / NEXT-STEPS Step 1)
+# Commit-derived benchmark — historical findings
 
 > **The frozen, publishable claim now lives in
 > [`FROZEN-CLAIM.md`](./FROZEN-CLAIM.md)** — the 3-language GPU table (incl. the
 > previously-never-run rust cell), paired-bootstrap CIs, and the rust-exclusion
 > rationale. This doc is the full empirical narrative + method.
+
+Implementation ordering and further experiments are tracked only in the
+[roadmap](../docs/ROADMAP.md). The sections below preserve the historical sequence
+of measurements and corrections.
 
 **Status:** preliminary but CI-backed. 3 repos / 3 languages, n=100 commit-derived
 tasks each. Reproducible offline from a clean checkout (after deepening the
@@ -374,8 +378,8 @@ system and are unachievable on the honest stack (deterministic E2E measures
 recall **0.80**, precision **0.286** — the vector arm ≈ random). Recalibrated to
 documented honest floors (recall ≥ 0.70, precision ≥ 0.25) — **not** to force
 green: the E2E gate still fails honestly on the relative checks (structural vs the
-in-harness hybrid: precision −0.091, tokens −942). A proper calibration/holdout
-split needs the larger commit-derived E2E task set (TODO).
+in-harness hybrid: precision −0.091, tokens −942). This historical measurement did
+not establish a retained commit-derived E2E calibration/holdout split.
 
 ### Why the gate cannot be flipped to blocking in standard CI
 
@@ -398,11 +402,10 @@ the recalibrated weights trust it heavily, *dropping* the hybrid's top-1 (self H
 0.425 → 0.325, fts then beats it −0.100 \*). So neither CI-reproducible regime
 (deterministic or bge) supports the composite claim — only the GPU code-model does.
 
-Therefore the CI gate stays **informational (non-blocking)**, honestly: making it
-blocking would require either a GPU-code-model CI runner, or narrowing the blocking
-claim to the regime-robust subset (e.g. structural non-inferior to **BM25** on
-recall, which holds deterministically on django/typescript/self but **not** rust).
-Lowering the bar to force green is explicitly disallowed.
+At this stage of the work, the composite CI gate remained **informational
+(non-blocking)**. The later blocking gate is documented in
+[ADR-001](../docs/decisions/adr-001-regime-robust-blocking-gate.md); this historical
+finding is not a separate gate implementation plan.
 
 ## Caveats (do not over-read)
 
@@ -422,31 +425,27 @@ gate honest (compare against FTS/BM25, post-ablation) means it does **not** pass
 as "structural beats the baseline" today — which is the correct, honest outcome,
 and a strategic decision point rather than a number to re-tune.
 
-## What changed the picture, and the next binding constraint
+## Historical synthesis
 
 The GPU run reframed the conclusion: it is **not** that "retrieval can't beat
 FTS" — the vector arm with real code embeddings is strong (0.780) — it was that
 **the hybrid fusion was miscalibrated**, dragging the hybrid below FTS. That
 constraint is now **resolved** (see *WS0.3 fusion recalibration — LANDED* above):
 fusion is no longer below the best single arm on either repo, and is significantly
-above FTS on django. Remaining sequence:
+above FTS on django at that stage of the measurements.
 
-1. ~~**WS0.3 — fix fusion.**~~ **DONE.** Recalibrated `structural:reliable`
+1. **WS0.3 fusion correction.** Recalibrated `structural:reliable`
    weights; GPU hybrid is no longer below the fts/vector arms. (Note: the
    "strictly > FTS on django" part of this claim was measured at the truncated
    retrieval cap — see WS0.6 below; at a fair depth it is a tie.)
-2. ~~**Fix the BM25 baseline.**~~ **DONE** (WS0.6 above). File-level BM25F + path
+2. **WS0.6 BM25 correction.** File-level BM25F + path
    field; django 0.565 → 0.854. A *correctly-implemented* BM25 is now the strong
    lexical bar, and the picture it reveals is honest and non-trivial: structural
    **ties** it deterministically, **wins** typescript recall with embeddings, but
    **loses django Hits@1** to it. Also fixed the retriever-cap asymmetry that had
    been flattering structural-vs-fts.
-3. **Revisit the gate / positioning** (next). With a fair BM25 in the comparison,
-   the honest framing is sharper than before: *the recalibrated hybrid is
-   competitive with the strongest lexical baselines (a path-aware BM25 and fts)
-   and wins top-1 precision over fts on both repos, but there is no universal
-   winner — BM25 beats the hybrid on django Hits@1, structural beats BM25 on
-   typescript recall.* Do **not** flip the gate to any "structural beats every
-   baseline" claim. The acceptance-gate's `structuralBeatsKeyword` predicate is
-   also now too weak (keyword is not the strong baseline) and should compare
-   against `bm25`/`fts`.
+3. **Scoped retrieval conclusion.** The recalibrated hybrid is competitive with
+   the strongest lexical baselines (a path-aware BM25 and fts) and wins top-1
+   precision over fts on both repos, but there is no universal winner: BM25 beats
+   the hybrid on django Hits@1, while structural beats BM25 on typescript recall.
+   The final three-repository scope is in [FROZEN-CLAIM.md](./FROZEN-CLAIM.md).

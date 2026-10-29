@@ -50,19 +50,17 @@ purpose-built poison)**, NOT a realism-calibrated estimate of field harm. Salvag
 - The robust non-circular feature is **graph legitimacy** — demote candidates whose exported symbols have **zero inbound code-references** (isolated → suspect). Works as a simple interpretable rule, no training needed.
 - **Caveat (load-bearing):** train/test share confuser *generators* (same synthetic types), and labels are synthetic injection flips, not realistic agent failures. Since realistic harm ≈ 0 (R), this policy is currently solving a largely synthetic problem.
 
-## Salvageable threads (honest)
+## Evidence boundary
 
-1. **FTS→hybrid is the one realistic harm channel** (M) — modest, underpowered; worth a powered re-test.
-2. **Adversarial-bound reframe** — the harm meter is a valid worst-case/security stress test (can a purpose-built poison flip the localization?). Real but narrow value.
-3. **Graph-legitimacy as a code-search quality feature** — "isolated exported symbols are suspect" is a real, non-circular, interpretable signal that may improve retrieval generally (independent of the harm thesis).
-4. **v2 task-success** — the real ecological test: a confuser that doesn't flip *localization* may still mislead the agent's *edit*. Needs the verifier substrate (the deferred v2). This is where realistic harm could actually live.
+The localization-flip harm-potential thesis **did not survive realism validation**.
+FTS→hybrid was the modest, underpowered realistic harm channel (M), and the harm
+meter retained value as an adversarial worst-case stress test. The proposed
+graph-legitimacy quality signal was subsequently tested and rejected below.
+These localization experiments did not measure downstream edit success.
 
-## Recommendation
-
-The localization-flip harm-potential thesis **did not survive realism validation**. Options: (a) reframe as an
-adversarial-bound + code-search-quality contribution (graph legitimacy); (b) pivot to the **v2 task-success
-verifier** to test realistic harm at the edit level (the real test); (c) treat as an honest negative result
-and return to the other novel survivors (non-existence-as-failure-cause; negative-context/non-interference).
+Further work is tracked only in the [roadmap](../docs/ROADMAP.md). The implemented
+verifier is documented in the
+[task-success contract](../docs/reference/task-success-contract.md).
 
 ## Legitimacy-as-quality-feature (2026-06-26) — also NULL (option-a salvage tested + rejected)
 

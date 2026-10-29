@@ -1,0 +1,221 @@
+{
+  "completedQualificationTasks": 21,
+  "entries": [
+    {
+      "accepted": true,
+      "classification": "accepted",
+      "originalIndex": 0,
+      "qualificationTaskIndex": 0,
+      "reasonCode": "all_controls_matched",
+      "retained": true,
+      "taskId": "spacefolding-cal-D0012",
+      "unrunReason": null
+    },
+    {
+      "accepted": true,
+      "classification": "accepted",
+      "originalIndex": 1,
+      "qualificationTaskIndex": 1,
+      "reasonCode": "all_controls_matched",
+      "retained": true,
+      "taskId": "spacefolding-cal-D0017",
+      "unrunReason": null
+    },
+    {
+      "accepted": true,
+      "classification": "accepted",
+      "originalIndex": 2,
+      "qualificationTaskIndex": 2,
+      "reasonCode": "all_controls_matched",
+      "retained": true,
+      "taskId": "spacefolding-cal-D0018",
+      "unrunReason": null
+    },
+    {
+      "accepted": true,
+      "classification": "accepted",
+      "originalIndex": 3,
+      "qualificationTaskIndex": 3,
+      "reasonCode": "all_controls_matched",
+      "retained": true,
+      "taskId": "spacefolding-cal-D0019",
+      "unrunReason": null
+    },
+    {
+      "accepted": true,
+      "classification": "accepted",
+      "originalIndex": 4,
+      "qualificationTaskIndex": 4,
+      "reasonCode": "all_controls_matched",
+      "retained": true,
+      "taskId": "spacefolding-cal-D0020",
+      "unrunReason": null
+    },
+    {
+      "accepted": true,
+      "classification": "accepted",
+      "originalIndex": 5,
+      "qualificationTaskIndex": 5,
+      "reasonCode": "all_controls_matched",
+      "retained": true,
+      "taskId": "spacefolding-cal-D0025",
+      "unrunReason": null
+    },
+    {
+      "accepted": true,
+      "classification": "accepted",
+      "originalIndex": 6,
+      "qualificationTaskIndex": 6,
+      "reasonCode": "all_controls_matched",
+      "retained": true,
+      "taskId": "spacefolding-cal-D0026",
+      "unrunReason": null
+    },
+    {
+      "accepted": true,
+      "classification": "accepted",
+      "originalIndex": 7,
+      "qualificationTaskIndex": 7,
+      "reasonCode": "all_controls_matched",
+      "retained": true,
+      "taskId": "spacefolding-cal-D0027",
+      "unrunReason": null
+    },
+    {
+      "accepted": false,
+      "classification": "rejected",
+      "originalIndex": 8,
+      "qualificationTaskIndex": 8,
+      "reasonCode": "control_outcome_mismatch",
+      "retained": false,
+      "taskId": "spacefolding-cal-D0028",
+      "unrunReason": null
+    },
+    {
+      "accepted": true,
+      "classification": "accepted",
+      "originalIndex": 9,
+      "qualificationTaskIndex": 9,
+      "reasonCode": "all_controls_matched",
+      "retained": true,
+      "taskId": "spacefolding-cal-D0029",
+      "unrunReason": null
+    },
+    {
+      "accepted": true,
+      "classification": "accepted",
+      "originalIndex": 10,
+      "qualificationTaskIndex": 10,
+      "reasonCode": "all_controls_matched",
+      "retained": true,
+      "taskId": "spacefolding-cal-D0032",
+      "unrunReason": null
+    },
+    {
+      "accepted": true,
+      "classification": "accepted",
+      "originalIndex": 11,
+      "qualificationTaskIndex": 11,
+      "reasonCode": "all_controls_matched",
+      "retained": true,
+      "taskId": "spacefolding-cal-D0036",
+      "unrunReason": null
+    },
+    {
+      "accepted": true,
+      "classification": "accepted",
+      "originalIndex": 12,
+      "qualificationTaskIndex": 12,
+      "reasonCode": "all_controls_matched",
+      "retained": true,
+      "taskId": "spacefolding-cal-D0038",
+      "unrunReason": null
+    },
+    {
+      "accepted": true,
+      "classification": "accepted",
+      "originalIndex": 13,
+      "qualificationTaskIndex": 13,
+      "reasonCode": "all_controls_matched",
+      "retained": true,
+      "taskId": "spacefolding-cal-D0043",
+      "unrunReason": null
+    },
+    {
+      "accepted": true,
+      "classification": "accepted",
+      "originalIndex": 14,
+      "qualificationTaskIndex": 14,
+      "reasonCode": "all_controls_matched",
+      "retained": true,
+      "taskId": "spacefolding-cal-D0044",
+      "unrunReason": null
+    },
+    {
+      "accepted": true,
+      "classification": "accepted",
+      "originalIndex": 15,
+      "qualificationTaskIndex": 15,
+      "reasonCode": "all_controls_matched",
+      "retained": true,
+      "taskId": "spacefolding-cal-D0045",
+      "unrunReason": null
+    },
+    {
+      "accepted": true,
+      "classification": "accepted",
+      "originalIndex": 16,
+      "qualificationTaskIndex": 16,
+      "reasonCode": "all_controls_matched",
+      "retained": true,
+      "taskId": "spacefolding-cal-D0047",
+      "unrunReason": null
+    },
+    {
+      "accepted": false,
+      "classification": "rejected",
+      "originalIndex": 17,
+      "qualificationTaskIndex": 17,
+      "reasonCode": "control_outcome_mismatch",
+      "retained": false,
+      "taskId": "spacefolding-cal-D0049",
+      "unrunReason": null
+    },
+    {
+      "accepted": true,
+      "classification": "accepted",
+      "originalIndex": 18,
+      "qualificationTaskIndex": 18,
+      "reasonCode": "all_controls_matched",
+      "retained": true,
+      "taskId": "spacefolding-cal-D0050",
+      "unrunReason": null
+    },
+    {
+      "accepted": false,
+      "classification": "rejected",
+      "originalIndex": 19,
+      "qualificationTaskIndex": 19,
+      "reasonCode": "control_outcome_mismatch",
+      "retained": false,
+      "taskId": "spacefolding-cal-D0040",
+      "unrunReason": null
+    },
+    {
+      "accepted": true,
+      "classification": "accepted",
+      "originalIndex": 20,
+      "qualificationTaskIndex": 20,
+      "reasonCode": "all_controls_matched",
+      "retained": true,
+      "taskId": "spacefolding-cal-D0046",
+      "unrunReason": null
+    }
+  ],
+  "protocolVersion": "task-success-retained-qualification-v1",
+  "retainedTaskCount": 18,
+  "safetyViolationForcedEmpty": false,
+  "schemaVersion": 1,
+  "sourceTaskCount": 21,
+  "stoppedEarly": false
+}

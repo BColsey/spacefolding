@@ -44,7 +44,7 @@ for (const path of files) {
 
 cd "$APP_DIR"
 npm init -y >/dev/null
-npm install "$TARBALL_PATH" --ignore-scripts --cache "$CACHE_DIR" >/dev/null
+npm install "$TARBALL_PATH" --cache "$CACHE_DIR" >/dev/null
 test -f node_modules/spacefolding/dist/main.js
 test -f node_modules/spacefolding/scripts/gpu-embedder.py
 test -f node_modules/spacefolding/scripts/llmlingua-compressor.py
@@ -58,3 +58,18 @@ if npx spacefolding definitely-not-a-command >/tmp/spacefolding-smoke-unknown.ou
   exit 1
 fi
 grep -qi "unknown command" /tmp/spacefolding-smoke-unknown.out
+
+mkdir -p project
+printf 'export function InstalledPackageSentinel() { return true; }\n' > project/app.ts
+export EMBEDDING_PROVIDER=deterministic COMPRESSION_PROVIDER=deterministic SPACEFOLDING_DISABLE_AST_SUBPROCESS=1
+export DB_PATH="$APP_DIR/index.db" MODEL_PATH="$TMP_DIR/models"
+# Check usable native bindings and command teardown without a platform-specific timeout CLI.
+node --input-type=module - "$APP_DIR/project" <<'JS'
+import { execFileSync } from 'node:child_process';
+const cli = 'node_modules/spacefolding/dist/main.js';
+execFileSync(process.execPath, [cli, 'ingest-project', process.argv[2]], { timeout: 30_000, stdio: 'inherit' });
+const output = execFileSync(process.execPath, [cli, 'retrieve', '--query', 'InstalledPackageSentinel', '--strategy', 'structural'], {
+  timeout: 30_000, encoding: 'utf8',
+});
+if (!output.includes('app.ts')) throw new Error('Installed package did not retrieve the indexed file');
+JS

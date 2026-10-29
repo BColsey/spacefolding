@@ -1,0 +1,30 @@
+
+> spacefolding@0.1.0 pretest
+> node scripts/check-test-runtime.mjs
+
+
+> spacefolding@0.1.0 test
+> vitest run
+
+
+ RUN  v4.1.9 /home/ben/Documents/Projects/spacefolding
+
+[gpu-embedder] LLMLingua compressor ready
+[gpu-embedder] LLMLingua compressor ready
+[gpu-embedder] LLMLingua compressor ready
+[gpu-embedder] LLMLingua compressor ready
+[gpu-embedder] LLMLingua compressor ready
+[gpu-embedder] LLMLingua compressor ready
+[gpu-embedder] LLMLingua compressor ready
+Refused: ingest path "/tmp/sf-cli-secret-MMzjFJ" resolves outside the allowed roots. Set SF_INGEST_ROOTS (colon-separated absolute paths) to permit it. Allowed roots: /home/ben/Documents/Projects/spacefolding, /tmp/sf-cli-allow-FdjHy3
+Refused: ingest path "/tmp/sf-cli-secret-DPb5r8" resolves outside the allowed roots. Set SF_INGEST_ROOTS (colon-separated absolute paths) to permit it. Allowed roots: /home/ben/Documents/Projects/spacefolding, /tmp/sf-cli-allow-dr1RcA
+Refused: ingest path "/tmp/sf-cli-secret-JL0Mcd" resolves outside the allowed roots. Set SF_INGEST_ROOTS (colon-separated absolute paths) to permit it. Allowed roots: /home/ben/Documents/Projects/spacefolding, /tmp/sf-cli-allow-I3KFab
+Watched change: /tmp/spacefolding-watcher-1793190222777-0/src/service.ts (0 reused, 1 created, 0 deleted)
+unknown command 'definitely-not-a-command'
+Preparing worktree (detached HEAD 6ed63a9)
+
+ Test Files  78 passed (78)
+      Tests  1022 passed (1022)
+   Start at  08:23:39
+   Duration  21.08s (transform 55.07s, setup 0ms, import 77.19s, tests 75.23s, environment 21ms)
+

@@ -1,11 +1,84 @@
 import { spawnSync } from 'node:child_process';
 import { existsSync, readFileSync, statSync } from 'node:fs';
-import { dirname, resolve } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
+import { homedir } from 'node:os';
 import {
   corpusCompressionManifestDetails,
   type CorpusCompressionConfig,
   type CorpusCompressionManifestDetails,
 } from './corpus-compression.js';
+
+import type { RuntimeArtifactSet } from './runtime-artifacts.js';
+import type { CorpusIdentity, EmbeddingCompleteness, ImplementationIdentity } from './input-identity.js';
+
+export interface StrategyMetadata {
+  baseStrategy: string;
+  rerankerMode: 'production-default' | 'none' | 'deterministic' | 'cross-encoder' | 'oracle' | 'not-applicable';
+  candidateWindow?: number;
+  provider?: string;
+  modelId?: string;
+  fallbackDetected?: boolean;
+  maxDocChars?: number;
+}
+
+export interface BenchmarkRetrievalConfiguration {
+  depth: number;
+  strategies: Record<string, StrategyMetadata>;
+  rerankerMaxWorkers: number;
+  grepBudget: number;
+  grepRounds: number;
+}
+
+export interface BenchmarkRunIdentity {
+  formatVersion: 2;
+  datasetSha256: string;
+  snapshotSha256: string | null;
+  corpus: CorpusIdentity;
+  implementation: ImplementationIdentity;
+  indexing: BenchmarkIndexingConfiguration;
+  retrieval: BenchmarkRetrievalConfiguration;
+}
+export interface BenchmarkIndexingConfiguration {
+  runtimeArtifacts?: RuntimeArtifactSet;
+  compressorRuntime: { cudaVisibleDevices: string | null; llmLinguaCudaVisibleDevices: string | null; hfHome: string | null; hfHubCache: string | null; pythonPath: string | null };
+  embedding: BenchmarkEmbeddingManifest;
+  chunking: { maxTokens: number; overlapTokens: number; strategy: string; treeSitter: string | null };
+  maxChunks: number;
+  embeddingRuntime: { modelCachePath: string | null; gpuTrustRemoteCode: boolean | null; cudaVisibleDevices: string | null };
+  structural: { disableAstSubprocess: boolean; python: string; embeddingPython: string };
+}
+
+export function resolveIndexingConfiguration(env: NodeJS.ProcessEnv = process.env): BenchmarkIndexingConfiguration {
+  return {
+    embedding: resolveEmbeddingManifest('benchmark', env),
+    compressorRuntime: { cudaVisibleDevices: env.CUDA_VISIBLE_DEVICES ?? null,
+      llmLinguaCudaVisibleDevices: env.LLMLINGUA_CUDA_VISIBLE_DEVICES ?? null,
+      hfHome: env.HF_HOME ?? null, hfHubCache: env.HF_HUB_CACHE ?? env.HUGGINGFACE_HUB_CACHE ?? null,
+      pythonPath: env.PYTHONPATH ?? null },
+    chunking: {
+      maxTokens: parseInt(env.CHUNK_MAX_TOKENS ?? '2000', 10),
+      overlapTokens: parseInt(env.CHUNK_OVERLAP_TOKENS ?? '200', 10),
+      strategy: env.CHUNK_STRATEGY ?? 'auto',
+      treeSitter: env.CHUNK_TREE_SITTER ?? null,
+    },
+    maxChunks: parseInt(env.MAX_CHUNKS ?? '10000', 10),
+    embeddingRuntime: {
+      cudaVisibleDevices: (env.BENCH_EMBEDDING ?? '').toLowerCase() === 'gpu' ? env.CUDA_VISIBLE_DEVICES ?? null : null,
+      modelCachePath: (env.BENCH_EMBEDDING ?? '').toLowerCase() === 'local'
+        ? resolve(env.MODEL_PATH || join(env.XDG_CACHE_HOME ? resolve(env.XDG_CACHE_HOME) : join(homedir(), '.cache'), 'spacefolding', 'models')) : null,
+      gpuTrustRemoteCode: (env.BENCH_EMBEDDING ?? '').toLowerCase() === 'gpu'
+        ? !['0', 'false', 'False', ''].includes(env.GPU_EMBEDDING_TRUST_REMOTE_CODE ?? '1') : null,
+    },
+    structural: { disableAstSubprocess: env.SPACEFOLDING_DISABLE_AST_SUBPROCESS === '1',
+      python: env.PYTHON ?? 'python3', embeddingPython: env.PYTHON_PATH ?? 'python3' },
+  };
+}
+
+export function benchmarkEmbeddingStorageIdentity(embedding: BenchmarkEmbeddingManifest): string {
+  if (embedding.regime === 'gpu') return `gpu:${embedding.modelId}:normalized-v1:${embedding.device}:${embedding.seed ?? ''}`;
+  if (embedding.regime === 'local') return `local:${embedding.modelId}:mean-normalized-fp32-v1`;
+  return 'deterministic:deterministic:v1';
+}
 
 export type BenchmarkEmbeddingRegime = 'deterministic' | 'local' | 'gpu';
 
@@ -35,6 +108,7 @@ export interface BenchmarkEmbeddingManifest {
   modelId: string;
   device: string | null;
   deterministic: boolean;
+  seed: string | null;
 }
 
 export interface BenchmarkCacheManifest {
@@ -45,7 +119,10 @@ export interface BenchmarkCacheManifest {
 }
 
 export interface BenchmarkReportManifest {
-  schemaVersion: 1;
+  schemaVersion: 1 | 2;
+  provenanceStatus: 'verified-inputs' | 'historical-unverified';
+  identity?: BenchmarkRunIdentity;
+  embeddingCompleteness?: EmbeddingCompleteness;
   generatedAt: string;
   runtime: {
     nodeVersion: string;
@@ -70,6 +147,7 @@ export interface BenchmarkReportManifest {
       provider: CorpusCompressionManifestDetails['provider'];
       modelId: string | null;
       useLlmLingua2: boolean | null;
+      runtimeArtifacts?: RuntimeArtifactSet;
     };
   };
   embedding: BenchmarkEmbeddingManifest;
@@ -124,9 +202,9 @@ function optionalNumber(record: Record<string, unknown>, key: string): number | 
   return typeof value === 'number' && Number.isFinite(value) ? value : undefined;
 }
 
-export function readBenchmarkDatasetMetadata(datasetPath: string): BenchmarkDatasetMetadata | null {
+export function readBenchmarkDatasetMetadata(datasetPath: string, input?: Buffer): BenchmarkDatasetMetadata | null {
   try {
-    const parsed = JSON.parse(readFileSync(datasetPath, 'utf-8')) as unknown;
+    const parsed = JSON.parse(input ? input.toString('utf-8') : readFileSync(datasetPath, 'utf-8')) as unknown;
     if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return null;
     const record = parsed as Record<string, unknown>;
     const tasks = record.tasks;
@@ -167,21 +245,29 @@ export function resolveEmbeddingManifest(
     modelId,
     device: regime === 'gpu' ? env.GPU_EMBEDDING_DEVICE ?? 'cuda' : null,
     deterministic: regime === 'deterministic',
+    seed: regime === 'gpu' ? env.GPU_EMBEDDING_SEED || null : null,
   };
 }
 
 export function buildBenchmarkReportManifest(input: {
   generatedAt: string;
   datasetPath: string;
+  datasetBytes?: Buffer;
   corpusPath: string;
   corpusSnapshotPath: string | null;
-  corpusCompression: CorpusCompressionConfig | null;
+  corpusCompression?: CorpusCompressionConfig | null;
+  compressionRuntimeArtifacts?: RuntimeArtifactSet;
+  identity?: BenchmarkRunIdentity;
+  embeddingCompleteness?: EmbeddingCompleteness;
   cli: Record<string, unknown>;
   embedding: BenchmarkEmbeddingManifest;
   cache: BenchmarkCacheManifest;
 }): BenchmarkReportManifest {
   return {
-    schemaVersion: 1,
+    schemaVersion: input.identity ? 2 : 1,
+    provenanceStatus: input.identity ? 'verified-inputs' : 'historical-unverified',
+    identity: input.identity,
+    embeddingCompleteness: input.embeddingCompleteness,
     generatedAt: input.generatedAt,
     runtime: {
       nodeVersion: process.version,
@@ -191,7 +277,7 @@ export function buildBenchmarkReportManifest(input: {
     cli: input.cli,
     dataset: {
       path: input.datasetPath,
-      metadata: readBenchmarkDatasetMetadata(input.datasetPath),
+      metadata: readBenchmarkDatasetMetadata(input.datasetPath, input.datasetBytes),
     },
     corpus: {
       path: input.corpusPath,
@@ -200,7 +286,8 @@ export function buildBenchmarkReportManifest(input: {
         enabled: input.corpusSnapshotPath !== null,
         path: input.corpusSnapshotPath,
       },
-      compression: corpusCompressionManifestDetails(input.corpusCompression),
+      compression: { ...corpusCompressionManifestDetails(input.corpusCompression ?? null),
+        ...(input.compressionRuntimeArtifacts ? { runtimeArtifacts: input.compressionRuntimeArtifacts } : {}) },
     },
     embedding: input.embedding,
     cache: input.cache,

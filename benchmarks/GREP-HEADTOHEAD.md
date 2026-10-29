@@ -180,8 +180,11 @@ npx tsx benchmarks/analyze-grep-headtohead.ts /tmp/gh2h/*.json
 
 ## Honest limitations
 
-- Single seed (42); multi-seed confirmation is the follow-on before publishing.
-- rust excluded from the gated claim (no top-1 edge there; BM25 leads) — run
-  separately given its ~2h/GPU-config cost.
+- Single seed (42); this report does not establish variation across independent runs.
+- rust excluded from the gated claim (no top-1 edge there; BM25 leads), with a
+  reported ~2h/GPU-config cost.
 - The benchmark-vs-default gap applies: these are **GPU SFR** numbers. The shipped
   frictionless default (bge) does not reproduce them (see `MODEL-VERIFICATION.md`).
+
+Further work and publication gates are tracked only in the
+[roadmap](../docs/ROADMAP.md).

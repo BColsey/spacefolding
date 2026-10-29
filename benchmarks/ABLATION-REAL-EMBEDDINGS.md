@@ -67,7 +67,7 @@ The fts-vector-rrf fusion beats both FTS-only and vector-only on explain (0.857)
 | NDCG@10 | 0.493 | 0.435 | **-0.058** |
 | MRR | 0.473 | 0.357 | **-0.116** |
 
-Graph traversal adds nothing to recall but tanks ranking quality by pulling in structurally-related but irrelevant chunks. This is consistent across both embedding types. **Graph traversal should be disabled by default.**
+Graph traversal adds nothing to recall but tanks ranking quality by pulling in structurally-related but irrelevant chunks. This is consistent across both embedding types in this historical ablation.
 
 ### 5. Debug intent is the weak spot
 
@@ -83,13 +83,7 @@ All Spacefolding strategies struggle with debug queries (R@10 = 0.433 vs keyword
 
 The remaining gap is in **ranking quality** (NDCG, MRR), not recall. Spacefolding finds the right files but doesn't rank them as high. The top-1 and top-3 positions matter most for developer experience, and keyword is better at putting the exact right file first.
 
-## What Would Close the Remaining Gap
-
-1. **Remove graph traversal** — saves 0.116 MRR immediately
-2. **Path boosting in vector search** — keyword's biggest advantage; add file path terms to the vector query
-3. **Result capping at 10-15** — stop returning 34 results; cap and re-rank
-4. **LLM reranking** — use the LLM compression infrastructure to rerank top 20 results
-5. **Score-weighted fusion** — use actual cosine/BM25 scores, not just rank positions
+Further work is tracked only in the [roadmap](../docs/ROADMAP.md).
 
 ## Methodology Notes
 

@@ -1,0 +1,27 @@
+DIAGNOSTIC_DIR=/tmp/sf-calibration-diagnostic-50AATF
+D0028: {"outcome":"fail","reason":"judge_tests_failed"}
+Error: {"content":[{"type":"text","text":"{\"error\":\"Cannot read properties of undefined (reading 'map')\"}"}],"isError":true}
+    at /tmp/spacefolding-vitest-judge-IjGqVN/tests/regression.test.ts:22:138
+    at processTicksAndRejections (node:internal/process/task_queues:105:5)
+    at session (/tmp/spacefolding-vitest-judge-IjGqVN/tests/regression.test.ts:21:61)
+    at /tmp/spacefolding-vitest-judge-IjGqVN/tests/regression.test.ts:25:32
+    at file:///home/ben/Documents/Projects/spacefolding/node_modules/@vitest/runner/dist/chunk-artifact.js:1903:20
+D0049: {"outcome":"fail","reason":"judge_tests_failed"}
+AssertionError: expected 500 to be 200 // Object.is equality
+    at /tmp/spacefolding-vitest-judge-FjDPZO/tests/regression.test.ts:5:82
+    at processTicksAndRejections (node:internal/process/task_queues:105:5)
+    at file:///home/ben/Documents/Projects/spacefolding/node_modules/@vitest/runner/dist/chunk-artifact.js:1903:20
+D0040: {"outcome":"fail","reason":"judge_tests_failed"}
+Error: [vitest] No "createRepository" export is defined on the "@task/src/storage/repository.ts" mock. Did you forget to return it from "vi.mock"?
+If you need to partially mock a module, you can use "importOriginal" helper inside:
+
+    at VitestMocker.createError (file:///home/ben/Documents/Projects/spacefolding/node_modules/vitest/dist/chunks/startVitestModuleRunner.CCBQZ9DQ.js:62:17)
+    at Object.get (file:///home/ben/Documents/Projects/spacefolding/node_modules/vitest/dist/chunks/startVitestModuleRunner.CCBQZ9DQ.js:327:16)
+    at createPipeline (/tmp/spacefolding-task-success-worktree-4iuHcc/worktree/src/cli/index.ts:203:19)
+    at Command.<anonymous> (/tmp/spacefolding-task-success-worktree-4iuHcc/worktree/src/cli/index.ts:332:24)
+    at Command.listener [as _actionHandler] (/home/ben/Documents/Projects/spacefolding/node_modules/commander/lib/command.js:542:17)
+    at /home/ben/Documents/Projects/spacefolding/node_modules/commander/lib/command.js:1502:14
+    at Command._chainOrCall (/home/ben/Documents/Projects/spacefolding/node_modules/commander/lib/command.js:1386:12)
+    at Command._parseCommand (/home/ben/Documents/Projects/spacefolding/node_modules/commander/lib/command.js:1501:27)
+    at /home/ben/Documents/Projects/spacefolding/node_modules/commander/lib/command.js:1265:27
+    at Command._chainOrCall (/home/ben/Documents/Projects/spacefolding/node_modules/commander/lib/command.js:1386:12)

@@ -8,6 +8,10 @@ This project and everyone participating in it is governed by basic decency and r
 
 ## How to Contribute
 
+Use the [roadmap](docs/ROADMAP.md) for project priorities, implementation order,
+and evidence gates. Architecture and interface contracts live in the
+[documentation index](docs/index.md).
+
 ### Reporting Bugs
 
 Open a [GitHub Issue](https://github.com/BColsey/spacefolding/issues) with:
@@ -38,13 +42,20 @@ Open a GitHub Issue with the `enhancement` label. Describe:
 
 ### Development Setup
 
+The product supports Node 20.19+, but the full suite includes a frozen benchmark
+judge that requires **Node 22.17.0**. Use `.nvmrc` (`nvm install && nvm use`) or the
+equivalent in your version manager. `npm test` checks this before running; do not
+relax the judge pin without versioning and requalifying its policy. Targeted
+product tests can run directly with `npx vitest run tests/orchestrator.test.ts`.
+
 ```bash
 # Clone your fork
 git clone https://github.com/YOUR_USERNAME/spacefolding.git
 cd spacefolding
 
-# Install dependencies
-npm install
+# Select the benchmark-compatible runtime and install locked dependencies
+nvm use
+npm ci
 
 # Build
 npm run build

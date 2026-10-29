@@ -4,7 +4,9 @@ The local acceptance gate is split into benchmark generation and a checker so
 large JSON outputs can be preserved, inspected, or compared in CI.
 
 Generated benchmark JSON is a temporary artifact. Write it under `/tmp` and do
-not commit it.
+not commit it. Publication evidence must also follow the durable retention and
+custody requirements in the [roadmap](../docs/ROADMAP.md); a local `/tmp` output
+alone is not retained evidence.
 
 Run the TypeScript quality gate:
 
@@ -60,12 +62,6 @@ npx tsx benchmarks/claim-protocol.ts \
 Claim manifests are dev-only benchmark inputs. They record the claim, scope,
 positive control, realism gate, kill criterion, generated `/tmp` artifacts, and
 verdict. They do not add MCP tools, runtime CLI commands, or storage schema.
-
-Run autonomous measurement iterations with one hour between successful runs:
-
-```sh
-RALPH_SLEEP_SECONDS=3600 ./ralph.sh measurement codex
-```
 
 The checker fails if the structural hybrid is NOT non-inferior to the strongest
 lexical baseline (BM25F / FTS / keyword) on recall@10, or does NOT strictly beat

@@ -1,0 +1,290 @@
+{
+  "dataset": "/tmp/sf-all-runtime-4oJZ22/local-benchmark-tasks.json",
+  "corpus": "/tmp/sf-all-runtime-4oJZ22/project",
+  "requestedStrategies": [
+    "structural"
+  ],
+  "strategies": [
+    {
+      "strategy": "structural",
+      "metadata": {
+        "baseStrategy": "structural",
+        "rerankerMode": "production-default"
+      },
+      "averages": {
+        "recallAt5": 0,
+        "recallAt10": 0,
+        "recallAt20": 0,
+        "precisionAt5": 0,
+        "precisionAt10": 0,
+        "precisionAt20": 0,
+        "ndcgAt10": 0,
+        "ndcgAt20": 0,
+        "mrr": 0,
+        "hitsAt1": 0,
+        "hitsAt5": 0,
+        "avgResults": 1
+      },
+      "results": [
+        {
+          "taskId": "local-runtime",
+          "task": "LocalRuntimeSentinel",
+          "intent": "search",
+          "metrics": {
+            "recallAt5": 0,
+            "recallAt10": 0,
+            "recallAt20": 0,
+            "precisionAt5": 0,
+            "precisionAt10": 0,
+            "precisionAt20": 0,
+            "ndcgAt10": 0,
+            "ndcgAt20": 0,
+            "mrr": 0,
+            "hitsAt1": 0,
+            "hitsAt5": 0,
+            "avgResults": 1
+          },
+          "details": {
+            "retrievedPaths": [
+              "../../../../../tmp/sf-all-runtime-4oJZ22/project/app.ts"
+            ],
+            "relevantPaths": [
+              "app.ts"
+            ],
+            "hits": [],
+            "misses": [
+              "app.ts"
+            ],
+            "hitDetails": [],
+            "retrievedPathCount": 1,
+            "tokenCost": {
+              "chunksReturned": 1,
+              "totalTokens": 21,
+              "tokensToFirstHit": null,
+              "avgChunkTokens": 21
+            },
+            "vectorExecution": {
+              "requested": true,
+              "attempts": 1,
+              "successes": 1,
+              "failures": 0,
+              "dimensions": [
+                384
+              ],
+              "participated": true
+            }
+          }
+        }
+      ]
+    }
+  ],
+  "successGate": {
+    "requiredStrategySummaries": [
+      "keyword",
+      "bm25",
+      "fts",
+      "structural"
+    ],
+    "missingStrategySummaries": [
+      "keyword",
+      "bm25",
+      "fts"
+    ],
+    "recallNonInferiorityMargin": 0.05,
+    "bestLexicalStrategy": null,
+    "recallAt10VsBestLexical": null,
+    "hitsAt1VsFts": null,
+    "recallAt10NonInferior": null,
+    "hitsAt1BeatsFts": null,
+    "taskSetValidationErrors": []
+  },
+  "provenance": {
+    "gitCommit": "3d2ebc36f569caa16e16f37c95a4d66f38a408e1",
+    "gitBranch": "main",
+    "nodeVersion": "v22.17.0",
+    "platform": "linux",
+    "arch": "x64",
+    "generatedAt": "2026-10-28T10:54:20.587Z"
+  },
+  "manifest": {
+    "schemaVersion": 2,
+    "provenanceStatus": "verified-inputs",
+    "identity": {
+      "formatVersion": 2,
+      "datasetSha256": "ece29d3fada769240120d791da4b3260539ae995cd43bcf7a4dbe70975430086",
+      "snapshotSha256": null,
+      "corpus": {
+        "sha256": "9e1910b80f974607a137c3af9580e5de34b25cefcdf36609c5006205eed59a07",
+        "fileCount": 1,
+        "bytes": 81
+      },
+      "implementation": {
+        "sourceSha256": "0a14f580ae96fed5406652f935459eaefa4ee30384db50214e474ce50e04a4ca",
+        "runtimeSha256": "e86e59ee09bb37bdab0ded6c3346c501e2cf78d7a6d4e77875cb7deea017e12b",
+        "lockfileSha256": "c592cd27f7c558f3312a59ffff33c8d8343eb997ab554abf96b6b23525800990"
+      },
+      "indexing": {
+        "embedding": {
+          "source": "benchmark",
+          "providerEnv": "BENCH_EMBEDDING",
+          "requestedProvider": "local",
+          "regime": "local",
+          "provider": "local",
+          "modelId": "Xenova/bge-small-en-v1.5",
+          "device": null,
+          "deterministic": false,
+          "seed": null
+        },
+        "compressorRuntime": {
+          "cudaVisibleDevices": null,
+          "llmLinguaCudaVisibleDevices": null,
+          "hfHome": null,
+          "hfHubCache": null,
+          "pythonPath": null
+        },
+        "chunking": {
+          "maxTokens": 2000,
+          "overlapTokens": 200,
+          "strategy": "auto",
+          "treeSitter": null
+        },
+        "maxChunks": 10000,
+        "embeddingRuntime": {
+          "cudaVisibleDevices": null,
+          "modelCachePath": "/tmp/sf-all-runtime-4oJZ22/models",
+          "gpuTrustRemoteCode": null
+        },
+        "structural": {
+          "disableAstSubprocess": true,
+          "python": "python3",
+          "embeddingPython": "python3"
+        },
+        "runtimeArtifacts": {
+          "complete": true,
+          "artifacts": {
+            "model": {
+              "status": "verified",
+              "sha256": "98f0c614c7d86677582b3281a12f075d04fb678967d414dbc1ac223c14275635"
+            },
+            "nodeRuntime": {
+              "status": "verified",
+              "sha256": "283e7c4dfa9b44d5d2b2baef5d3974fc51096afc5534a9bfd78d7b12dfea9d6e"
+            },
+            "python": {
+              "status": "not-applicable",
+              "sha256": null
+            },
+            "structuralPython": {
+              "status": "not-applicable",
+              "sha256": null
+            },
+            "reranker": {
+              "status": "not-applicable",
+              "sha256": null
+            }
+          }
+        }
+      },
+      "retrieval": {
+        "depth": 200,
+        "strategies": {
+          "structural": {
+            "baseStrategy": "structural",
+            "rerankerMode": "production-default"
+          }
+        },
+        "rerankerMaxWorkers": 2,
+        "grepBudget": 8000,
+        "grepRounds": 3
+      }
+    },
+    "embeddingCompleteness": {
+      "dimensions": 384,
+      "eligibleChunks": 1,
+      "storedVectors": 1,
+      "missingVectors": 0,
+      "incompatibleVectors": 0,
+      "complete": true
+    },
+    "generatedAt": "2026-10-28T10:54:20.587Z",
+    "runtime": {
+      "nodeVersion": "v22.17.0",
+      "platform": "linux",
+      "arch": "x64"
+    },
+    "cli": {
+      "dataset": "/tmp/sf-all-runtime-4oJZ22/local-benchmark-tasks.json",
+      "corpus": "/tmp/sf-all-runtime-4oJZ22/project",
+      "strategy": "structural",
+      "requestedStrategies": [
+        "structural"
+      ],
+      "includeTests": false,
+      "workers": 1,
+      "maxChunks": null,
+      "maxFiles": null,
+      "corpusSnapshot": null,
+      "grepRounds": 3,
+      "grepBudget": 8000,
+      "symbolRemoved": false,
+      "compressCorpus": null
+    },
+    "dataset": {
+      "path": "/tmp/sf-all-runtime-4oJZ22/local-benchmark-tasks.json",
+      "metadata": {
+        "taskCount": 1
+      }
+    },
+    "corpus": {
+      "path": "/tmp/sf-all-runtime-4oJZ22/project",
+      "git": {
+        "available": false,
+        "root": null,
+        "commit": "unknown",
+        "branch": "unknown",
+        "dirty": null
+      },
+      "snapshot": {
+        "enabled": false,
+        "path": null
+      },
+      "compression": {
+        "enabled": false,
+        "rate": null,
+        "provider": null,
+        "modelId": null,
+        "useLlmLingua2": null,
+        "runtimeArtifacts": {
+          "complete": true,
+          "artifacts": {
+            "model": {
+              "status": "not-applicable",
+              "sha256": null
+            },
+            "python": {
+              "status": "not-applicable",
+              "sha256": null
+            }
+          }
+        }
+      }
+    },
+    "embedding": {
+      "source": "benchmark",
+      "providerEnv": "BENCH_EMBEDDING",
+      "requestedProvider": "local",
+      "regime": "local",
+      "provider": "local",
+      "modelId": "Xenova/bge-small-en-v1.5",
+      "device": null,
+      "deterministic": false,
+      "seed": null
+    },
+    "cache": {
+      "enabled": true,
+      "dir": "/tmp/sf-all-runtime-4oJZ22/real-benchmark-cache",
+      "key": "127f423009fa584679312d7aa552ebb5ce4abe642d8fa432cf26a83eb430466a",
+      "hit": false
+    }
+  }
+}

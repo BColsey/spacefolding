@@ -1,0 +1,16 @@
+
+> spacefolding@0.1.0 smoke:package
+> bash scripts/smoke-package.sh
+
+
+> spacefolding@0.1.0 build
+> tsc
+
+npm notice
+npm notice New major version of npm available! 10.9.8 -> 12.2.1
+npm notice Changelog: https://github.com/npm/cli/releases/tag/v12.2.1
+npm notice To update run: npm install -g npm@12.2.1
+npm notice
+npm warn deprecated prebuild-install@7.1.3: No longer maintained. Please contact the author of the relevant native addon; alternatives are available.
+✓ Ingested 1 project files
+1 code files, 0 project context files, 1 chunks, 0 skipped

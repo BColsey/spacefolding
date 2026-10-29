@@ -41,7 +41,8 @@ CI runner without either (a) a GPU-code-model CI runner (not available) or (b)
 lowering the bar to force green — which is explicitly disallowed. This left the
 gate informational-only, which means **no automated regression net** guarded
 ranking refactors (WS0.3 cleanup), chunk-size changes (WS0.5), or model swaps
-(WS0.4). That is the binding constraint that orders the post-Phase-0 roadmap.
+(WS0.4). This motivated the blocking subset described below. Current project
+priorities live in the [roadmap](../ROADMAP.md).
 
 ## Decision
 
@@ -75,10 +76,8 @@ and reproducible — not "the hybrid beats every baseline," which is GPU-regime-
 - **Non-regression is honest.** It makes no publishable quality claim; it cannot
   be attacked as "forcing green on an easy corpus" because it asserts nothing
   about absolute quality.
-- **It is the safety net the later phases need.** WS0.3 ranking refactors
-  (typed fields, commensurate merge, floor wiring), WS0.5 chunk-size sweeps, and
-  WS0.4 model/strategy changes can now land behind a blocking regression net
-  instead of unsupervised.
+- **It covers shared retrieval behavior.** Ranking, chunk-size, and
+  model/strategy changes are checked against the same deterministic baseline.
 
 ## Exclusions (deliberate)
 
@@ -86,26 +85,22 @@ and reproducible — not "the hybrid beats every baseline," which is GPU-regime-
   keeping it informational preserves the honest "this needs the GPU code model"
   framing rather than hiding it behind a green CPU check.
 - **rust is not in the blocking baseline.** The commit-derived deterministic
-  result has structural **losing** to BM25 on rust recall (−0.189 \*); any
-  future commit-derived blocking baseline must exclude rust or use the
-  non-regression form (which this does — it guards against *change*, not
-  *superiority*).
+  result has structural **losing** to BM25 on rust recall (−0.189 \*). The
+  current gate measures non-regression on its fixture, not superiority over
+  BM25 on Rust.
 - **The `bge` blind spot.** A "better" general model *lowers* top-1 when fusion
   trusts it (bge self H@1 0.425 → 0.325). The deterministic blocking gate
-  **cannot see this** (the deterministic vector arm is ≈ random), so swapping in
-  `bge` without per-model fusion recalibration is not caught here — it must be
-  caught by a GPU-regime check (Phase 2/7) before such a swap lands.
+  **cannot see this** (the deterministic vector arm is ≈ random). It therefore
+  provides no evidence about that semantic-model change; configuration-specific
+  verification requirements are maintained in the [roadmap](../ROADMAP.md).
 
-## Open follow-up (surfaced, not resolved)
+## Scope Of The Baseline
 
 The blocking baseline is the **deterministic self-corpus fixture**
 (`benchmarks/dataset.json`) — what CI can actually evaluate offline. The
-roadmap's ideal is a **commit-derived** baseline, but the commit-derived corpora
-(django 7k / typescript 81k / rust 60k files) are far too large to vendor into
-CI. Moving the blocking baseline to commit-derived requires a design decision:
-vendor a small self-contained commit-derived fixture, or add a corpus-fetch CI
-step. The historical `NEXT-PHASES.md` Phase 1 entry is superseded by
-`docs/plans/current-roadmap.md`. Until then, the self-corpus baseline is a
-valid *regression* reference (it is not cited as a publishable result — see the
-retired `RESULTS.md` / `E2E-RESULTS.md` and the honest
-`COMMIT-DERIVED-FINDINGS.md`).
+commit-derived corpora (django 7k / typescript 81k / rust 60k files) are far
+larger than this fixture. The self-corpus baseline is a regression reference,
+not evidence of quality on those repositories; current empirical results live
+in [commit-derived findings](../../benchmarks/COMMIT-DERIVED-FINDINGS.md).
+Changes to the baseline and their priority are governed by the
+[roadmap](../ROADMAP.md).

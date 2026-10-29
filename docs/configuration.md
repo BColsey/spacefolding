@@ -17,7 +17,7 @@ Spacefolding is configured with environment variables. The default Docker setup 
 | --- | --- | --- |
 | `NODE_ENV` | `production` in Docker | Node runtime environment. |
 | `DB_PATH` | `./data/spacefolding.db` | SQLite database path. |
-| `MODEL_PATH` | `./data/models` | Local model cache directory. |
+| `MODEL_PATH` | `$XDG_CACHE_HOME/spacefolding/models` (or `$HOME/.cache/spacefolding/models`); `/app/data/models` in Docker | Shared local lookup and downloaded-model cache directory. |
 | `EMBEDDING_PROVIDER` | `local` | `local`, `gpu`, or `deterministic`. |
 | `EMBEDDING_MODEL` | `Xenova/bge-small-en-v1.5` | HuggingFace model ID for local (transformers.js/ONNX) embeddings. Lightweight general-English fallback. |
 | `GPU_EMBEDDING_MODEL` | `Salesforce/SFR-Embedding-Code-400M_R` | Sentence-transformer model for the `gpu` provider. Defaults to a code-specific model; accepts any sentence-transformers model id. |
@@ -40,10 +40,13 @@ Spacefolding is configured with environment variables. The default Docker setup 
 | `CHUNK_TREE_SITTER` | unset | Set to `1` for tree-sitter-backed code chunking when available. |
 | `SPACEFOLDING_DISABLE_AST_SUBPROCESS` | unset | Set to `1` to disable AST subprocess indexing. |
 | `WEB_PORT` | `0` | Web UI port. `0` disables the web UI. |
-| `WEB_HOST` | `127.0.0.1` | Web UI bind address. Use `0.0.0.0` for Docker exposure. |
+| `WEB_HOST` | `127.0.0.1` | Web UI bind address. Non-loopback binding requires `SF_HTTP_TOKEN`. |
 | `SPACEFOLDING_BIND_HOST` | `127.0.0.1` in Compose | Host interface for Docker-published ports. Set `0.0.0.0` only when you intentionally want LAN exposure. |
 | `TRANSPORT` | `stdio` | MCP transport: `stdio` or `sse`. |
 | `PORT` | `3000` | SSE transport port. |
+| `SSE_HOST` | `127.0.0.1` | SSE bind address. Non-loopback binding requires `SF_HTTP_TOKEN`. |
+| `SF_HTTP_TOKEN` | unset | Shared HTTP bearer token; also the inspector's Basic-auth password for username `spacefolding`. Required for non-loopback binds. Never put it in a URL. |
+| `SF_HTTP_ALLOWED_HOSTS` | unset | Comma-separated additional HTTP hostnames, without ports. Loopback IPs and `localhost` are always accepted. |
 | `MAX_CHUNKS` | `10000` | Max chunk count before oldest chunks are evicted. |
 | `SF_INGEST_ROOTS` | unset | Colon-separated absolute paths the ingest tools may read from, in addition to the working directory. Security boundary — see [Security: ingest-root allowlist](#security-ingest-root-allowlist). |
 
@@ -73,6 +76,54 @@ Denials exit non-zero (CLI, exit code 2) or return an `isError` response naming 
 allowed roots (MCP). The orchestrator itself remains a trusted internal API and is
 not re-checked by this boundary.
 
+## Index ownership and rebuilding
+
+Project ingestion synchronizes current files within a canonical project root.
+Changed files replace old chunk trees; removed or newly excluded files leave the
+index. If any files/directories are unreadable, missing-file cleanup is withheld
+rather than treating unreadability as deletion. Scan cleanup preserves rows added
+or changed after that scan began. Per-file writes are not an OS-level transaction
+with the source tree: serialize writers for the same file/root rather than running
+overlapping scans/hooks/watchers that update the same file. Conversation items
+remain append-only.
+
+Initial ingestion, watcher updates, and edit hooks share project selection:
+supported source and selected context files, nested `.gitignore` patterns,
+negation, and explicit `--include-tests`, `--include-benchmarks`, and `--no-docs`
+CLI overrides. The index persists each project's selection so edit hooks reuse
+its include/exclude options. Watcher overrides must match the initial ingest's overrides.
+An excluded parent directory cannot be re-included by a nested rule. Git's global
+excludes and `.git/info/exclude` are not consulted.
+
+Old indexes may contain relative file paths without project ownership. They are
+not safe to assign automatically. Back up the database while Spacefolding is
+stopped. Prefer a fresh database and re-ingest; keep the original for memories.
+Only if **all** unscoped relative file chunks belong to one known project, assert
+that ownership explicitly:
+
+```sh
+node dist/main.js --db ./data/spacefolding.db ingest-project . --adopt-legacy-files
+```
+
+The flag assigns all such legacy file chunks to this root, then synchronizes it.
+Do not use it on an index mixing unidentified projects. MCP ingestion deliberately
+does not offer automatic adoption. Absolute-path items and non-file memories are
+not adopted. Fresh CLI/MCP filesystem ingestion receives project ownership;
+intentional inline file snapshots remain separate and are not adopted as live files.
+
+Vector search requires matching model/encoding identities and dimensions, with a
+complete backfill. After switching provider/model, or upgrading from an older
+identity format, run:
+
+```sh
+EMBEDDING_PROVIDER=local node dist/main.js backfill-embeddings
+```
+
+Hybrid retrieval can fall back to lexical/structural results with a diagnostic;
+vector-only retrieval fails explicitly until repaired. Changing weights in place
+under an unchanged model ID requires an explicit rebuild; model names do not
+certify checkpoint bytes.
+
 ## Embedding Providers
 
 > **Highest-quality local-first path:** set `EMBEDDING_PROVIDER=gpu` with the default
@@ -83,13 +134,11 @@ not re-checked by this boundary.
 > fallback (general English, no Python required) used when you want zero extra
 > dependencies.
 >
-> **Regime dependence (read before citing benchmark numbers):** the published
-> retrieval claim — the `structural` hybrid is competitive on recall and beats FTS
-> on top-1 (Hits@1) — holds **only on the `gpu` provider with the SFR code model**.
-> The frictionless `local` `bge` default gives working retrieval but is a *weaker
-> regime*: trusting its vector arm at the calibrated fusion weights actually *lowers*
-> top-1, and the acceptance gate fails on it. To reproduce the published numbers,
-> use `EMBEDDING_PROVIDER=gpu` (CPU is fine). See
+> **Quality evidence limitation:** historical retrieval comparisons were specific
+> to the `gpu` SFR code-model regime, not the default local BGE model. Their missing
+> raw artifacts are not certified by current tests or claim-registry validation.
+> Successful local-model inference proves functionality, not comparative quality.
+> Re-establish any quality advantage with retained, configuration-matched evidence. See
 > [`benchmarks/MODEL-VERIFICATION.md`](../benchmarks/MODEL-VERIFICATION.md),
 > [`benchmarks/FROZEN-CLAIM.md`](../benchmarks/FROZEN-CLAIM.md), and
 > [`benchmarks/GPU-REPRODUCTION.md`](../benchmarks/GPU-REPRODUCTION.md).
@@ -98,8 +147,8 @@ not re-checked by this boundary.
 
 Local (transformers.js) embeddings are the zero-dependency default. They run in-process
 with ONNX models and do not require cloud access or Python. `Xenova/bge-small-en-v1.5`
-is a lightweight, general-English model — prefer the `gpu` provider with the code-specific
-default for the highest retrieval quality on code.
+is a lightweight, general-English model. The `gpu` provider offers a code-specific
+alternative; evaluate quality on your tasks rather than assuming model parity.
 
 ```bash
 EMBEDDING_PROVIDER=local
@@ -137,7 +186,7 @@ GPU_EMBEDDING_DEVICE=cpu \
 node dist/main.js serve
 ```
 
-The subprocess communicates with the Node process over JSON-RPC on stdin/stdout. The
+The subprocess communicates with the Node process over JSON-RPC on stdin/stdout. Failed children reject pending work and restart on the next request; finite CLI operations close their sidecars. The
 first run downloads the model into the HuggingFace cache (multi-hundred-MB), so it is
 not used in CI/tests — the deterministic provider is used there instead.
 The npm package ships the runtime Python sidecar scripts; Python model packages
@@ -247,26 +296,24 @@ CHUNK_TREE_SITTER=1
 ## Web UI
 
 The web UI starts with the MCP server when `WEB_PORT` is greater than `0`.
+Both HTTP surfaces validate Host/Origin and reject cross-origin browser requests.
+Native defaults bind to loopback. SSE startup failures fail explicitly; they do
+not silently switch transport.
 
 ```bash
 WEB_PORT=8080 WEB_HOST=127.0.0.1 node dist/main.js serve
 ```
 
-Docker exposes the web UI with:
+Docker binds the inspector to `0.0.0.0` inside the container, but publishes it on
+host loopback by default. Generate `SF_HTTP_TOKEN` privately in `.env` before
+starting Compose (see the [quick start](tutorials/quick-start.md)). Open
+`http://127.0.0.1:8080` and use username `spacefolding` with that token as the
+password. API/MCP clients can send `Authorization: Bearer <token>` instead.
 
-```bash
-WEB_PORT=8080
-WEB_HOST=0.0.0.0
-```
-
-The included Compose file publishes the port on `127.0.0.1` by default. To expose
-it beyond the local machine, run:
-
-```bash
-SPACEFOLDING_BIND_HOST=0.0.0.0 docker compose up --build
-```
-
-Then open `http://127.0.0.1:8080`.
+Remote binding is an explicit opt-in: set the bind address, token, and any
+additional hostname in `SF_HTTP_ALLOWED_HOSTS`. Keep published ports on loopback
+behind a trusted TLS/authentication proxy for access beyond the machine; do not
+send Basic credentials or bearer tokens over an untrusted plaintext connection.
 
 ## MCP Transport
 
@@ -336,6 +383,7 @@ services:
       - EMBEDDING_PROVIDER=local
       - WEB_PORT=8080
       - WEB_HOST=0.0.0.0
+      - SF_HTTP_TOKEN=${SF_HTTP_TOKEN:?Set SF_HTTP_TOKEN in .env}
 ```
 
 ## See Also

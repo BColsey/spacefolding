@@ -10,6 +10,7 @@
  */
 
 import { copyFileSync, existsSync, mkdirSync, readFileSync } from 'node:fs';
+import { knownArtifactsUnchanged, readRuntimeArtifacts } from './runtime-artifacts.js';
 import { spawnSync } from 'node:child_process';
 import { join, dirname, isAbsolute, relative, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -20,21 +21,29 @@ import { projectRelativePath, walkBenchmarkSourceFiles } from './source-files.js
 import {
   createCorpusCompressor,
   parseCorpusCompressionRate,
-  corpusCompressionCacheToken,
+  corpusCompressionManifestDetails,
   type CorpusCompressionConfig,
   type CorpusCompressionProvider,
 } from './corpus-compression.js';
 import {
   buildBenchmarkReportManifest,
   resolveEmbeddingManifest,
+  resolveIndexingConfiguration,
+  benchmarkEmbeddingStorageIdentity,
+  type BenchmarkRunIdentity,
+  type StrategyMetadata,
   type BenchmarkReportManifest,
 } from './manifest.js';
 import {
   createBenchmarkSqliteArtifact,
   materializeBenchmarkCorpus,
   type BenchmarkCorpusDir,
-  type BenchmarkCorpusSource,
 } from './temp-artifacts.js';
+
+import {
+  benchmarkCacheKey, canonicalJson, freezeBenchmarkInputs, measureEmbeddingCompleteness,
+  publishBenchmarkCache, readBenchmarkInput, readImplementationIdentity, type HashableCorpusSource,
+} from './input-identity.js';
 
 // ── Types ────────────────────────────────────────────────────
 
@@ -80,6 +89,15 @@ interface HitDetail {
   rank: number;
 }
 
+export interface VectorExecution {
+  requested: boolean;
+  attempts: number;
+  successes: number;
+  failures: number;
+  dimensions: number[];
+  participated: boolean;
+}
+
 export interface EvalResult {
   taskId: string;
   task: string;
@@ -99,6 +117,7 @@ export interface EvalResult {
     // the chunk-size sweep: smaller chunks should reach the first correct file in
     // fewer tokens (less dead weight per chunk) without losing recall.
     tokenCost?: TokenCost;
+    vectorExecution?: VectorExecution;
   };
 }
 
@@ -139,15 +158,7 @@ export interface StrategySummary {
   results: EvalResult[];
 }
 
-export interface StrategyMetadata {
-  baseStrategy: string;
-  rerankerMode: 'production-default' | 'none' | 'deterministic' | 'cross-encoder' | 'oracle' | 'not-applicable';
-  candidateWindow?: number;
-  provider?: string;
-  modelId?: string;
-  fallbackDetected?: boolean;
-  maxDocChars?: number;
-}
+export type { StrategyMetadata } from './manifest.js';
 
 /** Paired-bootstrap contrast (structural − comparator) of a per-task metric. */
 export interface PairedContrast {
@@ -318,6 +329,7 @@ export interface BenchmarkGrepContext {
 }
 
 interface BenchmarkRuntime {
+  embeddingObservation: { attempts: number; successes: number; failures: number; dimensions: number[] };
   storage: any;
   pipeline: any;
   plainPipeline: any;
@@ -471,10 +483,10 @@ export function parseBenchmarkDataset(data: unknown, datasetPath: string): Bench
   };
 }
 
-export function loadBenchmarkDataset(datasetPath: string): BenchmarkDataset {
+export function loadBenchmarkDataset(datasetPath: string, input?: Buffer): BenchmarkDataset {
   let raw: string;
   try {
-    raw = readFileSync(datasetPath, 'utf-8');
+    raw = input ? input.toString('utf-8') : readFileSync(datasetPath, 'utf-8');
   } catch (error) {
     throw new Error(`Unable to read benchmark dataset JSON at ${datasetPath}: ${errorMessage(error)}`);
   }
@@ -495,10 +507,10 @@ export function loadBenchmarkDataset(datasetPath: string): BenchmarkDataset {
  * relevant_files. Used by the deterministic blocking gate so its reference corpus
  * is stable across repo growth (see benchmarks/freeze-self-corpus.ts).
  */
-export function loadCorpusSnapshot(snapshotPath: string): CorpusSnapshotEntry[] {
+export function loadCorpusSnapshot(snapshotPath: string, input?: Buffer): CorpusSnapshotEntry[] {
   let raw: string;
   try {
-    raw = readFileSync(snapshotPath, 'utf-8');
+    raw = input ? input.toString('utf-8') : readFileSync(snapshotPath, 'utf-8');
   } catch (error) {
     throw new Error(`Unable to read corpus snapshot JSON at ${snapshotPath}: ${errorMessage(error)}`);
   }
@@ -601,8 +613,7 @@ function seededScore(seed: string): number {
  * ingest (chunk + FTS5 + structural symbols + GPU embedding) is pure waste. With the
  * cache, the first run ingests + persists the SQLite DB; subsequent runs (ablation,
  * re-runs) copy it in and skip ingest entirely. OFF by default (the blocking gate and
- * normal runs are unaffected). Keyed by the ingested file-path set + embedding config
- * (model/device/seed) — deliberately NOT by --symbol-removed (ablation reuses) or
+ * normal runs are unaffected). Keyed by streamed SHA-256 corpus bytes + effective indexing configuration and implementation — deliberately NOT by --symbol-removed (ablation reuses) or
  * retrieval depth (eval-only).
  */
 function benchCacheDir(): string | null {
@@ -610,18 +621,6 @@ function benchCacheDir(): string | null {
   if (!dir) return null;
   if (!existsSync(dir)) mkdirSync(dir, { recursive: true });
   return dir;
-}
-
-function benchCacheKey(paths: string[], compressionToken = ''): string {
-  const embeddingConfig = [
-    process.env.BENCH_EMBEDDING ?? 'deterministic',
-    process.env.GPU_EMBEDDING_MODEL ?? 'default',
-    process.env.GPU_EMBEDDING_DEVICE ?? '',
-    process.env.GPU_EMBEDDING_SEED ?? '',
-  ].join('|');
-  const pathHash = hashString([...paths].sort().join('\n'));
-  const cfgHash = hashString(`${embeddingConfig}|${compressionToken}`);
-  return `${pathHash.toString(16)}-${cfgHash.toString(16)}`;
 }
 
 function copyDbSet(srcBase: string, dstBase: string): void {
@@ -1401,6 +1400,7 @@ function benchmarkStrategyMetadata(strategy: string): StrategyMetadata {
 }
 
 interface RankedRetrieval {
+  vectorParticipated: boolean;
   /** Ranked file paths (chunk order, before dedup), filtered to defined paths. */
   paths: string[];
   /** Ranked chunks with token estimates, in retrieval order (pre-dedup). */
@@ -1436,6 +1436,7 @@ async function spacefoldingRetrieval(
     tokens: typeof c.tokensEstimate === 'number' ? c.tokensEstimate : 0,
   }));
   return {
+    vectorParticipated: (result.retrieval ?? []).some((item: any) => item.sources?.includes('vector')),
     paths: ranked.map((c: { path?: string }) => c.path).filter(Boolean) as string[],
     ranked,
     totalTokens: typeof result.totalTokens === 'number'
@@ -1890,23 +1891,42 @@ async function createEvaluationRuntime(dbPath: string): Promise<BenchmarkRuntime
 
   const storage = new SQLiteRepository(dbPath);
   const tokenEstimator = estimateTokens;
-  const embeddingProvider = await createBenchmarkEmbeddingProvider();
+  const provider = await createBenchmarkEmbeddingProvider();
+  const embeddingObservation = { attempts: 0, successes: 0, failures: 0, dimensions: [] as number[] };
+  const embeddingProvider: EmbeddingProvider = {
+    quality: provider.quality,
+    close: () => provider.close?.(),
+    embedBatch: texts => provider.embedBatch(texts),
+    embed: async text => {
+      embeddingObservation.attempts++;
+      try {
+        const vector = await provider.embed(text);
+        if (vector.length === 0 || !vector.every(Number.isFinite)) throw new Error('Invalid query embedding');
+        embeddingObservation.successes++;
+        embeddingObservation.dimensions.push(vector.length);
+        return vector;
+      } catch (error) { embeddingObservation.failures++; throw error; }
+    },
+  };
+  const requestedEmbedding = resolveEmbeddingManifest('benchmark');
+  const embeddingModel = requestedEmbedding.regime === 'deterministic' ? 'deterministic' : requestedEmbedding.modelId;
   const compressionProvider = new DeterministicCompressionProvider();
   const dependencyAnalyzer = new SimpleDependencyAnalyzer();
   const scorer = new ContextScorer(DEFAULT_ROUTING_CONFIG, embeddingProvider);
   const router = new ContextRouter(DEFAULT_ROUTING_CONFIG);
   const ingester = new ContextIngester(tokenEstimator);
   const pipeline = new PipelineOrchestrator(
-    storage, scorer, router, compressionProvider, dependencyAnalyzer, ingester, embeddingProvider
+    storage, scorer, router, compressionProvider, dependencyAnalyzer, ingester, embeddingProvider, embeddingModel
   );
   const plainPipeline = new PipelineOrchestrator(
-    storage, scorer, router, compressionProvider, dependencyAnalyzer, ingester, embeddingProvider, undefined, null
+    storage, scorer, router, compressionProvider, dependencyAnalyzer, ingester, embeddingProvider, embeddingModel, null
   );
 
   return {
     storage,
     pipeline,
     plainPipeline,
+    embeddingObservation,
     parseStructuralQuery,
     tokenEstimator,
     grep: { corpusDir: null, tokensPath: null, budget: GREP_BUDGET_DEFAULT, rounds: GREP_ROUNDS_DEFAULT },
@@ -1950,12 +1970,17 @@ async function evaluateBenchmarkTask(
   const relevantSet = new Set(task.relevant_files);
   let retrievedPaths: string[];
   let tokenCost: TokenCost | undefined;
+  let vectorExecution: VectorExecution | undefined;
 
   const runRanked = async (
     s: Exclude<RetrievalStrategy, 'graph'>,
     options: { plain?: boolean; benchmarkReranker?: BenchmarkRerankerStrategy } = {}
   ) => {
+    const before = { ...runtime.embeddingObservation, dimensionCount: runtime.embeddingObservation.dimensions.length };
     const ranked = await spacefoldingRetrieval(task, options.plain ? runtime.plainPipeline : runtime.pipeline, s);
+    vectorExecution = { requested: s !== 'text', attempts: runtime.embeddingObservation.attempts - before.attempts,
+      successes: runtime.embeddingObservation.successes - before.successes, failures: runtime.embeddingObservation.failures - before.failures,
+      dimensions: runtime.embeddingObservation.dimensions.slice(before.dimensionCount), participated: ranked.vectorParticipated };
     const finalRanked = options.benchmarkReranker
       ? await applyBenchmarkReranker(task, options.benchmarkReranker, ranked.ranked, runtime, relevantSet)
       : ranked.ranked;
@@ -2048,6 +2073,7 @@ async function evaluateBenchmarkTask(
       hitDetails,
       retrievedPathCount: uniquePaths.length,
       ...(tokenCost ? { tokenCost } : {}),
+      ...(vectorExecution ? { vectorExecution } : {}),
     },
   };
 }
@@ -2223,7 +2249,11 @@ async function runBenchmarkWorker(): Promise<void> {
 
 async function runEvaluation(options: CliOptions) {
   const benchDir = dirname(fileURLToPath(import.meta.url));
-  const dataset = loadBenchmarkDataset(options.dataset);
+  const datasetInput = readBenchmarkInput(options.dataset);
+  const dataset = loadBenchmarkDataset(options.dataset, datasetInput.bytes);
+  const datasetSha256 = datasetInput.sha256;
+  const snapshotInput = options.corpusSnapshot ? readBenchmarkInput(options.corpusSnapshot) : null;
+  const snapshotSha256 = snapshotInput?.sha256 ?? null;
   const log = (...args: unknown[]) => {
     if (!options.json) console.log(...args);
   };
@@ -2277,12 +2307,12 @@ async function runEvaluation(options: CliOptions) {
   };
 
   // Build the corpus as LAZY sources (path + getContent) up front — paths for the
-  // cache key, content read on demand. Content is NEVER all loaded at once: a 60k-file
+  // cache key, content read on demand. Filesystem content is never all loaded at once: a 60k-file
   // corpus held in memory is tens of GB of strings (OOM). Resolved before the pipeline
-  // is created so the corpus identity can be hashed for the indexed-DB cache.
-  let sources: BenchmarkCorpusSource[];
+  // is created so the corpus can be frozen and content-hashed for the indexed-DB cache.
+  let sources: HashableCorpusSource[];
   if (options.corpusSnapshot) {
-    let snapshot = loadCorpusSnapshot(options.corpusSnapshot);
+    let snapshot = loadCorpusSnapshot(options.corpusSnapshot, snapshotInput!.bytes);
     if (options.maxFiles !== null) {
       const capped = capCorpusByGold(snapshot, (e) => e.path, goldSet, options.maxFiles);
       logCap(capped.kept.length, snapshot.length, capped.goldKept, capped.padding, capped.exceededByGold);
@@ -2302,14 +2332,52 @@ async function runEvaluation(options: CliOptions) {
       files = capped.kept;
     }
     log(`Corpus: ${files.length} source files`);
-    sources = files.map((f) => ({ path: f.relativePath, getContent: () => readFileSync(f.filePath, 'utf-8') }));
+    sources = files.map((f) => ({ path: f.relativePath, filePath: f.filePath, getContent: () => readFileSync(f.filePath, 'utf-8') }));
   }
 
-  // Optional indexed-DB cache (SF_BENCH_CACHE_DIR). Keyed by the ingested file-path
-  // set + embedding config (model/device/seed) — deliberately NOT by --symbol-removed
-  // (ablation reuses) or retrieval depth (eval-only). OFF by default → gate unaffected.
-  const cacheDir = benchCacheDir();
-  const cacheKey = benchCacheKey(sources.map((s) => s.path), corpusCompressionCacheToken(options.compressCorpus));
+  // Freeze to disk before indexing: grep and ingestion never re-read mutable source bytes.
+  const frozen = await freezeBenchmarkInputs(sources);
+  const projectRoot = join(benchDir, '..');
+  const implementation = await readImplementationIdentity(projectRoot);
+  const indexing = resolveIndexingConfiguration();
+  const compression = corpusCompressionManifestDetails(options.compressCorpus);
+  const identity: BenchmarkRunIdentity = {
+    formatVersion: 2, datasetSha256, snapshotSha256, corpus: frozen.identity, implementation, indexing,
+    retrieval: {
+      depth: BENCHMARK_RETRIEVAL_DEPTH,
+      strategies: Object.fromEntries(strategies.map((s) => [s, benchmarkStrategyMetadata(s)])),
+      rerankerMaxWorkers: benchmarkCrossEncoderMaxWorkers(),
+      grepBudget: options.grepBudget, grepRounds: options.grepRounds,
+    },
+  };
+  const runtimeArtifacts = await readRuntimeArtifacts(projectRoot, indexing, compression, identity.retrieval.strategies);
+  indexing.runtimeArtifacts = runtimeArtifacts.indexing;
+  const originalPaths = canonicalJson(sources.map((s) => s.path).sort());
+  const assertUnchanged = async () => {
+    await frozen.assertUnchanged();
+    await datasetInput.assertUnchanged();
+    await snapshotInput?.assertUnchanged();
+    const currentIndexing = resolveIndexingConfiguration();
+    const currentArtifacts = await readRuntimeArtifacts(projectRoot, currentIndexing, corpusCompressionManifestDetails(options.compressCorpus), identity.retrieval.strategies);
+    // A cold/unknown runtime may warm up, but remains ineligible and cannot publish/reuse a cache.
+    currentIndexing.runtimeArtifacts = indexing.runtimeArtifacts;
+    if (!knownArtifactsUnchanged(runtimeArtifacts.compression, currentArtifacts.compression)
+      || !knownArtifactsUnchanged(runtimeArtifacts.indexing, currentArtifacts.indexing)
+      || canonicalJson(currentIndexing) !== canonicalJson(indexing)
+      || canonicalJson(corpusCompressionManifestDetails(options.compressCorpus)) !== canonicalJson(compression)
+      || canonicalJson(await readImplementationIdentity(projectRoot)) !== canonicalJson(implementation)) {
+      throw new Error('Benchmark inputs/configuration/implementation mutated during evaluation');
+    }
+    if (!options.corpusSnapshot) {
+      let paths = walkDir(options.corpus, options.includeTests).map((f) => projectRelativePath(projectRoot, f));
+      if (options.maxFiles !== null) paths = capCorpusByGold(paths, (p) => p, goldSet, options.maxFiles).kept;
+      if (canonicalJson(paths.sort()) !== originalPaths) throw new Error('Benchmark corpus file set mutated');
+    }
+  };
+  const requestedCache = benchCacheDir();
+  const cacheDir = runtimeArtifacts.indexing.complete && runtimeArtifacts.compression.complete ? requestedCache : null;
+  if (requestedCache && !cacheDir) log('Cache disabled: external model/runtime artifact identity is unknown');
+  const cacheKey = benchmarkCacheKey(frozen.identity, indexing, { ...compression, runtimeArtifacts: runtimeArtifacts.compression }, implementation);
   const cachePath = cacheDir ? join(cacheDir, `${cacheKey}.db`) : null;
   const cacheHit = cachePath ? existsSync(cachePath) : false;
 
@@ -2321,186 +2389,200 @@ async function runEvaluation(options: CliOptions) {
     profile(`cache HIT — ingest skipped`);
   }
   const runtime = await createEvaluationRuntime(dbPath);
+  let corpusDirArtifact: BenchmarkCorpusDir | null = null;
+  let corpusCompressor: ReturnType<typeof createCorpusCompressor> | null = null;
+  try {
+    // One corpus compressor for the whole ingest. LLMLingua loads its model once and
+    // the Python process is reused across all files (a provider per file would reload
+    // the model N times). Closed after ingest completes.
+    corpusCompressor = options.compressCorpus ? createCorpusCompressor(options.compressCorpus) : null;
 
-  // One corpus compressor for the whole ingest. LLMLingua loads its model once and
-  // the Python process is reused across all files (a provider per file would reload
-  // the model N times). Closed after ingest completes.
-  const corpusCompressor = options.compressCorpus ? createCorpusCompressor(options.compressCorpus) : null;
-
-  if (!cacheHit) {
-    log(`Ingesting ${sources.length} files...`);
-    profile(`ingest start (${sources.length} files)`);
-    let ingested = 0;
-    for (const source of sources) {
-      let content = source.getContent(); // lazy — one file at a time, GC-able
-      if (corpusCompressor) {
-        content = await corpusCompressor.compress(content);
+    if (!cacheHit) {
+      log(`Ingesting ${sources.length} files...`);
+      profile(`ingest start (${sources.length} files)`);
+      let ingested = 0;
+      for (const source of frozen.sources) {
+        let content = source.getContent(); // lazy — one file at a time, GC-able
+        if (corpusCompressor) {
+          content = await corpusCompressor.compress(content);
+        }
+        await runtime.pipeline.ingest('file', content, undefined, source.path, undefined);
+        if (profiling && ++ingested % 500 === 0) profile(`  ingested ${ingested}/${sources.length}`);
       }
-      await runtime.pipeline.ingest('file', content, undefined, source.path, undefined);
-      if (profiling && ++ingested % 500 === 0) profile(`  ingested ${ingested}/${sources.length}`);
+      profile(`ingest done (${sources.length} files)`);
+      corpusCompressor?.close();
+      await assertUnchanged();
     }
-    profile(`ingest done (${sources.length} files)`);
-    corpusCompressor?.close();
-    if (cachePath) {
-      copyDbSet(dbPath, cachePath);
+
+    const allChunks = runtime.storage.getAllChunks() as BenchmarkChunk[];
+    const embeddingCompleteness = measureEmbeddingCompleteness(
+      allChunks, (id) => runtime.storage.getEmbedding(id), benchmarkEmbeddingStorageIdentity(indexing.embedding)
+    );
+    log(`Ingested ${allChunks.length} chunks\n`);
+    profile(`chunks ready (${allChunks.length})`);
+
+    // The grep arm runs real ripgrep over the byte-identical indexed corpus, so
+    // materialize the exact file set the pipeline ingested to a temp dir + token sidecar.
+    // Sources are lazy — materialization reads one file at a time (never the whole corpus).
+    corpusDirArtifact = strategies.includes('grep')
+      ? await materializeBenchmarkCorpus(frozen.sources, (text) => runtime.tokenEstimator(text))
+      : null;
+    profile(`materialized corpus for ripgrep`);
+    if (corpusDirArtifact) {
+      log(`Materialized ${corpusDirArtifact.fileCount}-file corpus for ripgrep\n`);
+      runtime.grep = {
+        corpusDir: corpusDirArtifact.path,
+        tokensPath: corpusDirArtifact.tokensPath,
+        budget: options.grepBudget,
+        rounds: options.grepRounds,
+      };
+    }
+
+    // Run evaluations for each strategy
+    const summaries: StrategySummary[] = [];
+
+    for (const strat of strategies) {
+      runtime.strategyMetadata.set(strat, benchmarkStrategyMetadata(strat));
+      log(`\n${'─'.repeat(70)}`);
+      log(`  Strategy: ${strat.toUpperCase()}`);
+      log(`${'─'.repeat(70)}\n`);
+      profile(`strategy start: ${strat}`);
+
+      const results = options.workers > 1 && effectiveTasks.length > 1
+        ? await evaluateTasksParallel({
+          tasks: effectiveTasks,
+          strategy: strat,
+          dbPath,
+          requestedWorkers: options.workers,
+          grep: runtime.grep,
+          metadataByStrategy: runtime.strategyMetadata,
+          log,
+        })
+        : await evaluateTasksSequential(
+          effectiveTasks,
+          strat,
+          runtime,
+          allChunks,
+          (result) => logTaskResult(result, log)
+        );
+
+      // Compute averages
+      const avgMetrics = computeAverageMetrics(results);
+
+      // Print summary
+      log(`\n  ${'─'.repeat(50)}`);
+      log(`  AVERAGE (${results.length} tasks)`);
+      log(`  ${'─'.repeat(50)}`);
+      log(`  Recall@5:       ${avgMetrics.recallAt5.toFixed(3)}`);
+      log(`  Recall@10:      ${avgMetrics.recallAt10.toFixed(3)}`);
+      log(`  Recall@20:      ${avgMetrics.recallAt20.toFixed(3)}`);
+      log(`  Precision@5:    ${avgMetrics.precisionAt5.toFixed(3)}`);
+      log(`  Precision@10:   ${avgMetrics.precisionAt10.toFixed(3)}`);
+      log(`  Precision@20:   ${avgMetrics.precisionAt20.toFixed(3)}`);
+      log(`  NDCG@10:        ${avgMetrics.ndcgAt10.toFixed(3)}`);
+      log(`  NDCG@20:        ${avgMetrics.ndcgAt20.toFixed(3)}`);
+      log(`  MRR:            ${avgMetrics.mrr.toFixed(3)}`);
+      log(`  Hits@1:         ${avgMetrics.hitsAt1.toFixed(3)}`);
+      log(`  Hits@5:         ${avgMetrics.hitsAt5.toFixed(3)}`);
+      log(`  Avg results:    ${avgMetrics.avgResults.toFixed(1)}`);
+
+      // Breakdown by intent
+      const intents = [...new Set(results.map((r) => r.intent))];
+      log(`\n  By intent:`);
+      for (const intent of intents) {
+        const intentResults = results.filter((r) => r.intent === intent);
+        const avgRecall = intentResults.reduce((s, r) => s + r.metrics.recallAt10, 0) / intentResults.length;
+        const avgNdcg = intentResults.reduce((s, r) => s + r.metrics.ndcgAt10, 0) / intentResults.length;
+        log(`    ${intent.padEnd(12)} R@10=${avgRecall.toFixed(3)} NDCG=${avgNdcg.toFixed(3)} (${intentResults.length} tasks)`);
+      }
+
+      summaries.push({
+        strategy: strat,
+        metadata: runtime.strategyMetadata.get(strat) ?? benchmarkStrategyMetadata(strat),
+        averages: avgMetrics,
+        results,
+      });
+    }
+
+    await assertUnchanged();
+    if (cachePath && !cacheHit) {
+      await publishBenchmarkCache(dbPath, cachePath, assertUnchanged);
       log(`Cached indexed DB for future ablation/re-runs`);
     }
-  }
 
-  const allChunks = runtime.storage.getAllChunks() as BenchmarkChunk[];
-  log(`Ingested ${allChunks.length} chunks\n`);
-  profile(`chunks ready (${allChunks.length})`);
-
-  // The grep arm runs real ripgrep over the byte-identical indexed corpus, so
-  // materialize the exact file set the pipeline ingested to a temp dir + token sidecar.
-  // Sources are lazy — materialization reads one file at a time (never the whole corpus).
-  const corpusDirArtifact = strategies.includes('grep')
-    ? await materializeBenchmarkCorpus(sources, (text) => runtime.tokenEstimator(text))
-    : null;
-  profile(`materialized corpus for ripgrep`);
-  if (corpusDirArtifact) {
-    log(`Materialized ${corpusDirArtifact.fileCount}-file corpus for ripgrep\n`);
-    runtime.grep = {
-      corpusDir: corpusDirArtifact.path,
-      tokensPath: corpusDirArtifact.tokensPath,
-      budget: options.grepBudget,
-      rounds: options.grepRounds,
-    };
-  }
-
-  // Run evaluations for each strategy
-  const summaries: StrategySummary[] = [];
-
-  for (const strat of strategies) {
-    runtime.strategyMetadata.set(strat, benchmarkStrategyMetadata(strat));
-    log(`\n${'─'.repeat(70)}`);
-    log(`  Strategy: ${strat.toUpperCase()}`);
-    log(`${'─'.repeat(70)}\n`);
-    profile(`strategy start: ${strat}`);
-
-    const results = options.workers > 1 && effectiveTasks.length > 1
-      ? await evaluateTasksParallel({
-        tasks: effectiveTasks,
-        strategy: strat,
-        dbPath,
-        requestedWorkers: options.workers,
-        grep: runtime.grep,
-        metadataByStrategy: runtime.strategyMetadata,
-        log,
-      })
-      : await evaluateTasksSequential(
-        effectiveTasks,
-        strat,
-        runtime,
-        allChunks,
-        (result) => logTaskResult(result, log)
-      );
-
-    // Compute averages
-    const avgMetrics = computeAverageMetrics(results);
-
-    // Print summary
-    log(`\n  ${'─'.repeat(50)}`);
-    log(`  AVERAGE (${results.length} tasks)`);
-    log(`  ${'─'.repeat(50)}`);
-    log(`  Recall@5:       ${avgMetrics.recallAt5.toFixed(3)}`);
-    log(`  Recall@10:      ${avgMetrics.recallAt10.toFixed(3)}`);
-    log(`  Recall@20:      ${avgMetrics.recallAt20.toFixed(3)}`);
-    log(`  Precision@5:    ${avgMetrics.precisionAt5.toFixed(3)}`);
-    log(`  Precision@10:   ${avgMetrics.precisionAt10.toFixed(3)}`);
-    log(`  Precision@20:   ${avgMetrics.precisionAt20.toFixed(3)}`);
-    log(`  NDCG@10:        ${avgMetrics.ndcgAt10.toFixed(3)}`);
-    log(`  NDCG@20:        ${avgMetrics.ndcgAt20.toFixed(3)}`);
-    log(`  MRR:            ${avgMetrics.mrr.toFixed(3)}`);
-    log(`  Hits@1:         ${avgMetrics.hitsAt1.toFixed(3)}`);
-    log(`  Hits@5:         ${avgMetrics.hitsAt5.toFixed(3)}`);
-    log(`  Avg results:    ${avgMetrics.avgResults.toFixed(1)}`);
-
-    // Breakdown by intent
-    const intents = [...new Set(results.map((r) => r.intent))];
-    log(`\n  By intent:`);
-    for (const intent of intents) {
-      const intentResults = results.filter((r) => r.intent === intent);
-      const avgRecall = intentResults.reduce((s, r) => s + r.metrics.recallAt10, 0) / intentResults.length;
-      const avgNdcg = intentResults.reduce((s, r) => s + r.metrics.ndcgAt10, 0) / intentResults.length;
-      log(`    ${intent.padEnd(12)} R@10=${avgRecall.toFixed(3)} NDCG=${avgNdcg.toFixed(3)} (${intentResults.length} tasks)`);
-    }
-
-    summaries.push({
-      strategy: strat,
-      metadata: runtime.strategyMetadata.get(strat) ?? benchmarkStrategyMetadata(strat),
-      averages: avgMetrics,
-      results,
+    const provenance = buildProvenance();
+    const report = buildEvaluationReport({
+      dataset: options.dataset,
+      corpus: options.corpus,
+      requestedStrategies: strategies,
+      strategies: summaries,
+      provenance,
+      manifest: buildBenchmarkReportManifest({
+        generatedAt: provenance.generatedAt,
+        identity,
+        embeddingCompleteness,
+        datasetPath: options.dataset,
+        datasetBytes: datasetInput.bytes,
+        corpusPath: options.corpus,
+        corpusSnapshotPath: options.corpusSnapshot,
+        corpusCompression: options.compressCorpus,
+        compressionRuntimeArtifacts: runtimeArtifacts.compression,
+        cli: {
+          dataset: options.dataset,
+          corpus: options.corpus,
+          strategy: options.strategy,
+          requestedStrategies: strategies,
+          includeTests: options.includeTests,
+          workers: options.workers,
+          maxChunks: options.maxChunks,
+          maxFiles: options.maxFiles,
+          corpusSnapshot: options.corpusSnapshot,
+          grepRounds: options.grepRounds,
+          grepBudget: options.grepBudget,
+          symbolRemoved: options.symbolRemoved,
+          compressCorpus: options.compressCorpus,
+        },
+        embedding: resolveEmbeddingManifest('benchmark'),
+        cache: {
+          enabled: cacheDir !== null,
+          dir: cacheDir,
+          key: cacheKey,
+          hit: cacheDir === null ? null : cacheHit,
+        },
+      }),
     });
-  }
 
-  // Cleanup
-  corpusDirArtifact?.cleanup();
-  runtime.close();
-  dbArtifact.cleanup();
-
-  const provenance = buildProvenance();
-  const report = buildEvaluationReport({
-    dataset: options.dataset,
-    corpus: options.corpus,
-    requestedStrategies: strategies,
-    strategies: summaries,
-    provenance,
-    manifest: buildBenchmarkReportManifest({
-      generatedAt: provenance.generatedAt,
-      datasetPath: options.dataset,
-      corpusPath: options.corpus,
-      corpusSnapshotPath: options.corpusSnapshot,
-      corpusCompression: options.compressCorpus,
-      cli: {
-        dataset: options.dataset,
-        corpus: options.corpus,
-        strategy: options.strategy,
-        requestedStrategies: strategies,
-        includeTests: options.includeTests,
-        workers: options.workers,
-        maxChunks: options.maxChunks,
-        maxFiles: options.maxFiles,
-        corpusSnapshot: options.corpusSnapshot,
-        grepRounds: options.grepRounds,
-        grepBudget: options.grepBudget,
-        symbolRemoved: options.symbolRemoved,
-        compressCorpus: options.compressCorpus,
-      },
-      embedding: resolveEmbeddingManifest('benchmark'),
-      cache: {
-        enabled: cacheDir !== null,
-        dir: cacheDir,
-        key: cacheKey,
-        hit: cacheDir === null ? null : cacheHit,
-      },
-    }),
-  });
-
-  if (options.json) {
-    console.log(JSON.stringify(report, null, 2));
-  } else {
-    const gate = report.successGate;
-    log(`\n${'═'.repeat(70)}`);
-    log(`  BENCHMARK COMPLETE`);
-    if (typeof gate.structuralMeetsGate === 'boolean') {
-      const r = gate.recallAt10VsBestLexical;
-      const h = gate.hitsAt1VsFts;
-      log(`  Composite retrieval gate: ${gate.structuralMeetsGate ? 'PASS' : 'FAIL'}`);
-      log(`    recall@10 non-inferior to ${gate.bestLexicalStrategy} (≥ −${gate.recallNonInferiorityMargin}): ` +
-        `${gate.recallAt10NonInferior ? 'yes' : 'no'}` +
-        (r ? ` [structural−${r.comparator} ${r.mean >= 0 ? '+' : ''}${r.mean.toFixed(3)}, CI ${r.low.toFixed(3)}..${r.high.toFixed(3)}]` : ''));
-      log(`    hits@1 beats fts (CI excludes 0): ${gate.hitsAt1BeatsFts ? 'yes' : 'no'}` +
-        (h ? ` [structural−fts ${h.mean >= 0 ? '+' : ''}${h.mean.toFixed(3)}, CI ${h.low.toFixed(3)}..${h.high.toFixed(3)}]` : ''));
+    if (options.json) {
+      console.log(JSON.stringify(report, null, 2));
     } else {
-      log(`  Composite retrieval gate: missing summaries for ${gate.missingStrategySummaries.join(', ')}`);
+      const gate = report.successGate;
+      log(`\n${'═'.repeat(70)}`);
+      log(`  BENCHMARK COMPLETE`);
+      if (typeof gate.structuralMeetsGate === 'boolean') {
+        const r = gate.recallAt10VsBestLexical;
+        const h = gate.hitsAt1VsFts;
+        log(`  Composite retrieval gate: ${gate.structuralMeetsGate ? 'PASS' : 'FAIL'}`);
+        log(`    recall@10 non-inferior to ${gate.bestLexicalStrategy} (≥ −${gate.recallNonInferiorityMargin}): ` +
+          `${gate.recallAt10NonInferior ? 'yes' : 'no'}` +
+          (r ? ` [structural−${r.comparator} ${r.mean >= 0 ? '+' : ''}${r.mean.toFixed(3)}, CI ${r.low.toFixed(3)}..${r.high.toFixed(3)}]` : ''));
+        log(`    hits@1 beats fts (CI excludes 0): ${gate.hitsAt1BeatsFts ? 'yes' : 'no'}` +
+          (h ? ` [structural−fts ${h.mean >= 0 ? '+' : ''}${h.mean.toFixed(3)}, CI ${h.low.toFixed(3)}..${h.high.toFixed(3)}]` : ''));
+      } else {
+        log(`  Composite retrieval gate: missing summaries for ${gate.missingStrategySummaries.join(', ')}`);
+      }
+      log(`${'═'.repeat(70)}\n`);
     }
-    log(`${'═'.repeat(70)}\n`);
-  }
 
-  if (options.maxChunks !== null) {
-    if (previousMaxChunks === undefined) delete process.env.MAX_CHUNKS;
-    else process.env.MAX_CHUNKS = previousMaxChunks;
+  } finally {
+    corpusCompressor?.close();
+    corpusDirArtifact?.cleanup();
+    runtime.close();
+    dbArtifact.cleanup();
+    frozen.cleanup();
+    if (options.maxChunks !== null) {
+      if (previousMaxChunks === undefined) delete process.env.MAX_CHUNKS;
+      else process.env.MAX_CHUNKS = previousMaxChunks;
+    }
   }
 }
 

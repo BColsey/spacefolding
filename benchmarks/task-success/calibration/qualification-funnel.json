@@ -1,0 +1,921 @@
+{
+  "schemaVersion": 1,
+  "kind": "real-calibration-qualification-funnel",
+  "empiricalClaimMade": false,
+  "artifactCustody": "local-retained-unverified",
+  "policy": "vitest-4.1.9-node-22.17.0-v1",
+  "drafts": 50,
+  "curated": 21,
+  "qualified": 21,
+  "curationExcluded": 5,
+  "notSelected": 24,
+  "scope": "One-repository calibration with explicitly bounded behavioral witnesses, including two API implementation tasks. Not a holdout, independent generalization sample, agent run, or quality-improvement result.",
+  "revisionNotes": {
+    "v1": "All 105 controls executed: 18 tasks accepted, 3 rejected because judge fixtures omitted required response fields or a mocked export. Original evidence retained.",
+    "v2": "Only judge fixtures were corrected; every gold and wrong patch stayed unchanged. All 105 controls matched. Earlier rejected outcomes remain in the v1 funnel.",
+    "retentionRepair": "Source preservation is bound to the actual source checkout HEAD and before/after fingerprint, not incorrectly to each selected historical base. Actual disposable clones still check out each exact declared base.",
+    "runner": "V2 also pretty-prints the runner source without changing test-decision logic; both archived source/runtime fingerprints were independently recomputed against the installed framework."
+  },
+  "attempts": [
+    {
+      "version": "v1",
+      "dataset": "benchmarks/task-success/calibration/spacefolding-curated-v1.json",
+      "report": "benchmarks/task-success/calibration/qualification-v1/report.json",
+      "classification": "rejected",
+      "completed": 21,
+      "controls": 105,
+      "accepted": 18,
+      "rejected": 3,
+      "invalidOrIndeterminate": 0,
+      "safetyViolations": 0
+    },
+    {
+      "version": "v2",
+      "dataset": "benchmarks/task-success/calibration/spacefolding-curated-v2.json",
+      "report": "benchmarks/task-success/calibration/qualification-v2/report.json",
+      "classification": "accepted",
+      "completed": 21,
+      "controls": 105,
+      "accepted": 21,
+      "rejected": 0,
+      "invalidOrIndeterminate": 0,
+      "safetyViolations": 0
+    }
+  ],
+  "candidates": [
+    {
+      "candidateId": "D0001",
+      "sourceRevision": "84b07063cf133f2c237fb5f8fda85643f76f8df5",
+      "status": "not-selected",
+      "taskId": null,
+      "reason": "Not selected for this bounded calibration intake; no executed qualification claimed",
+      "attempts": []
+    },
+    {
+      "candidateId": "D0002",
+      "sourceRevision": "bc51108c4de231f68b1f99b41720dc8551fad5dc",
+      "status": "not-selected",
+      "taskId": null,
+      "reason": "Not selected for this bounded calibration intake; no executed qualification claimed",
+      "attempts": []
+    },
+    {
+      "candidateId": "D0003",
+      "sourceRevision": "db1728c7f57e8937a2b5f4b9da3024db79aa3f03",
+      "status": "not-selected",
+      "taskId": null,
+      "reason": "Not selected for this bounded calibration intake; no executed qualification claimed",
+      "attempts": []
+    },
+    {
+      "candidateId": "D0004",
+      "sourceRevision": "7d1ae22a995689f602b91d424602eb2e6ba34d62",
+      "status": "not-selected",
+      "taskId": null,
+      "reason": "Not selected for this bounded calibration intake; no executed qualification claimed",
+      "attempts": []
+    },
+    {
+      "candidateId": "D0005",
+      "sourceRevision": "fa76604cd199e24c3a5f63b2b36083b19e4fb546",
+      "status": "not-selected",
+      "taskId": null,
+      "reason": "Not selected for this bounded calibration intake; no executed qualification claimed",
+      "attempts": []
+    },
+    {
+      "candidateId": "D0006",
+      "sourceRevision": "f7b9fa921d4d61a60830409c89ca17acd20ae35c",
+      "status": "not-selected",
+      "taskId": null,
+      "reason": "Not selected for this bounded calibration intake; no executed qualification claimed",
+      "attempts": []
+    },
+    {
+      "candidateId": "D0007",
+      "sourceRevision": "4dade2fff73e0e58ac95ab3faa2135754141d935",
+      "status": "not-selected",
+      "taskId": null,
+      "reason": "Not selected for this bounded calibration intake; no executed qualification claimed",
+      "attempts": []
+    },
+    {
+      "candidateId": "D0008",
+      "sourceRevision": "6e8336ed83280234f90352b5014accf28667afc9",
+      "status": "not-selected",
+      "taskId": null,
+      "reason": "Not selected for this bounded calibration intake; no executed qualification claimed",
+      "attempts": []
+    },
+    {
+      "candidateId": "D0009",
+      "sourceRevision": "7b242c90f6147dbad1d9c13524eb44c58bce2477",
+      "status": "not-selected",
+      "taskId": null,
+      "reason": "Not selected for this bounded calibration intake; no executed qualification claimed",
+      "attempts": []
+    },
+    {
+      "candidateId": "D0010",
+      "sourceRevision": "17a3e7d700f257b75a77ed2ad770f6fa8dfcd9b1",
+      "status": "not-selected",
+      "taskId": null,
+      "reason": "Not selected for this bounded calibration intake; no executed qualification claimed",
+      "attempts": []
+    },
+    {
+      "candidateId": "D0011",
+      "sourceRevision": "e7b0f2f52b23418c6bfeaf01a98734c6e6e44c65",
+      "status": "not-selected",
+      "taskId": null,
+      "reason": "Not selected for this bounded calibration intake; no executed qualification claimed",
+      "attempts": []
+    },
+    {
+      "candidateId": "D0012",
+      "sourceRevision": "60dbc12c6ba8eb1551550b45196d3f0b36c22683",
+      "status": "qualified",
+      "taskId": "spacefolding-cal-D0012",
+      "reason": "Startup error settlement and timer cleanup; mocked child-process boundary, no model execution.",
+      "attempts": [
+        {
+          "version": "v1",
+          "classification": "accepted",
+          "reasonCode": "all_controls_matched",
+          "sourceUnchanged": true,
+          "repeatedGoldMatched": true
+        },
+        {
+          "version": "v2",
+          "classification": "accepted",
+          "reasonCode": "all_controls_matched",
+          "sourceUnchanged": true,
+          "repeatedGoldMatched": true
+        }
+      ]
+    },
+    {
+      "candidateId": "D0013",
+      "sourceRevision": "f0e1ab67470ffb0d649ae0cf0aa55ccc85e59431",
+      "status": "not-selected",
+      "taskId": null,
+      "reason": "Not selected for this bounded calibration intake; no executed qualification claimed",
+      "attempts": []
+    },
+    {
+      "candidateId": "D0014",
+      "sourceRevision": "f4f77e6121ef7641e7710904a855aab2426e0a35",
+      "status": "not-selected",
+      "taskId": null,
+      "reason": "Not selected for this bounded calibration intake; no executed qualification claimed",
+      "attempts": []
+    },
+    {
+      "candidateId": "D0015",
+      "sourceRevision": "723d01685b8c65bf8a0508533cc93f8e381c02c2",
+      "status": "not-selected",
+      "taskId": null,
+      "reason": "Not selected for this bounded calibration intake; no executed qualification claimed",
+      "attempts": []
+    },
+    {
+      "candidateId": "D0016",
+      "sourceRevision": "a7e4333d5e3e7c7be67426f1d81a861f771a5b9d",
+      "status": "not-selected",
+      "taskId": null,
+      "reason": "Not selected for this bounded calibration intake; no executed qualification claimed",
+      "attempts": []
+    },
+    {
+      "candidateId": "D0017",
+      "sourceRevision": "0be8d576620159976971df07c90e554afd4e6cc7",
+      "status": "qualified",
+      "taskId": "spacefolding-cal-D0017",
+      "reason": "Structured retrieval response and concise-score separation; not the entire MCP interface.",
+      "attempts": [
+        {
+          "version": "v1",
+          "classification": "accepted",
+          "reasonCode": "all_controls_matched",
+          "sourceUnchanged": true,
+          "repeatedGoldMatched": true
+        },
+        {
+          "version": "v2",
+          "classification": "accepted",
+          "reasonCode": "all_controls_matched",
+          "sourceUnchanged": true,
+          "repeatedGoldMatched": true
+        }
+      ]
+    },
+    {
+      "candidateId": "D0018",
+      "sourceRevision": "adda32ff494d627071a39ce3655380bdfc27d5c3",
+      "status": "qualified",
+      "taskId": "spacefolding-cal-D0018",
+      "reason": "New public symbol lookup API, not a pre-existing runtime regression.",
+      "attempts": [
+        {
+          "version": "v1",
+          "classification": "accepted",
+          "reasonCode": "all_controls_matched",
+          "sourceUnchanged": true,
+          "repeatedGoldMatched": true
+        },
+        {
+          "version": "v2",
+          "classification": "accepted",
+          "reasonCode": "all_controls_matched",
+          "sourceUnchanged": true,
+          "repeatedGoldMatched": true
+        }
+      ]
+    },
+    {
+      "candidateId": "D0019",
+      "sourceRevision": "7fb0af0b7c08308601bf41a6ddd7d74a3be14d9d",
+      "status": "qualified",
+      "taskId": "spacefolding-cal-D0019",
+      "reason": "Runtime input validation only; this commit does not yet implement concise output.",
+      "attempts": [
+        {
+          "version": "v1",
+          "classification": "accepted",
+          "reasonCode": "all_controls_matched",
+          "sourceUnchanged": true,
+          "repeatedGoldMatched": true
+        },
+        {
+          "version": "v2",
+          "classification": "accepted",
+          "reasonCode": "all_controls_matched",
+          "sourceUnchanged": true,
+          "repeatedGoldMatched": true
+        }
+      ]
+    },
+    {
+      "candidateId": "D0020",
+      "sourceRevision": "522438940b775b4f9b96a9c43932a50ecf3670b3",
+      "status": "qualified",
+      "taskId": "spacefolding-cal-D0020",
+      "reason": "Native new-ID batch atomicity/count plus fallback normal insertion; duplicate-ID upserts are deliberately not certified.",
+      "attempts": [
+        {
+          "version": "v1",
+          "classification": "accepted",
+          "reasonCode": "all_controls_matched",
+          "sourceUnchanged": true,
+          "repeatedGoldMatched": true
+        },
+        {
+          "version": "v2",
+          "classification": "accepted",
+          "reasonCode": "all_controls_matched",
+          "sourceUnchanged": true,
+          "repeatedGoldMatched": true
+        }
+      ]
+    },
+    {
+      "candidateId": "D0021",
+      "sourceRevision": "dd124978ce84c23758df318493eb091889276ea7",
+      "status": "not-selected",
+      "taskId": null,
+      "reason": "Not selected for this bounded calibration intake; no executed qualification claimed",
+      "attempts": []
+    },
+    {
+      "candidateId": "D0022",
+      "sourceRevision": "2cea19cc632feebc2709e05a429fe6b5807ba15f",
+      "status": "not-selected",
+      "taskId": null,
+      "reason": "Not selected for this bounded calibration intake; no executed qualification claimed",
+      "attempts": []
+    },
+    {
+      "candidateId": "D0023",
+      "sourceRevision": "d4dbc4d0e106ea67c60ad9862b61dd005d0710f2",
+      "status": "not-selected",
+      "taskId": null,
+      "reason": "Not selected for this bounded calibration intake; no executed qualification claimed",
+      "attempts": []
+    },
+    {
+      "candidateId": "D0024",
+      "sourceRevision": "e42053a557ad97032192d246b85e80b153ebf4a0",
+      "status": "curation-excluded",
+      "taskId": null,
+      "reason": "Explicit timeout may equal dependency default; no distinguishing behavioral witness established",
+      "attempts": []
+    },
+    {
+      "candidateId": "D0025",
+      "sourceRevision": "f429827155a4491eda3a2cd2a7c686ebe69bb0b7",
+      "status": "qualified",
+      "taskId": "spacefolding-cal-D0025",
+      "reason": "Composite selection and folded-score budget forwarding; not every unrelated cleanup hunk.",
+      "attempts": [
+        {
+          "version": "v1",
+          "classification": "accepted",
+          "reasonCode": "all_controls_matched",
+          "sourceUnchanged": true,
+          "repeatedGoldMatched": true
+        },
+        {
+          "version": "v2",
+          "classification": "accepted",
+          "reasonCode": "all_controls_matched",
+          "sourceUnchanged": true,
+          "repeatedGoldMatched": true
+        }
+      ]
+    },
+    {
+      "candidateId": "D0026",
+      "sourceRevision": "fd2a8130a0764b3cd4eac5702a97fd9a253acf3b",
+      "status": "qualified",
+      "taskId": "spacefolding-cal-D0026",
+      "reason": "Advertised interface and real canonical/alias dispatch; not every new path-ingest mode.",
+      "attempts": [
+        {
+          "version": "v1",
+          "classification": "accepted",
+          "reasonCode": "all_controls_matched",
+          "sourceUnchanged": true,
+          "repeatedGoldMatched": true
+        },
+        {
+          "version": "v2",
+          "classification": "accepted",
+          "reasonCode": "all_controls_matched",
+          "sourceUnchanged": true,
+          "repeatedGoldMatched": true
+        }
+      ]
+    },
+    {
+      "candidateId": "D0027",
+      "sourceRevision": "3a9e2397b58e6305eb64ed87ac9593349993c50c",
+      "status": "qualified",
+      "taskId": "spacefolding-cal-D0027",
+      "reason": "Executable optional explain/score folding and absence of unwanted calls.",
+      "attempts": [
+        {
+          "version": "v1",
+          "classification": "accepted",
+          "reasonCode": "all_controls_matched",
+          "sourceUnchanged": true,
+          "repeatedGoldMatched": true
+        },
+        {
+          "version": "v2",
+          "classification": "accepted",
+          "reasonCode": "all_controls_matched",
+          "sourceUnchanged": true,
+          "repeatedGoldMatched": true
+        }
+      ]
+    },
+    {
+      "candidateId": "D0028",
+      "sourceRevision": "8c6249065412e54aa6f9039a51778e28d807b91a",
+      "status": "qualified",
+      "taskId": "spacefolding-cal-D0028",
+      "reason": "Iterative empty-index recovery only; annotations are not used as the behavioral witness.",
+      "attempts": [
+        {
+          "version": "v1",
+          "classification": "rejected",
+          "reasonCode": "control_outcome_mismatch",
+          "sourceUnchanged": true,
+          "repeatedGoldMatched": true
+        },
+        {
+          "version": "v2",
+          "classification": "accepted",
+          "reasonCode": "all_controls_matched",
+          "sourceUnchanged": true,
+          "repeatedGoldMatched": true
+        }
+      ]
+    },
+    {
+      "candidateId": "D0029",
+      "sourceRevision": "204e8e60fc3393c63170ab665193cce788ee9605",
+      "status": "qualified",
+      "taskId": "spacefolding-cal-D0029",
+      "reason": "Two read-handler empty-index guards, not annotation text.",
+      "attempts": [
+        {
+          "version": "v1",
+          "classification": "accepted",
+          "reasonCode": "all_controls_matched",
+          "sourceUnchanged": true,
+          "repeatedGoldMatched": true
+        },
+        {
+          "version": "v2",
+          "classification": "accepted",
+          "reasonCode": "all_controls_matched",
+          "sourceUnchanged": true,
+          "repeatedGoldMatched": true
+        }
+      ]
+    },
+    {
+      "candidateId": "D0030",
+      "sourceRevision": "88e3d561451e3356afdc6029167ac4c9e48e94f5",
+      "status": "not-selected",
+      "taskId": null,
+      "reason": "Not selected for this bounded calibration intake; no executed qualification claimed",
+      "attempts": []
+    },
+    {
+      "candidateId": "D0031",
+      "sourceRevision": "bb901aaa99b3ecb576d904abc89832104d0fab42",
+      "status": "curation-excluded",
+      "taskId": null,
+      "reason": "Type-declaration-only change",
+      "attempts": []
+    },
+    {
+      "candidateId": "D0032",
+      "sourceRevision": "ebba646b18e9450791676a8f0ce06de66a6ac75d",
+      "status": "qualified",
+      "taskId": "spacefolding-cal-D0032",
+      "reason": "Actual SQLite schema/ranking effects at constant and changed dimensions; not a counter-only assertion.",
+      "attempts": [
+        {
+          "version": "v1",
+          "classification": "accepted",
+          "reasonCode": "all_controls_matched",
+          "sourceUnchanged": true,
+          "repeatedGoldMatched": true
+        },
+        {
+          "version": "v2",
+          "classification": "accepted",
+          "reasonCode": "all_controls_matched",
+          "sourceUnchanged": true,
+          "repeatedGoldMatched": true
+        }
+      ]
+    },
+    {
+      "candidateId": "D0033",
+      "sourceRevision": "20ea0e0d2f0ee82d71e89cd11751aa34aa825388",
+      "status": "not-selected",
+      "taskId": null,
+      "reason": "Not selected for this bounded calibration intake; no executed qualification claimed",
+      "attempts": []
+    },
+    {
+      "candidateId": "D0034",
+      "sourceRevision": "0e71a4f020f642abb426d8479774af23a6301536",
+      "status": "not-selected",
+      "taskId": null,
+      "reason": "Not selected for this bounded calibration intake; no executed qualification claimed",
+      "attempts": []
+    },
+    {
+      "candidateId": "D0035",
+      "sourceRevision": "9f53b240f8cfbfcebf199c08a40986d43f8ccdbe",
+      "status": "not-selected",
+      "taskId": null,
+      "reason": "Not selected for this bounded calibration intake; no executed qualification claimed",
+      "attempts": []
+    },
+    {
+      "candidateId": "D0036",
+      "sourceRevision": "7dbd54adaa919a9bb4c245797fee81047d09c999",
+      "status": "qualified",
+      "taskId": "spacefolding-cal-D0036",
+      "reason": "Public deterministic retrieval and storage I/O boundary; not model-quality evidence.",
+      "attempts": [
+        {
+          "version": "v1",
+          "classification": "accepted",
+          "reasonCode": "all_controls_matched",
+          "sourceUnchanged": true,
+          "repeatedGoldMatched": true
+        },
+        {
+          "version": "v2",
+          "classification": "accepted",
+          "reasonCode": "all_controls_matched",
+          "sourceUnchanged": true,
+          "repeatedGoldMatched": true
+        }
+      ]
+    },
+    {
+      "candidateId": "D0037",
+      "sourceRevision": "e1ea88ccaa4c60e08f8c365d4bf75aa77248f752",
+      "status": "not-selected",
+      "taskId": null,
+      "reason": "Not selected for this bounded calibration intake; no executed qualification claimed",
+      "attempts": []
+    },
+    {
+      "candidateId": "D0038",
+      "sourceRevision": "f2069c2c9e939c18a045c855d8ac31100ec212cd",
+      "status": "qualified",
+      "taskId": "spacefolding-cal-D0038",
+      "reason": "Explicit score-context selection only; other startup/web/ranking hunks are not certified.",
+      "attempts": [
+        {
+          "version": "v1",
+          "classification": "accepted",
+          "reasonCode": "all_controls_matched",
+          "sourceUnchanged": true,
+          "repeatedGoldMatched": true
+        },
+        {
+          "version": "v2",
+          "classification": "accepted",
+          "reasonCode": "all_controls_matched",
+          "sourceUnchanged": true,
+          "repeatedGoldMatched": true
+        }
+      ]
+    },
+    {
+      "candidateId": "D0039",
+      "sourceRevision": "b24e9603c3626a6e5c2325d357c9fc4a5c24a0dc",
+      "status": "not-selected",
+      "taskId": null,
+      "reason": "Not selected for this bounded calibration intake; no executed qualification claimed",
+      "attempts": []
+    },
+    {
+      "candidateId": "D0040",
+      "sourceRevision": "b5ac5dd30e0244cf650f7a836b97621480264116",
+      "status": "qualified",
+      "taskId": "spacefolding-cal-D0040",
+      "reason": "Real CLI ingestion dispatch and filesystem symlink checks with fake pipeline/storage; not an atomic filesystem no-follow guarantee.",
+      "attempts": [
+        {
+          "version": "v1",
+          "classification": "rejected",
+          "reasonCode": "control_outcome_mismatch",
+          "sourceUnchanged": true,
+          "repeatedGoldMatched": true
+        },
+        {
+          "version": "v2",
+          "classification": "accepted",
+          "reasonCode": "all_controls_matched",
+          "sourceUnchanged": true,
+          "repeatedGoldMatched": true
+        }
+      ]
+    },
+    {
+      "candidateId": "D0041",
+      "sourceRevision": "bffcfd0af21dc6deec913076c6bcba746f98c802",
+      "status": "curation-excluded",
+      "taskId": null,
+      "reason": "Description-only terminology change",
+      "attempts": []
+    },
+    {
+      "candidateId": "D0042",
+      "sourceRevision": "c0acad92db7638179244a8a7ef900d3e3016151c",
+      "status": "curation-excluded",
+      "taskId": null,
+      "reason": "Test factory export rather than changed product behavior",
+      "attempts": []
+    },
+    {
+      "candidateId": "D0043",
+      "sourceRevision": "1f005b56740fa409d270de0e7eeea5259a2c37c3",
+      "status": "qualified",
+      "taskId": "spacefolding-cal-D0043",
+      "reason": "Graph and compression runtime validation, including second-edge validation and zero weights.",
+      "attempts": [
+        {
+          "version": "v1",
+          "classification": "accepted",
+          "reasonCode": "all_controls_matched",
+          "sourceUnchanged": true,
+          "repeatedGoldMatched": true
+        },
+        {
+          "version": "v2",
+          "classification": "accepted",
+          "reasonCode": "all_controls_matched",
+          "sourceUnchanged": true,
+          "repeatedGoldMatched": true
+        }
+      ]
+    },
+    {
+      "candidateId": "D0044",
+      "sourceRevision": "44920ef79848b0c53fc2c39a183f06fda52b16c6",
+      "status": "qualified",
+      "taskId": "spacefolding-cal-D0044",
+      "reason": "Public CLI option parser; command execution/default injection is not certified by this witness.",
+      "attempts": [
+        {
+          "version": "v1",
+          "classification": "accepted",
+          "reasonCode": "all_controls_matched",
+          "sourceUnchanged": true,
+          "repeatedGoldMatched": true
+        },
+        {
+          "version": "v2",
+          "classification": "accepted",
+          "reasonCode": "all_controls_matched",
+          "sourceUnchanged": true,
+          "repeatedGoldMatched": true
+        }
+      ]
+    },
+    {
+      "candidateId": "D0045",
+      "sourceRevision": "84a6a520fd96f457279d4eb6253e67add887c08f",
+      "status": "qualified",
+      "taskId": "spacefolding-cal-D0045",
+      "reason": "Public process-context split indexing, native parent/leaf storage effects and containment.",
+      "attempts": [
+        {
+          "version": "v1",
+          "classification": "accepted",
+          "reasonCode": "all_controls_matched",
+          "sourceUnchanged": true,
+          "repeatedGoldMatched": true
+        },
+        {
+          "version": "v2",
+          "classification": "accepted",
+          "reasonCode": "all_controls_matched",
+          "sourceUnchanged": true,
+          "repeatedGoldMatched": true
+        }
+      ]
+    },
+    {
+      "candidateId": "D0046",
+      "sourceRevision": "f0121eaae9ea5dbdddbd36c5529d562c3401621b",
+      "status": "qualified",
+      "taskId": "spacefolding-cal-D0046",
+      "reason": "Deterministic filesystem-boundary errors in both walkers; not a real OS-permission test.",
+      "attempts": [
+        {
+          "version": "v1",
+          "classification": "accepted",
+          "reasonCode": "all_controls_matched",
+          "sourceUnchanged": true,
+          "repeatedGoldMatched": true
+        },
+        {
+          "version": "v2",
+          "classification": "accepted",
+          "reasonCode": "all_controls_matched",
+          "sourceUnchanged": true,
+          "repeatedGoldMatched": true
+        }
+      ]
+    },
+    {
+      "candidateId": "D0047",
+      "sourceRevision": "f8d9418abd91f9ad2d90fd34bfee5b44791930e1",
+      "status": "qualified",
+      "taskId": "spacefolding-cal-D0047",
+      "reason": "Public core graph default/zero behavior; not exhaustive CLI/orchestrator forwarding coverage.",
+      "attempts": [
+        {
+          "version": "v1",
+          "classification": "accepted",
+          "reasonCode": "all_controls_matched",
+          "sourceUnchanged": true,
+          "repeatedGoldMatched": true
+        },
+        {
+          "version": "v2",
+          "classification": "accepted",
+          "reasonCode": "all_controls_matched",
+          "sourceUnchanged": true,
+          "repeatedGoldMatched": true
+        }
+      ]
+    },
+    {
+      "candidateId": "D0048",
+      "sourceRevision": "bf81375f7725ec2a7a34d2020d8bf2a1ec75a6fb",
+      "status": "curation-excluded",
+      "taskId": null,
+      "reason": "Unused helper removal",
+      "attempts": []
+    },
+    {
+      "candidateId": "D0049",
+      "sourceRevision": "495dcd64b8791c683a24cdb54315aea0a9bcc8d7",
+      "status": "qualified",
+      "taskId": "spacefolding-cal-D0049",
+      "reason": "Actual web handler forwarding and validation, without opening a server socket.",
+      "attempts": [
+        {
+          "version": "v1",
+          "classification": "rejected",
+          "reasonCode": "control_outcome_mismatch",
+          "sourceUnchanged": true,
+          "repeatedGoldMatched": true
+        },
+        {
+          "version": "v2",
+          "classification": "accepted",
+          "reasonCode": "all_controls_matched",
+          "sourceUnchanged": true,
+          "repeatedGoldMatched": true
+        }
+      ]
+    },
+    {
+      "candidateId": "D0050",
+      "sourceRevision": "f9ea73c617e3e25fd4385ebd537c7242e74b3acb",
+      "status": "qualified",
+      "taskId": "spacefolding-cal-D0050",
+      "reason": "Public graph expansion under a seed-heavy budget and cyclic seed relationships.",
+      "attempts": [
+        {
+          "version": "v1",
+          "classification": "accepted",
+          "reasonCode": "all_controls_matched",
+          "sourceUnchanged": true,
+          "repeatedGoldMatched": true
+        },
+        {
+          "version": "v2",
+          "classification": "accepted",
+          "reasonCode": "all_controls_matched",
+          "sourceUnchanged": true,
+          "repeatedGoldMatched": true
+        }
+      ]
+    }
+  ],
+  "artifacts": [
+    {
+      "path": "benchmarks/task-success/calibration/spacefolding-drafts.json",
+      "bytes": 996828,
+      "sha256": "1346b7574214580590c5d37d248139b94a96bb3d736b59ac90be0e3ca2a629e9"
+    },
+    {
+      "path": "benchmarks/task-success/calibration/intake-ledger.json",
+      "bytes": 19369,
+      "sha256": "cf292897194e6e49a4ca83bb70a06c08d878099e4f106ea76903b7e85f3bbf22"
+    },
+    {
+      "path": "benchmarks/task-success/calibration/curation-review-v1.json",
+      "bytes": 27323,
+      "sha256": "ccb5952466a99aa8604d11ddde3c3f6e571a6185145d625a664c45468949ccf1"
+    },
+    {
+      "path": "benchmarks/task-success/calibration/curation-review-v2.json",
+      "bytes": 27323,
+      "sha256": "ccb5952466a99aa8604d11ddde3c3f6e571a6185145d625a664c45468949ccf1"
+    },
+    {
+      "path": "benchmarks/task-success/calibration/spacefolding-curated-v1.json",
+      "bytes": 357163,
+      "sha256": "f38070acfd9bd9687170199c4e5922547e6ef226b3f4e703523de2b0b6633895"
+    },
+    {
+      "path": "benchmarks/task-success/calibration/spacefolding-curated-v2.json",
+      "bytes": 357522,
+      "sha256": "f45541cb4e923306c030605ae3761fdcd10624f9bce26787ec29101bdc77cb6c"
+    },
+    {
+      "path": "benchmarks/task-success/calibration/qualification-v1/report.json",
+      "bytes": 436027,
+      "sha256": "e510dd75f356e0560c89e84399dbe1f454539b9fa8bcec99929e44f4acc2c700"
+    },
+    {
+      "path": "benchmarks/task-success/calibration/qualification-v1/qualified.json",
+      "bytes": 322700,
+      "sha256": "7c3d62a12f7ca209c45e232fa5ec9d5ee5ef9b2170731e7b27b5271b58d13214"
+    },
+    {
+      "path": "benchmarks/task-success/calibration/qualification-v1/ledger.json",
+      "bytes": 5970,
+      "sha256": "75b90a3a1688ff8bbf41302d4d22032360ae5ca24f9c4025562083ff2af3eb0d"
+    },
+    {
+      "path": "benchmarks/task-success/calibration/qualification-v1/manifest.json",
+      "bytes": 4000,
+      "sha256": "d06c70a72407d5273e2996d83498d220ebceb4cdd3a828687eacd1b6ea304c57"
+    },
+    {
+      "path": "benchmarks/task-success/calibration/qualification-v1/policy-source.tar.gz",
+      "bytes": 104639,
+      "sha256": "73b8b652624952b70f0b99fd822c6f5ad0b2237c70d3423561688bd0a013aa1e"
+    },
+    {
+      "path": "benchmarks/task-success/calibration/qualification-v2/report.json",
+      "bytes": 435976,
+      "sha256": "8a2fd838bc32121558aa24bb2be695c6dc8f5984e89166e53430faf38384d68c"
+    },
+    {
+      "path": "benchmarks/task-success/calibration/qualification-v2/qualified.json",
+      "bytes": 357522,
+      "sha256": "9611da90a1f48e65267866c23f9430ec0cb4a6a2a537295f9352292ea6fca91e"
+    },
+    {
+      "path": "benchmarks/task-success/calibration/qualification-v2/ledger.json",
+      "bytes": 5952,
+      "sha256": "150739b1767b6cfb32c2903236383ebe7ce4721de1a7af9c13cba15f7d8cd634"
+    },
+    {
+      "path": "benchmarks/task-success/calibration/qualification-v2/manifest.json",
+      "bytes": 3996,
+      "sha256": "867e04b1633907df907a1ad1f59199136d7d94d7d560fc7163185c7707f5ce07"
+    },
+    {
+      "path": "benchmarks/task-success/calibration/qualification-v2/policy-source.tar.gz",
+      "bytes": 104787,
+      "sha256": "1bf1975d3ae96afb998842297cb7a6133a189d4932cd04babb6a5c233b4d91e0"
+    },
+    {
+      "path": "benchmarks/task-success/calibration/qualification-v1/gold-fixture-diagnostics.log",
+      "bytes": 2529,
+      "sha256": "f062c7832c548f25344b4abe0942729f24e5a12da8b8e036347743412b1eb1be"
+    },
+    {
+      "path": "benchmarks/task-success/calibration/curate-spacefolding.mjs",
+      "sha256": "9cc48dade22d3c3161471da22c381f53066399496b4570b281dac402e3453705",
+      "bytes": 35224
+    },
+    {
+      "path": "benchmarks/task-success/calibration/curation-scout.md",
+      "sha256": "988ebe2059e41129bf278e65b247305361790819ac9f33f079950949ce9ca318",
+      "bytes": 35936
+    },
+    {
+      "path": "benchmarks/task-success/calibration/policy-archives-check.json",
+      "sha256": "ca037b995617b6845f418b1e75f7a7ee85e5aebe7edd3241e1c2496f2a1a7585",
+      "bytes": 430
+    },
+    {
+      "path": "benchmarks/task-success/calibration/qualification-v2/full-suite.log",
+      "sha256": "999498c0664d2452612695f320520face2aa2e8e8507d2d563da6c40f9e90d3c",
+      "bytes": 1539
+    },
+    {
+      "path": "benchmarks/task-success/calibration/qualification-v2/replay/curated.json",
+      "sha256": "b8cba5aeef614b0fa8829e4751243f471cbfd7b2fc671b014409a2445fe1bdf0",
+      "bytes": 322999
+    },
+    {
+      "path": "benchmarks/task-success/calibration/qualification-v2/replay/report.json",
+      "sha256": "cf1d1d34517a9c863016f7654c39200c2199b4323500e6890d244dfa062d6a70",
+      "bytes": 435950
+    },
+    {
+      "path": "benchmarks/task-success/calibration/qualification-v2/replay/stderr.log",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "bytes": 0
+    },
+    {
+      "path": "benchmarks/task-success/calibration/qualification-v2/replay/check.json",
+      "sha256": "ca21585d34363990c45ad98be46f133b9e93d43ba2511775607fda5037edf6f7",
+      "bytes": 189
+    }
+  ],
+  "limitations": [
+    "AI-assisted curation is not independent human validation",
+    "Fix history and gold-bearing calibration artifacts must not be exposed to future agents; no source-only agent workspace has been released here",
+    "Current pinned runner dependencies are used instead of historical dependency installation",
+    "Runtime/model costs and agent pass@1 are unmeasured",
+    "Neither hashes nor this manifest establish custody or preregistration"
+  ],
+  "replay": {
+    "tasks": 21,
+    "controls": 105,
+    "classification": "accepted",
+    "allOutcomesMatch": true,
+    "normalizedSummariesAndRuntimeFingerprintsMatch": true,
+    "sourceUnchanged": true,
+    "report": "benchmarks/task-success/calibration/qualification-v2/replay/report.json",
+    "check": "benchmarks/task-success/calibration/qualification-v2/replay/check.json"
+  },
+  "validation": {
+    "node": "22.17.0",
+    "vitest": "4.1.9",
+    "testsPassed": 1022,
+    "testFilesPassed": 78,
+    "buildPassed": true,
+    "productionTypesPassed": true,
+    "benchmarkTypesPassed": true,
+    "claimRegistry": "integrity passed; 27 historical artifacts remain unretained and are not certified"
+  },
+  "delegatedScout": {
+    "workflowRunId": "31997e24-5f6d-4a01-bce1-7fdc1dd4f27b",
+    "childRunId": "fc9fd3f3-3a43-4ab9-ba49-8fbfb474339f",
+    "role": "read-only source scouting, not empirical qualification"
+  }
+}

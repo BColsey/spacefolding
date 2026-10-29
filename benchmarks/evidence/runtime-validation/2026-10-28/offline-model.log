@@ -1,0 +1,5 @@
+Downloading model Xenova/bge-small-en-v1.5: config.json 100%Downloading model Xenova/bge-small-en-v1.5: tokenizer.json 9%Downloading model Xenova/bge-small-en-v1.5: tokenizer_config.json 100%
+Downloading model Xenova/bge-small-en-v1.5: onnx/model.onnx 100%
+Downloading model Xenova/bge-small-en-v1.5: tokenizer.json 18%
+Downloading model Xenova/bge-small-en-v1.5: tokenizer.json 28%Downloading model Xenova/bge-small-en-v1.5: tokenizer.json 37%Downloading model Xenova/bge-small-en-v1.5: tokenizer.json 46%Downloading model Xenova/bge-small-en-v1.5: tokenizer.json 55%Downloading model Xenova/bge-small-en-v1.5: tokenizer.json 64%Downloading model Xenova/bge-small-en-v1.5: tokenizer.json 74%Downloading model Xenova/bge-small-en-v1.5: tokenizer.json 83%Downloading model Xenova/bge-small-en-v1.5: tokenizer.json 92%Downloading model Xenova/bge-small-en-v1.5: tokenizer.json 100%
+{"offlineCacheLoad":true,"dimensions":384,"networkCalls":0,"modelCache":"/tmp/sf-all-runtime-4oJZ22/models"}

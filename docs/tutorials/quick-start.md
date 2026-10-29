@@ -21,7 +21,7 @@ This tutorial gets Spacefolding running, indexes a project, and retrieves contex
 
 ## Prerequisites
 
-- Docker with Compose, or Node.js 20.19+ with npm.
+- Docker with Compose and `openssl` for generating the HTTP token, or Node.js 20.19+ with npm.
 - A checkout of this repository.
 
 ## Option A: Docker
@@ -32,6 +32,8 @@ Clone and start the service:
 git clone https://github.com/BColsey/spacefolding.git
 cd spacefolding
 cp .env.example .env
+chmod 600 .env
+printf 'SF_HTTP_TOKEN=%s\n' "$(openssl rand -hex 32)" >> .env
 docker compose up --build
 ```
 
@@ -89,6 +91,9 @@ node dist/main.js ingest-project .
 ```
 
 The output includes file counts, context file counts, chunk counts, and skipped files.
+Re-running synchronizes that project's files, including deletions. Other projects
+and non-file memories are preserved. For an older unscoped index, back it up and
+follow [index ownership and rebuilding](../configuration.md#index-ownership-and-rebuilding).
 
 ## Retrieve Focused Context
 
@@ -131,7 +136,7 @@ Once Spacefolding runs locally, configure it as an MCP server:
 - [Claude Code integration](../integration-guide.md)
 - [MCP tools reference](../reference/mcp-tools.md)
 
-## Next Steps
+## Related Guides
 
 - Read [how Spacefolding works](../concepts/how-spacefolding-works.md).
 - Look up commands in the [CLI reference](../reference/cli.md).

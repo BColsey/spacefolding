@@ -1,0 +1,107 @@
+#0 building with "default" instance using docker driver
+
+#1 [internal] load build definition from Dockerfile
+#1 transferring dockerfile: 833B done
+#1 DONE 0.0s
+
+#2 [internal] load metadata for docker.io/library/node:22-slim
+#2 DONE 0.2s
+
+#3 [internal] load .dockerignore
+#3 transferring context: 104B done
+#3 DONE 0.0s
+
+#4 [builder 1/7] FROM docker.io/library/node:22-slim@sha256:4b150b48b4116e2a22f2c39cc27025fbf4f153e2078fd3b14d159fdb5c7279da
+#4 resolve docker.io/library/node:22-slim@sha256:4b150b48b4116e2a22f2c39cc27025fbf4f153e2078fd3b14d159fdb5c7279da 0.0s done
+#4 DONE 0.0s
+
+#5 [internal] load build context
+#5 transferring context: 618.08kB 4.6s done
+#5 DONE 4.6s
+
+#6 [builder 2/7] WORKDIR /app
+#6 CACHED
+
+#7 [builder 3/7] COPY package*.json ./
+#7 DONE 0.0s
+
+#8 [builder 4/7] RUN npm ci
+#8 2.384 npm warn deprecated prebuild-install@7.1.3: No longer maintained. Please contact the author of the relevant native addon; alternatives are available.
+#8 3.600 npm warn deprecated boolean@3.2.0: Package no longer supported. Contact Support at https://www.npmjs.com/support for more info.
+#8 ...
+
+#9 [stage-1 4/7] RUN npm ci --omit=dev && npm cache clean --force
+#9 2.221 npm warn deprecated prebuild-install@7.1.3: No longer maintained. Please contact the author of the relevant native addon; alternatives are available.
+#9 2.855 npm warn deprecated boolean@3.2.0: Package no longer supported. Contact Support at https://www.npmjs.com/support for more info.
+#9 16.45 
+#9 16.45 added 181 packages, and audited 182 packages in 16s
+#9 16.45 
+#9 16.45 52 packages are looking for funding
+#9 16.45   run `npm fund` for details
+#9 16.49 
+#9 16.49 14 vulnerabilities (4 moderate, 9 high, 1 critical)
+#9 16.49 
+#9 16.49 To address all issues, run:
+#9 16.49   npm audit fix
+#9 16.49 
+#9 16.49 Run `npm audit` for details.
+#9 16.49 npm notice
+#9 16.49 npm notice New major version of npm available! 10.9.9 -> 12.2.1
+#9 16.49 npm notice Changelog: https://github.com/npm/cli/releases/tag/v12.2.1
+#9 16.49 npm notice To update run: npm install -g npm@12.2.1
+#9 16.49 npm notice
+#9 16.69 npm warn using --force Recommended protections disabled.
+#9 ...
+
+#8 [builder 4/7] RUN npm ci
+#8 17.83 
+#8 17.83 added 233 packages, and audited 234 packages in 18s
+#8 17.83 
+#8 17.83 70 packages are looking for funding
+#8 17.83   run `npm fund` for details
+#8 17.91 
+#8 17.91 20 vulnerabilities (6 moderate, 13 high, 1 critical)
+#8 17.91 
+#8 17.91 To address all issues, run:
+#8 17.91   npm audit fix
+#8 17.91 
+#8 17.91 Run `npm audit` for details.
+#8 17.91 npm notice
+#8 17.91 npm notice New major version of npm available! 10.9.9 -> 12.2.1
+#8 17.91 npm notice Changelog: https://github.com/npm/cli/releases/tag/v12.2.1
+#8 17.91 npm notice To update run: npm install -g npm@12.2.1
+#8 17.91 npm notice
+#8 DONE 22.0s
+
+#9 [stage-1 4/7] RUN npm ci --omit=dev && npm cache clean --force
+#9 DONE 22.0s
+
+#10 [builder 5/7] COPY tsconfig.json ./
+#10 DONE 0.1s
+
+#11 [builder 6/7] COPY src/ ./src/
+#11 DONE 0.0s
+
+#12 [builder 7/7] RUN npx tsc
+#12 DONE 5.0s
+
+#13 [stage-1 5/7] COPY --from=builder /app/dist ./dist
+#13 DONE 0.2s
+
+#14 [stage-1 6/7] RUN groupadd -r appuser && useradd -r -g appuser -d /app -s /sbin/nologin appuser
+#14 DONE 0.2s
+
+#15 [stage-1 7/7] RUN mkdir -p /app/data/models && chown -R appuser:appuser /app/data
+#15 DONE 0.2s
+
+#16 exporting to image
+#16 exporting layers
+#16 exporting layers 69.3s done
+#16 exporting manifest sha256:fe50121a59ecb01e5d921adcc6e25e808af47c0984c7bbc50c58b26f5f56e7ba done
+#16 exporting config sha256:cac1624da52ce90adb96044d3a18c1daddc367e351ba82b2aa4baf0d4e4ea282 done
+#16 exporting attestation manifest sha256:90065f3d2490643513def5106a713503b1f5406535e144e1906f72a587d2281b done
+#16 exporting manifest list sha256:17b8cdfc58dfd1d9cc8f0b4593ec9364778f574eb04e03a81082399dcf76c9cf done
+#16 naming to docker.io/library/spacefolding-roadmap-runtime:check-20261028-b done
+#16 unpacking to docker.io/library/spacefolding-roadmap-runtime:check-20261028-b
+#16 unpacking to docker.io/library/spacefolding-roadmap-runtime:check-20261028-b 13.5s done
+#16 DONE 82.9s

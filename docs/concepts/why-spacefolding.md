@@ -1,7 +1,7 @@
 ---
 title: Why Spacefolding
 description: Explanation of who Spacefolding is for, what it adds beyond search, and how to read its benchmarks.
-last_updated: 2026-07-08
+last_updated: 2026-09-09
 review_schedule: quarterly
 owner: maintainers
 doc_type: explanation
@@ -31,8 +31,9 @@ The strategic direction is research-first: the engine is useful local
 infrastructure, but the defensible contribution is the evaluation methodology,
 not a novel retrieval algorithm. The frozen positioning tagline captures both
 roles: "the local-first context-engineering engine and evaluation harness for
-coding agents." See [docs/RESEARCH-HANDOFF.md](../RESEARCH-HANDOFF.md) and the
-live [claims index](../../CLAIMS.md) for the current empirical position.
+coding agents." The [roadmap](../ROADMAP.md) owns implementation priorities and
+evidence gates; the live [claims index](../../CLAIMS.md) records the current
+empirical position.
 
 ## Who It Is For
 
@@ -124,4 +125,4 @@ part of the engineering loop.
 - [Retrieval pipeline](./retrieval-pipeline.md)
 - [Run benchmarks](../howto/run-benchmarks.md)
 - [Claims index (live)](../../CLAIMS.md) — falsifiable context-management claims with pre-registered kill criteria and verdicts.
-- [Research handoff](../RESEARCH-HANDOFF.md) — the research-first direction and evaluation harness scope.
+- [Roadmap](../ROADMAP.md) — project priorities and evidence gates.

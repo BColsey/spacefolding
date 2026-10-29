@@ -2,11 +2,12 @@ import { Command } from 'commander';
 import chalk from 'chalk';
 import type { Server as HttpServer } from 'node:http';
 import { SQLiteRepository } from '../storage/repository.js';
-import { PipelineOrchestrator } from '../pipeline/orchestrator.js';
+import { embeddingIdentity, PipelineOrchestrator } from '../pipeline/orchestrator.js';
 import { ContextScorer } from '../core/scorer.js';
 import { ContextRouter, DEFAULT_ROUTING_CONFIG } from '../core/router.js';
 import { ContextIngester } from '../core/ingester.js';
 import { FileWatcher } from '../core/watcher.js';
+import { owningProjectRoot, projectRootFor, storagePathFor } from '../core/watch-paths.js';
 import { estimateTokens } from '../providers/token-estimator.js';
 import { DeterministicEmbeddingProvider } from '../providers/deterministic-embedding.js';
 import { DeterministicCompressionProvider } from '../providers/deterministic-compression.js';
@@ -229,26 +230,33 @@ function createEmbeddingProviderConfig(modelOverride?: string): EmbeddingProvide
 
 export function createPipeline(dbPath: string): PipelineOrchestrator {
   const storage = new SQLiteRepository(dbPath);
-  const tokenEstimator = estimateTokens;
-  const embedding = createEmbeddingProviderConfig();
-  const compressionProvider = createCompressionProvider();
-  const dependencyAnalyzer = new SimpleDependencyAnalyzer();
+  try {
+    const tokenEstimator = estimateTokens;
+    const embedding = createEmbeddingProviderConfig();
+    const compressionProvider = createCompressionProvider();
+    const dependencyAnalyzer = new SimpleDependencyAnalyzer();
 
-  const scorer = new ContextScorer(DEFAULT_ROUTING_CONFIG, embedding.provider);
-  const router = new ContextRouter(DEFAULT_ROUTING_CONFIG);
-  const ingester = new ContextIngester(tokenEstimator);
+    const scorer = new ContextScorer(DEFAULT_ROUTING_CONFIG, embedding.provider);
+    const router = new ContextRouter(DEFAULT_ROUTING_CONFIG);
+    const ingester = new ContextIngester(tokenEstimator);
 
-  return new PipelineOrchestrator(
-    storage,
-    scorer,
-    router,
-    compressionProvider,
-    dependencyAnalyzer,
-    ingester,
-    embedding.provider,
-    embedding.model,
-    createRerankerProvider(),
-  );
+    return new PipelineOrchestrator(
+      storage,
+      scorer,
+      router,
+      compressionProvider,
+      dependencyAnalyzer,
+      ingester,
+      embedding.provider,
+      embedding.model,
+      createRerankerProvider(),
+    );
+  } catch (error) {
+    // Provider construction is lazy, but a bad configuration can throw after
+    // opening the database and before a caller receives a pipeline to close.
+    storage.close();
+    throw error;
+  }
 }
 
 async function runDownloadModel(modelId: string): Promise<void> {
@@ -293,11 +301,17 @@ async function startServe(
   const pipeline = createPipeline(dbPath);
   const webPort = parseInt(process.env.WEB_PORT ?? '0', 10);
   const webHost = process.env.WEB_HOST ?? '127.0.0.1';
-  const webServer = Number.isFinite(webPort) && webPort > 0
-    ? startWebServer({ port: webPort, host: webHost, pipeline })
-    : undefined;
-  registerShutdown(pipeline, webServer);
-  await startMCPServer(pipeline, { transport, port });
+  let webServer: HttpServer | undefined;
+  try {
+    webServer = Number.isFinite(webPort) && webPort > 0
+      ? startWebServer({ port: webPort, host: webHost, pipeline }) : undefined;
+    await startMCPServer(pipeline, { transport, port });
+    registerShutdown(pipeline, webServer);
+  } catch (error) {
+    webServer?.close();
+    pipeline.close();
+    throw error;
+  }
   console.error(
     chalk.green(
       `MCP server running (Spacefolding) on ${transport === 'sse' ? `SSE port ${port}` : 'stdio'}`
@@ -308,7 +322,7 @@ async function startServe(
     console.error(chalk.green(`Spacefolding web UI running on http://${webHost}:${webPort}`));
     if (shouldWarn) {
       console.error(
-        chalk.yellow('Web UI is bound to loopback only. Set WEB_HOST=0.0.0.0 to expose it outside localhost.')
+        chalk.yellow('Web UI is bound to loopback. Remote binding requires SF_HTTP_TOKEN and a trusted TLS proxy.')
       );
     }
   }
@@ -365,6 +379,7 @@ export function buildCLI(): Command {
       assertIngestAllowed(inputPath, cmd);
       const dbPath = cmd.parent?.opts().db ?? process.env.DB_PATH ?? './data/spacefolding.db';
       const pipeline = createPipeline(dbPath);
+      const root = owningProjectRoot(inputPath, createIngestPolicy().roots) ?? projectRootFor(process.cwd());
 
       try {
         const stat = lstatSync(inputPath);
@@ -374,7 +389,7 @@ export function buildCLI(): Command {
         }
 
         if (stat.isDirectory()) {
-          const result = await pipeline.ingestDirectory(inputPath, opts.type);
+          const result = await pipeline.ingestDirectory(inputPath, opts.type, root);
           console.log(
             chalk.blue(
               `Ingested ${result.files} files (${result.chunks.length} chunks total, ${result.skipped} skipped)`
@@ -382,9 +397,8 @@ export function buildCLI(): Command {
           );
         } else {
           const content = readFileSync(inputPath, 'utf-8');
-          const chunk = await pipeline.ingest(opts.source, content, opts.type, inputPath);
-          const splitInfo = chunk.metadata?.childCount ? ` (split into ${chunk.metadata.childCount} chunks)` : '';
-          console.log(chalk.green('✓'), chunk.id.slice(0, 8), inputPath, splitInfo);
+          const result = await pipeline.reingestFile(storagePathFor(projectRootFor(inputPath), root), content, opts.type, undefined, root);
+          console.log(chalk.green('✓'), result.chunks[0]?.slice(0, 8), inputPath, `(${result.totalChunks} chunks)`);
         }
       } finally {
         pipeline.close();
@@ -398,23 +412,26 @@ export function buildCLI(): Command {
     .option('--no-docs', 'Skip README and docs/**/*.md project context')
     .option('--include-tests', 'Include test/spec files and test directories', false)
     .option('--include-benchmarks', 'Include benchmark directories', false)
+    .option('--adopt-legacy-files', 'After backup, assign ALL unscoped relative file chunks to this project', false)
     .action(async (inputPath, opts, cmd) => {
       assertIngestAllowed(inputPath, cmd);
       const dbPath = cmd.parent?.opts().db ?? process.env.DB_PATH ?? './data/spacefolding.db';
       const pipeline = createPipeline(dbPath);
-
-      const result = await pipeline.ingestProject(inputPath, {
-        includeDocs: opts.docs,
-        includeTests: opts.includeTests,
-        includeBenchmarks: opts.includeBenchmarks,
-      });
-      console.log(chalk.green('✓'), `Ingested ${result.files} project files`);
-      console.log(
-        chalk.gray(
-          `${result.codeFiles} code files, ${result.projectContextFiles} project context files, ${result.chunks.length} chunks, ${result.skipped} skipped`
-        )
-      );
-      pipeline.close();
+      try {
+        const result = await pipeline.ingestProject(inputPath, {
+          includeDocs: opts.docs,
+          includeTests: opts.includeTests,
+          includeBenchmarks: opts.includeBenchmarks,
+        }, opts.adoptLegacyFiles);
+        console.log(chalk.green('✓'), `Ingested ${result.files} project files`);
+        console.log(
+          chalk.gray(
+            `${result.codeFiles} code files, ${result.projectContextFiles} project context files, ${result.chunks.length} chunks, ${result.skipped} skipped`
+          )
+        );
+      } finally {
+        pipeline.close();
+      }
     });
 
   program
@@ -424,29 +441,33 @@ export function buildCLI(): Command {
     .action(async (opts, cmd) => {
       const dbPath = cmd.parent?.opts().db ?? process.env.DB_PATH ?? './data/spacefolding.db';
       const pipeline = createPipeline(dbPath);
-      const result = await pipeline.processContext({ text: opts.task });
+      try {
+        const result = await pipeline.processContext({ text: opts.task });
 
-      console.log(chalk.red('\n=== HOT ==='));
-      for (const id of result.hot) {
-        const score = result.scores[id]?.toFixed(3);
-        console.log(`  ${chalk.red(id.slice(0, 8))} (${score})`);
+        console.log(chalk.red('\n=== HOT ==='));
+        for (const id of result.hot) {
+          const score = result.scores[id]?.toFixed(3);
+          console.log(`  ${chalk.red(id.slice(0, 8))} (${score})`);
+        }
+
+        console.log(chalk.yellow('\n=== WARM ==='));
+        for (const id of result.warm) {
+          const score = result.scores[id]?.toFixed(3);
+          console.log(`  ${chalk.yellow(id.slice(0, 8))} (${score})`);
+        }
+
+        console.log(chalk.blue('\n=== COLD ==='));
+        for (const id of result.cold) {
+          const score = result.scores[id]?.toFixed(3);
+          console.log(`  ${chalk.blue(id.slice(0, 8))} (${score})`);
+        }
+
+        console.log(
+          chalk.gray(`\nTotals: ${result.hot.length} hot, ${result.warm.length} warm, ${result.cold.length} cold`)
+        );
+      } finally {
+        pipeline.close();
       }
-
-      console.log(chalk.yellow('\n=== WARM ==='));
-      for (const id of result.warm) {
-        const score = result.scores[id]?.toFixed(3);
-        console.log(`  ${chalk.yellow(id.slice(0, 8))} (${score})`);
-      }
-
-      console.log(chalk.blue('\n=== COLD ==='));
-      for (const id of result.cold) {
-        const score = result.scores[id]?.toFixed(3);
-        console.log(`  ${chalk.blue(id.slice(0, 8))} (${score})`);
-      }
-
-      console.log(
-        chalk.gray(`\nTotals: ${result.hot.length} hot, ${result.warm.length} warm, ${result.cold.length} cold`)
-      );
     });
 
   program
@@ -457,24 +478,28 @@ export function buildCLI(): Command {
     .action(async (opts, cmd) => {
       const dbPath = cmd.parent?.opts().db ?? process.env.DB_PATH ?? './data/spacefolding.db';
       const pipeline = createPipeline(dbPath);
-      const { routing, summary } = await pipeline.explainRouting(
-        { text: opts.task },
-        opts.chunk
-      );
-
-      console.log(chalk.bold(summary));
-      console.log();
-      for (const decision of routing) {
-        const tierColor =
-          decision.tier === 'hot' ? chalk.red : decision.tier === 'warm' ? chalk.yellow : chalk.blue;
-        console.log(
-          tierColor(`[${decision.tier.toUpperCase()}]`),
-          decision.chunkId.slice(0, 8),
-          `score: ${decision.score.toFixed(3)}`
+      try {
+        const { routing, summary } = await pipeline.explainRouting(
+          { text: opts.task },
+          opts.chunk
         );
-        for (const reason of decision.reasons) {
-          console.log(chalk.gray(`  → ${reason}`));
+
+        console.log(chalk.bold(summary));
+        console.log();
+        for (const decision of routing) {
+          const tierColor =
+            decision.tier === 'hot' ? chalk.red : decision.tier === 'warm' ? chalk.yellow : chalk.blue;
+          console.log(
+            tierColor(`[${decision.tier.toUpperCase()}]`),
+            decision.chunkId.slice(0, 8),
+            `score: ${decision.score.toFixed(3)}`
+          );
+          for (const reason of decision.reasons) {
+            console.log(chalk.gray(`  → ${reason}`));
+          }
         }
+      } finally {
+        pipeline.close();
       }
     });
 
@@ -499,66 +524,66 @@ export function buildCLI(): Command {
       const retrieveOptions = parsed.options!;
 
       const pipeline = createPipeline(dbPath);
+      try {
+        const result = await pipeline.retrieve(retrieveOptions.query, retrieveOptions.maxTokens, {
+          strategy: retrieveOptions.strategy,
+          mode: retrieveOptions.mode,
+          topK: retrieveOptions.topK,
+          returnLimit: retrieveOptions.returnLimit,
+          maxHops: retrieveOptions.maxHops,
+        });
 
-      const result = await pipeline.retrieve(retrieveOptions.query, retrieveOptions.maxTokens, {
-        strategy: retrieveOptions.strategy,
-        mode: retrieveOptions.mode,
-        topK: retrieveOptions.topK,
-        returnLimit: retrieveOptions.returnLimit,
-        maxHops: retrieveOptions.maxHops,
-      });
-
-      if (retrieveOptions.format === 'pack') {
-        console.log(formatContextPack({ query: retrieveOptions.query, ...result }));
-        pipeline.close();
-        return;
-      }
-
-      console.log(chalk.bold(`Query: ${retrieveOptions.query}`));
-      console.log(chalk.gray(
-        `Intent: ${result.plan.intent} | Strategy: ${result.plan.strategy} | Mode: ${result.selectionPolicy.mode} | ` +
-        `Tokens: ${result.totalTokens}/${result.targetBudget} target (${result.budget} hard cap)`
-      ));
-      console.log();
-
-      const retrievalByChunk = new Map(result.retrieval.map((retrieval) => [retrieval.chunkId, retrieval]));
-      for (const chunk of result.chunks) {
-        const tier = result.tiers.get(chunk.id) ?? 'warm';
-        const tierColor =
-          tier === 'hot'
-            ? chalk.red
-            : tier === 'warm'
-              ? chalk.yellow
-              : tier === 'compressed'
-                ? chalk.magenta
-                : chalk.blue;
-        const retrieval = retrievalByChunk.get(chunk.id.split('__compressed')[0]);
-        console.log(
-          tierColor(`[${tier.toUpperCase()}]`),
-          chunk.id.slice(0, 8),
-          chunk.path ?? chunk.type,
-          `~${chunk.tokensEstimate} tokens`,
-          retrieval ? `(${retrieval.sources.join('+')})` : ''
-        );
-        if (retrieval?.sourceScores) {
-          console.log(chalk.gray(`  ${formatSourceScoreBreakdown(retrieval.sourceScores)}`));
+        if (retrieveOptions.format === 'pack') {
+          console.log(formatContextPack({ query: retrieveOptions.query, ...result }));
+          return;
         }
-        const preview = chunk.text.slice(0, 120).replace(/\n/g, ' ');
-        console.log(chalk.gray(`  ${preview}${chunk.text.length > 120 ? '…' : ''}`));
-      }
 
-      if (result.omitted.length > 0) {
-        console.log(chalk.yellow(`\n${result.omitted.length} chunks omitted (budget full)`));
-      }
-      if (result.dropped.length > 0) {
-        const reasons = result.dropped
-          .slice(0, 3)
-          .map((drop) => drop.reason)
-          .join(', ');
-        console.log(chalk.yellow(`${result.dropped.length} candidates dropped (${reasons})`));
-      }
+        console.log(chalk.bold(`Query: ${retrieveOptions.query}`));
+        console.log(chalk.gray(
+          `Intent: ${result.plan.intent} | Strategy: ${result.plan.strategy} | Mode: ${result.selectionPolicy.mode} | ` +
+          `Tokens: ${result.totalTokens}/${result.targetBudget} target (${result.budget} hard cap)`
+        ));
+        console.log();
 
-      pipeline.close();
+        const retrievalByChunk = new Map(result.retrieval.map((retrieval) => [retrieval.chunkId, retrieval]));
+        for (const chunk of result.chunks) {
+          const tier = result.tiers.get(chunk.id) ?? 'warm';
+          const tierColor =
+            tier === 'hot'
+              ? chalk.red
+              : tier === 'warm'
+                ? chalk.yellow
+                : tier === 'compressed'
+                  ? chalk.magenta
+                  : chalk.blue;
+          const retrieval = retrievalByChunk.get(chunk.id.split('__compressed')[0]);
+          console.log(
+            tierColor(`[${tier.toUpperCase()}]`),
+            chunk.id.slice(0, 8),
+            chunk.path ?? chunk.type,
+            `~${chunk.tokensEstimate} tokens`,
+            retrieval ? `(${retrieval.sources.join('+')})` : ''
+          );
+          if (retrieval?.sourceScores) {
+            console.log(chalk.gray(`  ${formatSourceScoreBreakdown(retrieval.sourceScores)}`));
+          }
+          const preview = chunk.text.slice(0, 120).replace(/\n/g, ' ');
+          console.log(chalk.gray(`  ${preview}${chunk.text.length > 120 ? '…' : ''}`));
+        }
+
+        if (result.omitted.length > 0) {
+          console.log(chalk.yellow(`\n${result.omitted.length} chunks omitted (budget full)`));
+        }
+        if (result.dropped.length > 0) {
+          const reasons = result.dropped
+            .slice(0, 3)
+            .map((drop) => drop.reason)
+            .join(', ');
+          console.log(chalk.yellow(`${result.dropped.length} candidates dropped (${reasons})`));
+        }
+      } finally {
+        pipeline.close();
+      }
     });
 
   program
@@ -568,24 +593,27 @@ export function buildCLI(): Command {
     .action(async (opts, cmd) => {
       const dbPath = cmd.parent?.opts().db ?? process.env.DB_PATH ?? './data/spacefolding.db';
       const pipeline = createPipeline(dbPath);
+      try {
+        if (!opts.chunk) {
+          console.log(chalk.yellow('Specify --chunk <id> to see dependencies'));
+          return;
+        }
 
-      if (!opts.chunk) {
-        console.log(chalk.yellow('Specify --chunk <id> to see dependencies'));
-        return;
-      }
+        const deps = pipeline.getDependencies(opts.chunk);
+        if (deps.length === 0) {
+          console.log(chalk.gray('No dependencies found'));
+          return;
+        }
 
-      const deps = pipeline.getDependencies(opts.chunk);
-      if (deps.length === 0) {
-        console.log(chalk.gray('No dependencies found'));
-        return;
-      }
-
-      for (const dep of deps) {
-        const arrow = dep.fromId === opts.chunk ? '→' : '←';
-        const otherId = dep.fromId === opts.chunk ? dep.toId : dep.fromId;
-        console.log(
-          `  ${arrow} ${otherId.slice(0, 8)} (${dep.type}, weight: ${dep.weight})`
-        );
+        for (const dep of deps) {
+          const arrow = dep.fromId === opts.chunk ? '→' : '←';
+          const otherId = dep.fromId === opts.chunk ? dep.toId : dep.fromId;
+          console.log(
+            `  ${arrow} ${otherId.slice(0, 8)} (${dep.type}, weight: ${dep.weight})`
+          );
+        }
+      } finally {
+        pipeline.close();
       }
     });
 
@@ -593,20 +621,23 @@ export function buildCLI(): Command {
     .command('watch')
     .description('Watch a path and ingest file changes automatically')
     .argument('<path>', 'Path to watch')
-    .action((watchPath, _opts, cmd) => {
+    .option('--no-docs', 'Skip README and docs project context')
+    .option('--include-tests', 'Include tests', false)
+    .option('--include-benchmarks', 'Include benchmarks', false)
+    .action(async (watchPath, opts, cmd) => {
       assertIngestAllowed(watchPath, cmd);
       const dbPath = cmd.parent?.opts().db ?? process.env.DB_PATH ?? './data/spacefolding.db';
       const pipeline = createPipeline(dbPath);
-      const watcher = new FileWatcher(watchPath, pipeline);
-      watcher.start();
+      const watcher = new FileWatcher(watchPath, pipeline, { includeDocs: opts.docs, includeTests: opts.includeTests, includeBenchmarks: opts.includeBenchmarks });
+      try { await watcher.start(); } catch (error) { pipeline.close(); throw error; }
       console.error(chalk.blue(`Watching ${watchPath} for changes...`));
 
       let closed = false;
-      const shutdown = (signal: string) => {
+      const shutdown = async (signal: string) => {
         if (closed) return;
         closed = true;
         console.error(chalk.yellow(`Received ${signal}, stopping watcher...`));
-        watcher.stop();
+        await watcher.stop();
         pipeline.close();
         process.exit(0);
       };
@@ -689,7 +720,11 @@ export function buildCLI(): Command {
       const dbPath = cmd.parent?.opts().db ?? process.env.DB_PATH ?? './data/spacefolding.db';
       try {
         const pipeline = createPipeline(dbPath);
-        console.log(JSON.stringify({ status: 'ok', chunks: pipeline.getAllChunks().length }));
+        try {
+          console.log(JSON.stringify({ status: 'ok', chunks: pipeline.getAllChunks().length }));
+        } finally {
+          pipeline.close();
+        }
       } catch (err) {
         console.log(JSON.stringify({ status: 'error', message: String(err) }));
         process.exit(1);
@@ -710,55 +745,62 @@ export function buildCLI(): Command {
       }
 
       const storage = new SQLiteRepository(dbPath);
-      const embedding = createEmbeddingProviderConfig(opts.model as string | undefined);
-      if (opts.model && embedding.providerName === 'deterministic' && opts.model !== embedding.model) {
-        console.error(chalk.yellow(`Warning: EMBEDDING_PROVIDER=deterministic ignores --model ${opts.model}; storing as ${embedding.model}.`));
-      }
-      const model = embedding.model;
+      let embedding: EmbeddingProviderConfig | undefined;
+      try {
+        embedding = createEmbeddingProviderConfig(opts.model as string | undefined);
+        if (opts.model && embedding.providerName === 'deterministic' && opts.model !== embedding.model) {
+          console.error(chalk.yellow(`Warning: EMBEDDING_PROVIDER=deterministic ignores --model ${opts.model}; storing as ${embedding.model}.`));
+        }
+        const model = embeddingIdentity(embedding.provider, embedding.model);
 
-      const chunkIds = storage.getChunksWithoutEmbeddings(model);
-      if (chunkIds.length === 0) {
-        console.log(chalk.green('✓ All chunks already have embeddings'));
-        storage.close();
-        return;
-      }
-
-      console.log(chalk.blue(`Found ${chunkIds.length} chunks without embeddings (model: ${model})`));
-
-      let embedded = 0;
-      let totalTokens = 0;
-
-      for (let i = 0; i < chunkIds.length; i += batchSize) {
-        const batchIds = chunkIds.slice(i, i + batchSize);
-        const batchTexts: string[] = [];
-        const validIds: string[] = [];
-
-        for (const chunkId of batchIds) {
-          const chunk = storage.getChunk(chunkId);
-          if (chunk) {
-            batchTexts.push(chunk.text);
-            validIds.push(chunkId);
-            totalTokens += chunk.tokensEstimate;
-          }
+        const chunkIds = storage.getChunksWithoutEmbeddings(model);
+        if (chunkIds.length === 0) {
+          console.log(chalk.green('✓ All chunks already have embeddings'));
+          return;
         }
 
-        if (batchTexts.length === 0) continue;
+        console.log(chalk.blue(`Found ${chunkIds.length} chunks without embeddings (model: ${model})`));
 
-        const embeddings = await embedding.provider.embedBatch(batchTexts);
+        let embedded = 0;
+        let totalTokens = 0;
 
-        for (let j = 0; j < validIds.length; j++) {
-          const embedding = embeddings[j];
-          if (embedding && embedding.length > 0) {
-            storage.storeEmbedding(validIds[j], embedding, model);
-            embedded++;
+        for (let i = 0; i < chunkIds.length; i += batchSize) {
+          const batchIds = chunkIds.slice(i, i + batchSize);
+          const batchTexts: string[] = [];
+          const validIds: string[] = [];
+
+          for (const chunkId of batchIds) {
+            const chunk = storage.getChunk(chunkId);
+            if (chunk) {
+              batchTexts.push(chunk.text);
+              validIds.push(chunkId);
+              totalTokens += chunk.tokensEstimate;
+            }
           }
+
+          if (batchTexts.length === 0) continue;
+
+          const embeddings = await embedding.provider.embedBatch(batchTexts);
+
+          for (let j = 0; j < validIds.length; j++) {
+            const embedding = embeddings[j];
+            if (embedding && embedding.length > 0) {
+              storage.storeEmbedding(validIds[j], embedding, model);
+              embedded++;
+            }
+          }
+
+          console.log(chalk.green(`✓ Backfilled ${embedded}/${chunkIds.length} chunks (${totalTokens} tokens embedded)`));
         }
 
-        console.log(chalk.green(`✓ Backfilled ${embedded}/${chunkIds.length} chunks (${totalTokens} tokens embedded)`));
+        console.log(chalk.green(`\nDone: ${embedded} chunks embedded (${totalTokens} tokens total)`));
+      } finally {
+        try {
+          embedding?.provider.close?.();
+        } finally {
+          storage.close();
+        }
       }
-
-      console.log(chalk.green(`\nDone: ${embedded} chunks embedded (${totalTokens} tokens total)`));
-      storage.close();
     });
 
   return program;

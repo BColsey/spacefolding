@@ -1,4 +1,4 @@
-export const CURRENT_VERSION = 5;
+export const CURRENT_VERSION = 6;
 
 export const CREATE_TABLE_CHUNKS = `
 CREATE TABLE IF NOT EXISTS chunks (
@@ -176,6 +176,12 @@ export interface Migration {
   up: string[];
 }
 
+export const CREATE_TABLE_PROJECT_INDEXES = `
+CREATE TABLE IF NOT EXISTS project_indexes (
+  root TEXT PRIMARY KEY,
+  options TEXT NOT NULL
+)`;
+
 export const MIGRATIONS: Migration[] = [
   {
     version: 1,
@@ -230,4 +236,5 @@ export const MIGRATIONS: Migration[] = [
       REBUILD_FTS_INDEX,
     ],
   },
+  { version: 6, up: [CREATE_TABLE_PROJECT_INDEXES] },
 ];

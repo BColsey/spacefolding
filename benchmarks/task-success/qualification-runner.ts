@@ -26,6 +26,7 @@ import {
   type JudgeResult,
 } from './judges.js';
 import { parseTaskSuccessDataset } from './schema.js';
+import { VITEST_POLICY_VERSION, VITEST_RUNTIME_VERSION } from './vitest-policy.js';
 import {
   TASK_SUCCESS_CONTROL_EXPECTATIONS,
   type TaskPatch,
@@ -104,6 +105,8 @@ export interface QualificationRuntimeMetadata {
   platform: NodeJS.Platform;
   architecture: string;
   nodeTestPolicyVersion: typeof NODE_TEST_POLICY_VERSION;
+  vitestPolicyVersion?: typeof VITEST_POLICY_VERSION;
+  requiredVitestRuntime?: typeof VITEST_RUNTIME_VERSION;
   fileAssertionPolicyVersion: typeof FILE_ASSERTION_POLICY_VERSION;
   checkoutSnapshotPolicyVersion: typeof CHECKOUT_SNAPSHOT_POLICY_VERSION;
   disposableClonePolicyVersion: typeof DISPOSABLE_CLONE_POLICY_VERSION;
@@ -193,6 +196,8 @@ function runtimeMetadata(gitVersion: string | null): QualificationRuntimeMetadat
     platform: process.platform,
     architecture: process.arch,
     nodeTestPolicyVersion: NODE_TEST_POLICY_VERSION,
+    vitestPolicyVersion: VITEST_POLICY_VERSION,
+    requiredVitestRuntime: VITEST_RUNTIME_VERSION,
     fileAssertionPolicyVersion: FILE_ASSERTION_POLICY_VERSION,
     checkoutSnapshotPolicyVersion: CHECKOUT_SNAPSHOT_POLICY_VERSION,
     disposableClonePolicyVersion: DISPOSABLE_CLONE_POLICY_VERSION,
@@ -310,6 +315,9 @@ async function executeControl(
   let result = baseControlResult(spec, startedAt);
 
   try {
+    if (task.judge.kind === 'vitest') {
+      (await import('./vitest-judge.js')).prepareVitestDependencies(worktreePath);
+    }
     if (spec.patch === null) {
       await assertNoOpWorktree(worktreePath);
     } else {
@@ -433,7 +441,7 @@ async function runControl(
   }
 }
 
-function semanticJudgeSignature(control: ControlQualificationResult): string | null {
+export function semanticJudgeSignature(control: ControlQualificationResult): string | null {
   if (control.judge === null || control.checkoutBefore === null) return null;
   const judge = control.judge;
   const processSummary = judge.process === null ? null : {
@@ -470,6 +478,7 @@ function semanticJudgeSignature(control: ControlQualificationResult): string | n
     reasonCode: judge.reasonCode,
     process: processSummary,
     nodeTestSummary: nodeSummary,
+    ...(judge.vitestSummary ? {vitestSummary:judge.vitestSummary} : {}),
     assertions,
   })).digest('hex');
 }
@@ -574,8 +583,20 @@ async function qualifyTask(task: TaskSuccessTask): Promise<TaskQualificationResu
     };
   }
 
+  let vitestRuntime: string | undefined;
   for (const name of TASK_SUCCESS_CONTROL_ORDER) {
     const control = await runControl(task, repository, name);
+    const observedRuntime = control.judge?.vitestSummary?.runtimeSha256;
+    if (observedRuntime !== undefined) {
+      if (vitestRuntime !== undefined && observedRuntime !== vitestRuntime) {
+        control.judge = { ...control.judge!, outcome: 'invalid', reasonCode: 'judge_summary_mismatch' };
+        control.actual = 'invalid';
+        control.matchedExpectation = null;
+        control.classification = 'indeterminate';
+        control.reasonCode = 'judge_invalid';
+      }
+      vitestRuntime ??= observedRuntime;
+    }
     base.controls.push(control);
     if (control.classification === 'safety-violation') break;
   }

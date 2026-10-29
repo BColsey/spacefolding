@@ -41,6 +41,14 @@ describe('loadGitignorePatterns', () => {
     expect(loadGitignorePatterns(root)).toEqual(['build/', '*.log']);
   });
 
+  it('does not follow a symlinked .gitignore outside the project', () => {
+    const root = freshDir('sf-ignore-link-');
+    const external = freshDir('sf-ignore-external-');
+    writeFileSync(join(external, 'rules'), '*.ts\n');
+    symlinkSync(join(external, 'rules'), join(root, '.gitignore'));
+    expect(loadGitignorePatterns(root)).toEqual([]);
+  });
+
   it('returns [] when .gitignore cannot be read (e.g. it is a directory)', () => {
     const root = freshDir('sf-gitignore-dir-');
     mkdirSync(join(root, '.gitignore'));
@@ -69,10 +77,10 @@ describe('shouldIgnorePath', () => {
     expect(shouldIgnorePath('/proj/src/service.ts')).toBe(false);
   });
 
-  it('ignores known binary extensions (case-sensitive)', () => {
+  it('ignores known binary extensions', () => {
     expect(shouldIgnorePath('/proj/assets/logo.png')).toBe(true);
     expect(shouldIgnorePath('/proj/assets/photo.jpg')).toBe(true);
-    expect(shouldIgnorePath('/proj/assets/icon.svg')).toBe(false); // .svg is not in the list
+    expect(shouldIgnorePath('/proj/assets/icon.svg')).toBe(true);
   });
 
   it('matches .gitignore patterns — literals, globs, and slash-normalized', () => {
@@ -81,9 +89,11 @@ describe('shouldIgnorePath', () => {
     expect(shouldIgnorePath('/proj/app.log', ['*.log'])).toBe(true);
     expect(shouldIgnorePath('/proj/nested/app.log', ['*.log'])).toBe(true); // glob is unanchored
     expect(shouldIgnorePath('/proj/app.ts', ['*.log'])).toBe(false);
-    // trailing slash is stripped before matching: '/proj/build' has no '/build/'
-    // substring, so this matches ONLY because 'build/' normalizes to 'build'.
-    expect(shouldIgnorePath('/proj/build', ['build/'])).toBe(true);
+    const root = freshDir('sf-ignore-directory-');
+    mkdirSync(join(root, 'cache'));
+    writeFileSync(join(root, 'cache-file'), 'content');
+    expect(shouldIgnorePath(join(root, 'cache'), ['cache/'])).toBe(true);
+    expect(shouldIgnorePath(join(root, 'cache-file'), ['cache-file/'])).toBe(false);
     expect(shouldIgnorePath('/proj/src', ['build/'])).toBe(false);
     expect(shouldIgnorePath('/proj/x.ts', [])).toBe(false);                    // no patterns
   });

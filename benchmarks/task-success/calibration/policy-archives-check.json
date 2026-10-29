@@ -1,0 +1,16 @@
+{
+  "node": "22.17.0",
+  "framework": "vitest@4.1.9",
+  "results": [
+    {
+      "version": "v1",
+      "archivedPolicyRuntimeSha256": "ae236a46229bb8819126fc545c6010803d1b96713522faf64722b58be08149e7",
+      "recordedRuntimeMatches": true
+    },
+    {
+      "version": "v2",
+      "archivedPolicyRuntimeSha256": "860da730095af14f43f59b5bcf9c26eeca1287c0d9764668bd1fb93ea1428139",
+      "recordedRuntimeMatches": true
+    }
+  ]
+}

@@ -20,7 +20,7 @@ async function call(handler: Handler, method: string, url: string): Promise<Call
       state.body = body;
     },
   };
-  await handler({ method, url }, res as never);
+  await handler({ method, url, headers: { host: '127.0.0.1' } }, res as never);
   return {
     status: state.status,
     raw: state.body,

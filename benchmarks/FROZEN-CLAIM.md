@@ -73,14 +73,15 @@ Including rust in the claim would overstate it; excluding it — with this state
 reason — is the honest move. (Rust is also structural's weakest corpus: even the
 vector arm only reaches 0.447 R@10.)
 
-## The edge is exact-identifier lookup, not semantic understanding
+## Separate deterministic Recall@10 ablation
 
-Under the symbol-removed ablation the top-1 edge collapses (django structural
-0.875 → 0.524; typescript 0.604 → 0.320 — see
-[`COMMIT-DERIVED-FINDINGS.md`](./COMMIT-DERIVED-FINDINGS.md)). So the Hits@1 win is
-identifier matching, not learned structural understanding. (GPU rust ablation is
-the one remaining ablation cell; the django/typescript collapse already establishes
-the mechanism.)
+The symbol-removed observations (django structural 0.875 → 0.524; typescript
+0.604 → 0.320) are **Recall@10 with deterministic embeddings**, not GPU Hits@1.
+See [`COMMIT-DERIVED-FINDINGS.md`](./COMMIT-DERIVED-FINDINGS.md). Earlier wording
+incorrectly used these numbers to explain the GPU top-1 win. They show sensitivity
+to identifiers in the deterministic regime only; the GPU mechanism remains
+unverified. The GPU rust ablation was not included in this report. Further work is tracked only in the
+[roadmap](../docs/ROADMAP.md).
 
 ## Regime dependence (do not claim this on the deterministic/bge fallback)
 

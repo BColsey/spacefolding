@@ -2,6 +2,9 @@
 
 > Research date: 2026-04-28
 
+Historical comparison; its literature and novelty assessments are not a current
+validation result. Further work is tracked only in the [roadmap](../docs/ROADMAP.md).
+
 ## Executive Summary
 
 Spacefolding combines **tiered context routing + token budget knapsack + auto-compression overflow + local GPU embeddings** into a single local-first system. No single academic paper or product implements all of these together. However, each individual component is well-studied. Spacefolding's novelty lies in the **integration** — especially the budget-aware compress-overflow that turns dropped chunks into summaries.
@@ -182,29 +185,13 @@ No other system combines:
 
 ---
 
-## 8. Recommendations
+## 8. Historical implementation notes
 
-### For the Paper/Documentation
-
-1. ✅ **Publish the compress-overflow technique** as a named pattern → `docs/PATTERN-compress-overflow.md`
-2. ✅ **Publish the "graph hurts code retrieval" finding** → implemented as default maxHops=0, documented in query-planner.ts
-3. **Benchmark against LLMLingua** on the same code retrieval task to compare compression approaches.
-4. **Test with MTEB code retrieval benchmarks** (CodeSearchNet, CoSQA) for standardized comparison.
-
-### For the Product
-
-1. ✅ **Default to vector-only retrieval** — all query intents now default to `strategy='vector'`
-2. **Consider LLMLingua-style token-level compression** as an alternative to chunk-level summarization.
-3. **Adaptive budget sizing** based on query difficulty (inspired by adaptive RAG research).
-4. **Iterative retrieval** (like RepoCoder) for complex tasks — retrieve → generate → re-retrieve.
-5. ✅ **Result capping at 15** — default topK changed from 50→15 to prevent precision dilution
-
-### For Academic Credibility
-
-1. **Scale up the benchmark** from 20 tasks to 200+ across multiple codebases.
-2. **Add human evaluation** — does compress-overflow actually help developers complete tasks faster?
-3. **Ablation with statistical significance** — current results are point estimates without confidence intervals.
-4. **Compare against Mem0** on a code-specific benchmark.
+This comparison recorded the compress-overflow pattern in
+[`docs/PATTERN-compress-overflow.md`](../docs/PATTERN-compress-overflow.md), a
+`maxHops=0` default, vector-only query defaults, and a default result-cap change
+from 50 to 15. These are historical implementation observations, not instructions
+to change current defaults.
 
 ---
 

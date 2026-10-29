@@ -5,12 +5,10 @@ import type {
   TaskDescription,
 } from '../types/index.js';
 import { env, pipeline } from '@huggingface/transformers';
-import { ensureModelCacheDir } from './model-cache.js';
+import { configureModelCache } from './model-cache.js';
 
 // Shared global model cache (see model-cache.ts). Downloads once per machine.
-env.allowLocalModels = true;
-env.localModelPath = ensureModelCacheDir();
-env.useBrowserCache = false;
+configureModelCache(env);
 
 const STOP_WORDS = new Set([
   'about', 'after', 'again', 'against', 'along', 'also', 'because', 'before', 'being', 'between',

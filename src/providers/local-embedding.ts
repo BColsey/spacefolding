@@ -1,13 +1,11 @@
 import type { EmbeddingProvider } from '../types/index.js';
 import { pipeline, env } from '@huggingface/transformers';
-import { ensureModelCacheDir } from './model-cache.js';
+import { configureModelCache } from './model-cache.js';
 
 // Configure local model caching. The default is a SHARED GLOBAL cache
 // ($XDG_CACHE_HOME/spacefolding/models) so the ~100MB embedding model downloads
 // once per machine and is reused across projects. MODEL_PATH still overrides.
-env.allowLocalModels = true;
-env.localModelPath = ensureModelCacheDir();
-env.useBrowserCache = false;
+configureModelCache(env);
 
 type EmbeddingPipeline = Awaited<ReturnType<typeof pipeline<'feature-extraction'>>>;
 
@@ -75,8 +73,12 @@ export async function downloadModel(modelId: string = 'Xenova/bge-small-en-v1.5'
     },
   });
 
-  // Run a test embedding to verify it works
-  const testOutput = await pipe('test', { pooling: 'mean', normalize: true });
-  console.log(`  Embedding dimensions: ${testOutput.dims.at(-1)}`);
-  console.log(`  Model ready: ${modelId}`);
+  try {
+    // Run a test embedding to verify it works
+    const testOutput = await pipe('test', { pooling: 'mean', normalize: true });
+    console.log(`  Embedding dimensions: ${testOutput.dims.at(-1)}`);
+    console.log(`  Model ready: ${modelId}`);
+  } finally {
+    await pipe.dispose();
+  }
 }

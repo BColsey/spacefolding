@@ -1,0 +1,6 @@
+# Retained evidence is hash-bound: preserve exact bytes across checkouts.
+/benchmarks/evidence/** -text
+/benchmarks/task-success/calibration/** -text
+# Captured tool output is evidence, not whitespace-normalized source code.
+/benchmarks/evidence/**/*.log -whitespace
+/benchmarks/task-success/calibration/**/*.log -whitespace

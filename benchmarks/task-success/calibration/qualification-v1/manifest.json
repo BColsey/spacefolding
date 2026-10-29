@@ -1,0 +1,111 @@
+{
+  "artifacts": [
+    {
+      "bytes": 322700,
+      "kind": "qualified-dataset",
+      "path": "/home/ben/Documents/Projects/spacefolding/benchmarks/task-success/calibration/qualification-v1/qualified.json",
+      "sha256": "7c3d62a12f7ca209c45e232fa5ec9d5ee5ef9b2170731e7b27b5271b58d13214"
+    },
+    {
+      "bytes": 5970,
+      "kind": "ledger",
+      "path": "/home/ben/Documents/Projects/spacefolding/benchmarks/task-success/calibration/qualification-v1/ledger.json",
+      "sha256": "75b90a3a1688ff8bbf41302d4d22032360ae5ca24f9c4025562083ff2af3eb0d"
+    }
+  ],
+  "empiricalClaimMade": false,
+  "identities": {
+    "control": {
+      "expectations": {
+        "gold": "pass",
+        "noOp": "fail",
+        "prePatch": "fail",
+        "repeatedGold": "pass",
+        "wrong": "fail"
+      },
+      "order": [
+        "prePatch",
+        "gold",
+        "noOp",
+        "wrong",
+        "repeatedGold"
+      ]
+    },
+    "policy": {
+      "qualificationContractVersion": "task-success-qualification-v1",
+      "qualificationRuntimePolicies": {
+        "checkoutSnapshotPolicyVersion": "checkout-fs-v1",
+        "disposableClonePolicyVersion": "independent-git-clone-no-hardlinks-v1",
+        "fileAssertionPolicyVersion": "file-assertion-v1",
+        "hostileCodeSandbox": false,
+        "nodeTestPolicyVersion": "node-test-22.17.0-v1",
+        "processIsolationPolicyVersion": "posix-process-group-v1",
+        "requiredVitestRuntime": "4.1.9",
+        "sourceFingerprintPolicyVersion": "git-live-fingerprint-v1",
+        "trustedRepositoryOnly": true,
+        "vitestPolicyVersion": "vitest-4.1.9-node-22.17.0-v1"
+      },
+      "retainedQualificationProtocolVersion": "task-success-retained-qualification-v1"
+    },
+    "runtime": {
+      "qualification": {
+        "architecture": "x64",
+        "checkoutSnapshotPolicyVersion": "checkout-fs-v1",
+        "disposableClonePolicyVersion": "independent-git-clone-no-hardlinks-v1",
+        "fileAssertionPolicyVersion": "file-assertion-v1",
+        "gitVersion": "git version 2.53.0",
+        "hostileCodeSandbox": false,
+        "nodeTestPolicyVersion": "node-test-22.17.0-v1",
+        "nodeVersion": "22.17.0",
+        "platform": "linux",
+        "processIsolationPolicyVersion": "posix-process-group-v1",
+        "requiredNodeTestRuntime": "22.17.0",
+        "requiredVitestRuntime": "4.1.9",
+        "sourceFingerprintPolicyVersion": "git-live-fingerprint-v1",
+        "trustedRepositoryOnly": true,
+        "vitestPolicyVersion": "vitest-4.1.9-node-22.17.0-v1"
+      },
+      "retention": {
+        "architecture": "x64",
+        "nodeVersion": "22.17.0",
+        "platform": "linux"
+      }
+    },
+    "schema": {
+      "ledger": 1,
+      "manifest": 1,
+      "qualificationReport": 1,
+      "retainedQualification": 1,
+      "taskSuccessDataset": 1
+    }
+  },
+  "protocolVersion": "task-success-retained-qualification-v1",
+  "retention": {
+    "qualifiedDatasetPublished": true,
+    "retainedTaskCount": 18,
+    "safetyViolationForcedEmpty": false,
+    "status": "qualified"
+  },
+  "schemaVersion": 1,
+  "source": {
+    "dataset": {
+      "bytes": 357163,
+      "path": "/home/ben/Documents/Projects/spacefolding/benchmarks/task-success/calibration/spacefolding-curated-v1.json",
+      "sha256": "f38070acfd9bd9687170199c4e5922547e6ef226b3f4e703523de2b0b6633895",
+      "taskCount": 21,
+      "taskIdsSha256": "68428f11e26ba12ccd3804998582dc13cc6548bff16e9f4ce8453939b2ed0de7"
+    },
+    "qualificationReport": {
+      "bytes": 436027,
+      "classification": "rejected",
+      "completedTasks": 21,
+      "declaredTasks": 21,
+      "exitCode": 1,
+      "path": "/home/ben/Documents/Projects/spacefolding/benchmarks/task-success/calibration/qualification-v1/report.json",
+      "reasonCode": "control_outcome_mismatch",
+      "sha256": "e510dd75f356e0560c89e84399dbe1f454539b9fa8bcec99929e44f4acc2c700",
+      "stoppedEarly": false,
+      "taskIdsSha256": "68428f11e26ba12ccd3804998582dc13cc6548bff16e9f4ce8453939b2ed0de7"
+    }
+  }
+}

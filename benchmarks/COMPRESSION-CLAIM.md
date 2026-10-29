@@ -1,6 +1,11 @@
 # Compression-losslessness claim (Paper #2)
 
-> **Verdict: DEBUNKED (nuanced).** Scoped to what the data supports, with the
+> **Historical verdict: DEBUNKED (nuanced), unverified.** Raw inputs are missing;
+> this report is not independently replayable. The ablation control was mislabeled
+> (deterministic Recall@10, not GPU Hits@1), so new empirical promotion is held.
+> The remaining narrative preserves the historical interpretation, not a repaired experiment.
+>
+> Scoped to what the historical account reports, with the
 > regime where it holds called out — not buried. All numbers are commit-derived,
 > GPU (`Salesforce/SFR-Embedding-Code-400M_R`, `cuda:1`, retrieval depth 200,
 > `GPU_EMBEDDING_SEED=42`), n=100 commit-derived tasks per repo, paired-bootstrap
@@ -21,7 +26,7 @@ closes that gap, and the data **rejects** it.
 ## The verdict (machine-evaluated from the pre-registered kill criterion)
 
 `benchmarks/claims/compression-losslessness.json` → `verdict.outcome = "debunk"`.
-The non-inferiority comparator `benchmarks/compression-claim-report.ts` evaluates the
+The historical kill-rule comparator `benchmarks/compression-claim-report.ts` evaluates the
 3 kill conditions across all 15 (repo × regime × rate) cells. The retained
 `benchmarks/compression-losslessness-aggregate.json` freezes that complete grid,
 the four published kill witnesses, and the claim-level expected outcome; registry
@@ -44,8 +49,10 @@ Kill criterion cells (paired `Recall@10(compressed − uncompressed)`, 95% CI, `
 | rust real 10x | 0.434 | **−0.136 [−0.240, −0.036] \*** | 1 |
 
 Arm A R@10 reproduces [`FROZEN-CLAIM.md`](./FROZEN-CLAIM.md) on all three repos
-(0.868 / 0.695 / 0.570) — the **positive control held**, so the debunk is valid, not
-a harness artifact.
+(0.868 / 0.695 / 0.570), according to the historical narrative. The missing raw
+inputs and mismatched ablation control prevent certifying that conclusion.
+A `survives` cell means the kill rule did not fire, not established acceptable loss;
+the current comparator's positive `confirm` branch must not be used for new promotion.
 
 ## What this establishes (read alongside the table)
 
@@ -59,12 +66,10 @@ a harness artifact.
 3. **The dose-response is monotonic in the real regime.** rust: −0.101 → −0.112 →
    −0.136 at 2×/5×/10×. More compression, more degradation — a clean dose curve, not
    noise.
-4. **The symbol-removed ablation SURVIVES everywhere.** Once exact-identifier luck
-   is stripped from the query, compression no longer significantly worsens recall
-   (typescript ablation 5× even *improves* significantly, +0.089*). Mechanism:
-   compression's harm is on the identifier-matching signal — exactly what
-   [`FROZEN-CLAIM.md`](./FROZEN-CLAIM.md) identified as the hybrid's real edge — so
-   once identifiers are removed, compression has little left to damage.
+4. **The historical symbol-removed cells did not trigger the kill rule.** This
+   does not establish losslessness or identify a mechanism. The separate ablation
+   numbers in [`FROZEN-CLAIM.md`](./FROZEN-CLAIM.md) are deterministic Recall@10,
+   not evidence of a GPU Hits@1 collapse.
 
 ## Cite-and-contrast with prior art (none rigorously test this)
 
@@ -87,7 +92,9 @@ a harness artifact.
   **retrieval localization** at the Recall@10 outcome level, in the realism regime
   tested (commit-derived django/typescript/rust, hybrid structural retriever).
 - Do **not** conflate this with downstream **edit-success / pass@1** — that needs a
-  task-success verifier and is out of scope here (the plan's explicit "what NOT to do").
+  task-success evaluation and is out of scope here. The verifier contract is in
+  [task-success-contract.md](../docs/reference/task-success-contract.md); further
+  work is tracked only in the [roadmap](../docs/ROADMAP.md).
 - Do **not** claim it fails on **completion** — LLMLingua-2's completion results
   stand; this is a different task type.
 - The honest one-liner: *LLMLingua-2 compression is lossless-enough for code

@@ -5,6 +5,12 @@ All notable changes to Spacefolding are documented here. This project adheres to
 
 ## [Unreleased]
 
+### Roadmap consolidation (2026-09-09)
+
+- Consolidated project priorities and evidence gates in [docs/ROADMAP.md](docs/ROADMAP.md).
+  Removed competing plans and next-step documents, updated navigation, and
+  retained executable task-success and validity-aware contracts as references.
+
 ### Evidence-pipeline plumbing (2026-07-11)
 
 - Added commit-derived task-success draft generation. Drafts bind parent/fix
@@ -55,9 +61,10 @@ claim.
 
 ### Research governance (2026-07-10)
 
-- Consolidated implementation authority in `docs/plans/current-roadmap.md`,
-  reduced stale root plans to compatibility pointers, and added a strict claim
-  registry integrity check to CI. (`7b242c9`)
+- Consolidated implementation authority, reduced stale root plans to
+  compatibility pointers, and added a strict claim registry integrity check to
+  CI. (`7b242c9`) The pointers have since been removed; current priorities live
+  in the [roadmap](docs/ROADMAP.md).
 
 ### Paper #2 — compression losslessness (2026-07-04)
 
@@ -183,13 +190,7 @@ claim.
 
 ### Docs
 
-- Added `IMPLEMENTATION-PLAN.md` — phased roadmap with execution status.
+- Added a phased roadmap with execution status, since consolidated into the
+  [roadmap](docs/ROADMAP.md).
 - `benchmarks/RESULTS.md` flagged: existing numbers pre-date the contamination removal
   and BM25 baseline and must be regenerated.
-
-### Known follow-ups (next)
-
-- Re-tune `getAdaptiveStrategy` and the acceptance gate against the *fixed* benchmark with
-  the code embedding model (requires the multi-GB model download — not done in CI).
-- Update the acceptance gate to compare against the BM25 baseline rather than the weak
-  keyword baseline.

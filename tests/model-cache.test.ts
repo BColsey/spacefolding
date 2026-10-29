@@ -2,7 +2,7 @@ import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import { existsSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, isAbsolute } from 'node:path';
-import { getDefaultModelCacheDir, ensureModelCacheDir } from '../src/providers/model-cache.js';
+import { getDefaultModelCacheDir, ensureModelCacheDir, configureModelCache } from '../src/providers/model-cache.js';
 
 describe('model-cache: shared global cache resolution', () => {
   const prevXdg = process.env.XDG_CACHE_HOME;
@@ -60,6 +60,24 @@ describe('model-cache: shared global cache resolution', () => {
       const dir = ensureModelCacheDir();
       expect(dir).toBe(join(tmp, 'spacefolding', 'models'));
       expect(existsSync(dir)).toBe(true);
+    } finally {
+      rmSync(tmp, { recursive: true, force: true });
+    }
+  });
+
+  it('configures both local lookup and actual download caching at MODEL_PATH', () => {
+    const tmp = mkdtempSync(join(tmpdir(), 'sf-configure-'));
+    process.env.MODEL_PATH = join(tmp, 'models');
+    const env = { allowLocalModels: false, localModelPath: '/old', cacheDir: '/old-cache', useBrowserCache: true };
+    try {
+      expect(configureModelCache(env)).toBe(process.env.MODEL_PATH);
+      expect(env).toEqual({
+        allowLocalModels: true,
+        localModelPath: process.env.MODEL_PATH,
+        cacheDir: process.env.MODEL_PATH,
+        useBrowserCache: false,
+      });
+      expect(existsSync(env.cacheDir)).toBe(true);
     } finally {
       rmSync(tmp, { recursive: true, force: true });
     }

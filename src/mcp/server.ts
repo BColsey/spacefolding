@@ -9,8 +9,10 @@ import type { RetrievalMode, RetrievalStrategy } from '../types/index.js';
 import { RETRIEVAL_MODES, RETRIEVAL_STRATEGIES } from '../types/index.js';
 import { formatContextPack } from '../core/context-pack.js';
 import { createIngestPolicy } from '../security/ingest-policy.js';
+import { owningProjectRoot } from '../core/watch-paths.js';
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
+import { assertHttpBinding, httpPolicyOptions, validateHttpRequest, type HttpPolicyOptions } from '../security/http-policy.js';
 
 const MAX_TASK_TEXT_LENGTH = 10_000;
 const MAX_TEXT_LENGTH = 100_000;
@@ -761,7 +763,7 @@ export function createMCPServer(pipeline: PipelineOrchestrator): Server {
           if (ingestDenied) {
             return errorResponse(ingestDenied);
           }
-          const result = await pipeline.ingestDirectory(dirPath, args!.type as string | undefined);
+          const result = await pipeline.ingestDirectory(dirPath, args!.type as string | undefined, owningProjectRoot(dirPath, ingestPolicy.roots));
           return jsonResponse(result);
         }
 
@@ -833,7 +835,7 @@ export function createMCPServer(pipeline: PipelineOrchestrator): Server {
             });
             return jsonResponse({ ...result, mode: 'project' });
           }
-          const result = await pipeline.ingestDirectory(pathArg, args!.type as string | undefined);
+          const result = await pipeline.ingestDirectory(pathArg, args!.type as string | undefined, owningProjectRoot(pathArg, ingestPolicy.roots));
           return jsonResponse({ ...result, mode: 'directory' });
         }
 
@@ -1275,66 +1277,71 @@ export function validateArgs(args: Record<string, unknown> | undefined, toolName
   return undefined;
 }
 
+export async function startSSEServer(
+  pipeline: PipelineOrchestrator,
+  options: HttpPolicyOptions & { port?: number; host?: string } = {},
+): Promise<import('node:http').Server> {
+  const [{ createServer: createHttpServer }, { SSEServerTransport }] = await Promise.all([
+    import('node:http'), import('@modelcontextprotocol/sdk/server/sse.js'),
+  ]);
+  const host = options.host ?? process.env.SSE_HOST ?? '127.0.0.1';
+  const policy = httpPolicyOptions(options);
+  assertHttpBinding(host, policy);
+  const transports = new Map<string, { transport: InstanceType<typeof SSEServerTransport>; server: Server }>();
+  const httpServer = createHttpServer(async (req, res) => {
+    const denied = validateHttpRequest(req.headers, policy);
+    if (denied) { res.writeHead(denied.status).end(denied.error); return; }
+    try {
+      const url = new URL(req.url ?? '/', 'http://127.0.0.1');
+      if (req.method === 'GET' && url.pathname === '/sse') {
+        const server = createMCPServer(pipeline);
+        const transport = new SSEServerTransport('/messages', res);
+        transports.set(transport.sessionId, { transport, server });
+        transport.onclose = () => { transports.delete(transport.sessionId); };
+        await server.connect(transport);
+        return;
+      }
+      if (req.method === 'POST' && url.pathname === '/messages') {
+        const entry = transports.get(url.searchParams.get('sessionId') ?? '');
+        if (!entry) { res.writeHead(404).end('Unknown SSE session'); return; }
+        await entry.transport.handlePostMessage(req, res);
+        return;
+      }
+      res.writeHead(404).end('Not found');
+    } catch (error) {
+      if (!res.headersSent) res.writeHead(500);
+      res.end('SSE transport error');
+      console.error('SSE transport error:', error);
+    }
+  });
+  httpServer.on('close', () => {
+    for (const { server } of transports.values()) void server.close().catch(error => console.error('SSE close failed:', error));
+    transports.clear();
+  });
+  await new Promise<void>((resolve, reject) => {
+    httpServer.once('error', reject);
+    httpServer.listen(options.port ?? 3000, host, () => {
+      httpServer.off('error', reject);
+      resolve();
+    });
+  });
+  return httpServer;
+}
+
 export async function startMCPServer(
   pipeline: PipelineOrchestrator,
-  options?: { port?: number; transport?: 'stdio' | 'sse' }
+  options?: { port?: number; transport?: 'stdio' | 'sse' },
 ): Promise<Server> {
-  const transportType = options?.transport ?? 'stdio';
-
-  if (transportType === 'sse') {
-    try {
-      const [{ createServer: createHttpServer }, { SSEServerTransport }] = await Promise.all([
-        import('node:http'),
-        import('@modelcontextprotocol/sdk/server/sse.js'),
-      ]);
-      const port = options?.port ?? 3000;
-      const transports = new Map<string, { transport: any; server: Server }>();
-
-      const httpServer = createHttpServer(async (req, res) => {
-        try {
-          const url = new URL(req.url ?? '/', 'http://127.0.0.1');
-
-          if (req.method === 'GET' && url.pathname === '/sse') {
-            const server = createMCPServer(pipeline);
-            const transport = new SSEServerTransport('/messages', res);
-            transports.set(transport.sessionId, { transport, server });
-            transport.onclose = () => {
-              transports.delete(transport.sessionId);
-              void server.close();
-            };
-            await server.connect(transport);
-            return;
-          }
-
-          if (req.method === 'POST' && url.pathname === '/messages') {
-            const sessionId = url.searchParams.get('sessionId');
-            const entry = sessionId ? transports.get(sessionId) : undefined;
-            if (!entry) {
-              res.writeHead(404).end('Unknown SSE session');
-              return;
-            }
-            await entry.transport.handlePostMessage(req, res);
-            return;
-          }
-
-          res.writeHead(404).end('Not found');
-        } catch (error) {
-          res.writeHead(500).end('SSE transport error');
-          console.error('SSE transport error:', error);
-        }
-      });
-
-      await new Promise<void>((resolve) => {
-        httpServer.listen(port, resolve);
-      });
-
-      console.error(`Spacefolding SSE server listening on port ${port}`);
-      return createMCPServer(pipeline);
-    } catch (error) {
-      console.error('SSE transport unavailable, falling back to stdio:', error);
-    }
+  if (options?.transport === 'sse') {
+    const httpServer = await startSSEServer(pipeline, options);
+    const server = createMCPServer(pipeline);
+    server.close = async () => {
+      httpServer.closeAllConnections();
+      await new Promise<void>((resolve, reject) => httpServer.close(error => error ? reject(error) : resolve()));
+    };
+    console.error('Spacefolding SSE server listening on', httpServer.address());
+    return server;
   }
-
   const server = createMCPServer(pipeline);
   await server.connect(new StdioServerTransport());
   return server;
