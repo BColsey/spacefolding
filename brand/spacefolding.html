@@ -1,0 +1,58 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Space Folding living logo: a folded sheet of space made of points, with an orbit</title>
+<style>
+  /* Figtree is self-hosted (OFL) in ./fonts — no CDN */
+  @font-face { font-family: 'Figtree'; font-style: normal; font-weight: 400 600; font-display: swap; src: url(./fonts/figtree.woff2) format('woff2'); }
+  html, body { margin: 0; background: #0C0820; }
+  .fg { font-family: 'Figtree', system-ui, sans-serif; }
+</style>
+</head>
+<body>
+<!-- Space Folding brand sheet — the fourth sheet in the Nebnet system (after "Nebnet living logo: Orbit", "BD Code"
+     and "Keyhole"). Same 1200×820 artboard: guides, 560px mark + wordmark + "a tool by nebnet" lockup, then the
+     four-figure row. Palette: COLS.folding in ./logo.js — lavender #B0A0EA, starlight #F4EFE6, blue #6E9FE8, violet
+     #B388FF on tile #1C1440. Seed 15. The fold lifts and settles. Open from disk. -->
+<div class="fg" style="position: relative; overflow: hidden; width: 1200px; height: 820px; box-sizing: border-box; padding: 40px 64px 56px; background: #0C0820; color: #F4EFE6; display: flex; flex-direction: column">
+<svg aria-hidden="true" width="1200" height="820" viewBox="0 0 1200 820" style="position: absolute; left: 0; top: 0" fill="none" stroke="#B388FF" stroke-width="1" opacity="0.1"><path d="M0 120L1200 40"></path><path d="M0 610L1200 700"></path><path d="M180 0V820"></path><path d="M1010 0L1060 820"></path></svg>
+
+<!-- wordmarks: Space Folding (drawn here; s, p, a, c, f, g, i are new, the rest are Nebnet's and Keyhole's letterforms) and Nebnet -->
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="wordmark-spacefolding" viewBox="-2 2 156 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M9.5 11.5C8.9 10.5 7.5 10 5.8 10C3.3 10 1.2 11 1.2 12.9C1.2 14.6 3 15.2 5 15.5C7 15.8 8.8 16.3 8.8 17.6C8.8 19.2 7.2 20 5.2 20C3.4 20 1.6 19.4 1.2 18.4"/>
+    <path d="M14 10v14M14 15a5 5 0 1 0 10 0a5 5 0 1 0 -10 0"/>
+    <path d="M28 15a5 5 0 1 0 10 0a5 5 0 1 0 -10 0M38 10v10"/>
+    <path d="M50.83 11.79A5 5 0 1 0 50.83 18.21"/>
+    <path d="M56 15h10a5 5 0 1 0 -1.17 3.21"/>
+    <path d="M82 20V7.5A3.5 3.5 0 0 1 85.5 4h1.5M78 10h8"/>
+    <path d="M92 15a5 5 0 1 0 10 0a5 5 0 1 0 -10 0"/>
+    <path d="M106 4v16"/>
+    <path d="M120 4v16M120 15a5 5 0 1 0 -10 0a5 5 0 1 0 10 0"/>
+    <path d="M124 10v10M124 6.4v0.2"/>
+    <path d="M128 20V10M128 15a5 5 0 0 1 10 0v5"/>
+    <path d="M142 15a5 5 0 1 0 10 0a5 5 0 1 0 -10 0M152 10v10.5a3.5 3.5 0 0 1 -3.5 3.5h-1"/>
+  </symbol>
+  <symbol id="wordmark-nebnet" viewBox="-2 2 82 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M0 20V10M0 15a5 5 0 0 1 10 0v5"/><path d="M14 15h10a5 5 0 1 0 -1.17 3.21"/><path d="M28 4v16M28 15a5 5 0 1 0 10 0a5 5 0 1 0 -10 0"/><path d="M42 20V10M42 15a5 5 0 0 1 10 0v5"/><path d="M56 15h10a5 5 0 1 0 -1.17 3.21"/><path d="M73 6v10.5a3.5 3.5 0 0 0 3.5 3.5H78M70 10h8"/>
+  </symbol>
+</svg>
+
+<div style="position: relative; flex-grow: 1; display: flex; flex-direction: row; align-items: center; gap: 40px">
+<canvas class="mark" width="1120" height="1120" data-mark="folding" data-n="9000" data-span="76" data-hud="1" data-seed="15" role="img" aria-label="Space Folding mark: a folded sheet of space made of a cloud of points, with an orbit" style="width: 560px; height: 560px; flex-shrink: 0"></canvas>
+<div style="display: flex; flex-direction: column; gap: 28px">
+<svg role="img" aria-label="space folding" width="440" height="120" viewBox="-2 2 156 24" style="flex-shrink: 0; color: #F4EFE6"><use href="#wordmark-spacefolding"/></svg>
+<div style="display: flex; flex-direction: row; align-items: center; gap: 12px"><span style="font-size: 15px; color: #9E96C4">a tool by</span><svg role="img" aria-label="nebnet" width="96" height="23" viewBox="-2 2 82 20" style="flex-shrink: 0; color: #9E96C4"><use href="#wordmark-nebnet"/></svg></div>
+</div>
+</div>
+<div style="position: relative; padding-top: 28px; border-top: 1px solid #2A2350; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 24px">
+<div style="display: flex; flex-direction: column; gap: 14px"><div style="height: 96px; display: flex; flex-direction: row; align-items: center; gap: 20px"><div style="width: 96px; height: 96px; flex-shrink: 0; border-radius: 22px; background: #1C1440; display: flex; align-items: center; justify-content: center"><canvas class="mark" width="176" height="176" data-mark="folding" data-n="1700" data-span="60" aria-hidden="true" style="width: 88px; height: 88px; flex-shrink: 0"></canvas></div></div><div style="font-size: 13px; line-height: 1.35; color: #9E96C4">App icon: the fold on a rounded square</div></div>
+<div style="display: flex; flex-direction: column; gap: 14px"><div style="height: 96px; display: flex; flex-direction: row; align-items: center; gap: 20px"><canvas class="mark" width="128" height="128" data-mark="folding" data-n="1200" data-span="56" data-disc="#1C1440" aria-hidden="true" style="width: 64px; height: 64px; flex-shrink: 0"></canvas><canvas class="mark" width="64" height="64" data-mark="folding" data-n="500" data-span="50" data-disc="#1C1440" aria-hidden="true" style="width: 32px; height: 32px; flex-shrink: 0"></canvas><canvas class="mark" width="32" height="32" data-mark="folding" data-n="180" data-span="46" data-disc="#1C1440" aria-hidden="true" style="width: 16px; height: 16px; flex-shrink: 0"></canvas></div><div style="font-size: 13px; line-height: 1.35; color: #9E96C4">64, 32 and 16 px. Small sizes read as a lit sheet with one bright corner</div></div>
+<div style="display: flex; flex-direction: column; gap: 14px"><div style="height: 96px; display: flex; flex-direction: row; align-items: center; gap: 20px"><canvas class="mark" width="160" height="160" data-mark="folding" data-mode="mono" data-n="1400" data-span="58" aria-hidden="true" style="width: 80px; height: 80px; flex-shrink: 0"></canvas></div><div style="font-size: 13px; line-height: 1.35; color: #9E96C4">One colour: starlight only</div></div>
+<div style="display: flex; flex-direction: column; gap: 14px"><div style="height: 96px; display: flex; flex-direction: row; align-items: center; gap: 20px"><canvas class="mark" width="160" height="160" data-mark="folding" data-mode="nebnet" data-n="1400" data-span="58" data-disc="#0A1030" aria-hidden="true" style="width: 80px; height: 80px; flex-shrink: 0"></canvas></div><div style="font-size: 13px; line-height: 1.35; color: #9E96C4">The same mark in Nebnet's palette</div></div>
+</div>
+</div>
+<script src="./logo.js"></script>
+</body>
+</html>

@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Space Folding living logo</title>
+<style>
+html, body { margin: 0; height: 100%; background: #060410; color: #F4EFE6; font-family: system-ui, sans-serif; }
+main { min-height: 100%; display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 48px; padding: 48px; box-sizing: border-box; }
+canvas.hero { width: min(560px, 90vw); height: min(560px, 90vw); }
+.side { display: flex; flex-direction: column; gap: 24px; }
+.side img { width: min(468px, 80vw); height: auto; }
+</style>
+</head>
+<body>
+<main>
+<canvas class="hero" id="hero" role="img" aria-label="Space Folding logo: a sheet of space with one corner folded in, made of points"></canvas>
+<div class="side"><img src="../wordmark/lockup-light.svg" alt="space folding, a tool by nebnet"></div>
+</main>
+<script src="spacefolding-logo.js"></script>
+<script>SpaceFoldingLogo.mount(document.getElementById('hero'), { points: 9000, span: 76, hud: true });</script>
+</body>
+</html>
