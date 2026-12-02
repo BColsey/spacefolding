@@ -1,0 +1,23 @@
+/* Space Folding colour tokens. The same values are in tokens.json, with contrast ratios against the field. */
+:root {
+  --sf-field: #060410;           /* The near-black field behind everything */
+  --sf-tile: #1C1440;            /* The app-icon square and the card tile */
+  --sf-sheet: #0C0820;           /* The brand sheet's background */
+  --sf-border: #2A2350;          /* Hairlines and card borders. Never text */
+  --sf-starlight: #F4EFE6;       /* Main text, the points' white. Shared with Nebnet. 17.8:1 */
+  --sf-lavender: #B0A0EA;        /* The sheet of the mark. Secondary text. 8.8:1 */
+  --sf-blue: #6E9FE8;            /* The orbit ring, links, quiet marks. 7.5:1 */
+  --sf-accent: #B388FF;          /* The one accent: focus rings, primary actions. 7.6:1. Never text on a light ground */
+  --sf-accent-hover: #C9ABFF;    /* Hover state of the accent. 10.4:1 */
+  --sf-core: #DCC8FF;            /* The folded corner's glow. Headings. 13.3:1 */
+  --sf-muted: #9E96C4;           /* Secondary text and captions. 7.4:1 */
+  --sf-indigo: #4A3F7A;          /* Quiet depth in the mark. Never text. 2.2:1 */
+
+  /* The mark's six-colour palette, in COLS.folding order (see logo.js) */
+  --sf-mark-0: #B0A0EA;
+  --sf-mark-1: #F4EFE6;
+  --sf-mark-2: #6E9FE8;
+  --sf-mark-3: #B388FF;
+  --sf-mark-4: #DCC8FF;
+  --sf-mark-5: #4A3F7A;
+}
