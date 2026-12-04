@@ -29,6 +29,20 @@ All notable changes to Spacefolding are documented here. This project adheres to
   chunks in a local micro-benchmark.
 - Documented `RERANKER_PROVIDER`, `RERANKER_MODEL`, `GPU_EMBEDDING_SEED`,
   `LLMLINGUA_RPC_TIMEOUT_MS`, and `SF_SESSION_START_MAX_FILES`.
+
+### Dependency security update (2026-12-04)
+
+- Updated `@modelcontextprotocol/sdk` 1.29.0 → 1.32.2 and
+  `@huggingface/transformers` 4.1.0 → 4.3.2 within their declared ranges and applied
+  `npm audit fix` (transitive only; no `--force`): production vulnerabilities went
+  from 15 (2 critical, 9 high) to 0. Verified by build, type checks, the full suite,
+  and `smoke:package` / `smoke:install`.
+- Pinned `vitest` to exactly `4.1.9`. The frozen task-success judge
+  (`vitest-4.1.9-node-22.17.0-v1`) fails closed on any other runner version — 11
+  judge tests fail on 4.1.12 — so an exact pin stops `npm update`/`audit fix` from
+  silently breaking it, mirroring the exact Node pin in `.nvmrc`. Two moderate
+  dev-only advisories in vitest 4.1.9's mock-server API therefore remain; fixing
+  them requires requalifying the judge on a new version.
 ### Roadmap consolidation (2026-09-09)
 
 - Consolidated project priorities and evidence gates in [docs/ROADMAP.md](docs/ROADMAP.md).

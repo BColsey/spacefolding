@@ -71,6 +71,6 @@
     "@vscode/ripgrep": "^1.18.0",
     "tsx": "^4.22.4",
     "typescript": "^5.7.0",
-    "vitest": "^4.1.9"
+    "vitest": "4.1.9"
   }
 }
