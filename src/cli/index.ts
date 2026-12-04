@@ -171,9 +171,14 @@ export function getEmbeddingProviderName(): EmbeddingQuality {
 
 export function getRerankerProviderName(): RerankerProviderName {
   const provider = process.env.RERANKER_PROVIDER;
+  if (provider === undefined || provider === '') return 'none';
   if (provider === 'cross-encoder' || provider === 'deterministic') return provider;
-  // Off unless explicitly requested: the keyword-overlap reranker never reorders
-  // the fused top-20 on the frozen benchmark tasks (all metrics identical).
+  // Off unless explicitly requested: the keyword-overlap reranker degrades ranking
+  // wherever it runs (see CHANGELOG 2026-12-04), so a typo must not silently enable it —
+  // nor silently disable a request.
+  process.stderr?.write?.(
+    `[spacefolding] ignoring RERANKER_PROVIDER=${JSON.stringify(provider)}: use 'deterministic' or 'cross-encoder' (reranker stays off)\n`,
+  );
   return 'none';
 }
 

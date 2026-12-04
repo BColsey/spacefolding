@@ -26,6 +26,7 @@
 import { readFileSync, readdirSync, statSync } from 'node:fs';
 import { join, basename } from 'node:path';
 import type { RetrievalStrategy } from '../src/types/index.js';
+import { publishedReranker } from './published-config.js';
 
 const CORPUS_ROOT = 'corpora/typescript/src/compiler';
 const TASK_CAP = 100;
@@ -66,7 +67,7 @@ async function main() {
   const scorer = new ContextScorer(DEFAULT_ROUTING_CONFIG, emb);
   const router = new ContextRouter(DEFAULT_ROUTING_CONFIG);
   const ing = new ContextIngester(tok);
-  const pipeline = new PipelineOrchestrator(storage, scorer, router, comp, dep, ing, emb);
+  const pipeline = new PipelineOrchestrator(storage, scorer, router, comp, dep, ing, emb, undefined, publishedReranker());
 
   // ---- Deterministic corpus selection: every .ts file under CORPUS_ROOT, sorted ----
   const allFiles = readdirSync(CORPUS_ROOT)

@@ -22,7 +22,7 @@
 
 | Claim | Manifest | Status | Verdict | One-line |
 |---|---|---|---|---|
-| Reranker reliability | `benchmarks/claims/reranker-reliability.json` (`2026-06-reranker-reliability`) | candidate | **pending** | Originally selected as Paper #2; superseded by the compression claim; the cross-encoder arm has never been run. Production note (2026-12-04): the default keyword-overlap `deterministic` reranker was measured as a **no-op** on the frozen self-corpus (`structural` vs `structural-plain`, 19 + 230 tasks, every metric identical) and is now opt-in via `RERANKER_PROVIDER`. |
+| Reranker reliability | `benchmarks/claims/reranker-reliability.json` (`2026-06-reranker-reliability`) | candidate | **pending** | Originally selected as Paper #2; superseded by the compression claim; the cross-encoder arm has never been run. Production note (2026-12-04): the in-pipe keyword-overlap `deterministic` reranker was **measured as harmful** in the `local` bge-small regime (frozen self-corpus, n=19: `structural` Hits@1 0.053 with it vs 0.316 without; `text` recall@10 0.632 vs 0.851 on deterministic embeddings) and is now opt-in via `RERANKER_PROVIDER`; the published GPU tables were produced with it in-pipe and a GPU re-run without it is pending. |
 
 ## Historical pilot evidence (not a separate claim)
 

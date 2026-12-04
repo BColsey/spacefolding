@@ -16,6 +16,8 @@ describe('vector model compatibility', () => {
       expect(()=>repo.searchByVector([1,0],2,'model-B')).toThrow(/backfill|reindex/i);
       repo.storeEmbedding('a',[0,1],'model-B');
       expect(()=>repo.searchByVector([1,0],2,'model-B')).toThrow(/backfill|reindex/i);
+      // The write must also invalidate the earlier 'model-A is complete' verdict.
+      expect(()=>repo.searchByVector([1,0],2,'model-A')).toThrow(/backfill|reindex/i);
       repo.storeEmbedding('b',[1,0],'model-B');
       expect(repo.searchByVector([1,0],2,'model-B')[0].chunkId).toBe('b');
       repo.storeChunk(chunk('missing'));

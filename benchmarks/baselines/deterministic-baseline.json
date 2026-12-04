@@ -1,7 +1,8 @@
 {
   "$schema": "spacefolding deterministic regression baseline",
-  "description": "Pinned deterministic-provider retrieval averages on the FROZEN self-corpus snapshot (benchmarks/fixtures/self-corpus.json, ingested via evaluate.ts --corpus-snapshot) at retrieval depth 200. The gate corpus is frozen (not the live repo tree), so these references no longer drift as the repo grows — only a deliberate re-freeze (benchmarks/freeze-self-corpus.ts) + re-pin changes them. Used ONLY as a non-regression reference for the CI blocking gate, NOT a publishable superiority claim (the self-corpus is the pre-decontamination easy fixture; publishable numbers are commit-derived in COMMIT-DERIVED-FINDINGS.md). Deterministic hash embeddings => exact and reproducible.",
+  "description": "Pinned deterministic-provider retrieval averages on the FROZEN self-corpus snapshot (benchmarks/fixtures/self-corpus.json, ingested via evaluate.ts --corpus-snapshot) at retrieval depth 200. The gate corpus is frozen (not the live repo tree), so these references no longer drift as the repo grows — only a deliberate re-freeze (benchmarks/freeze-self-corpus.ts) + re-pin changes them. Used ONLY as a non-regression reference for the CI blocking gate, NOT a publishable superiority claim (the self-corpus is the pre-decontamination easy fixture; publishable numbers are commit-derived in COMMIT-DERIVED-FINDINGS.md). Deterministic hash embeddings => exact and reproducible. Re-pinned 2026-12-04 when the in-pipe keyword-overlap reranker became opt-in: the fts (text strategy) row moved from 0.631579 / 0.157895 to the values below because the reranker was degrading it; every other row is bit-identical. Reproduce with the product default (no BENCH_PIPELINE_RERANKER).",
   "provider": "deterministic",
+  "productionReranker": "none",
   "dataset": "benchmarks/dataset.json",
   "corpusSnapshot": "benchmarks/fixtures/self-corpus.json",
   "retrievalDepth": 200,
@@ -13,9 +14,9 @@
       "hitsAt1": 0.526316
     },
     "fts": {
-      "recallAt10": 0.631579,
+      "recallAt10": 0.850877,
       "recallAt20": 0.929825,
-      "hitsAt1": 0.157895
+      "hitsAt1": 0.368421
     },
     "bm25": {
       "recallAt10": 0.614035,

@@ -661,7 +661,7 @@ export class SQLiteRepository {
   /** Vector similarity search via the ANN index (sqlite-vec, or in-memory brute-force initialized by initVectorIndex). */
   searchByVector(queryEmbedding: number[], topK: number = 50, model?: string): { chunkId: string; score: number }[] {
     if (queryEmbedding.length === 0) return [];
-    const dataVersion = this.db.pragma('data_version', { simple: true }) as number;
+    let dataVersion = this.db.pragma('data_version', { simple: true }) as number;
     if (model !== undefined) {
       const cached = this.embeddingCompatCheck;
       // Re-scan only when the model/dimensions change or any connection wrote since
@@ -675,6 +675,9 @@ export class SQLiteRepository {
           LIMIT 1
         `).get(model, queryEmbedding.length);
         if (incompatible) throw new Error('Vector index is incompatible or incomplete; run backfill-embeddings with the current provider/model before vector search.');
+        // The scan can take tens of milliseconds; read the version after it so a commit
+        // that landed meanwhile is seen by the index-freshness check below.
+        dataVersion = this.db.pragma('data_version', { simple: true }) as number;
         this.embeddingCompatCheck = { model, dimensions: queryEmbedding.length, dataVersion };
       }
     }

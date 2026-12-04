@@ -88,9 +88,8 @@ export class PipelineOrchestrator {
   ) {
     this.embeddingModel = embeddingIdentity(embeddingProvider, embeddingModel ?? defaultEmbeddingModelForProvider(embeddingProvider));
     this.structuralIndexer = new StructuralIndexer();
-    // Opt-in: the default keyword-overlap reranker measurably never reorders the
-    // top-20 on the frozen self-corpus (249 tasks, all metrics identical) and
-    // costs 20 chunk reads per query; see CHANGELOG and docs/configuration.md.
+    // Opt-in: the keyword-overlap reranker degrades ranking wherever it runs (local
+    // regime: structural Hits@1 0.053 with it vs 0.316 without); see CHANGELOG 2026-12-04.
     const effectiveReranker = reranker ?? null;
     this.retriever = new HybridRetriever(storage, embeddingProvider ?? {
       embed: async () => [],

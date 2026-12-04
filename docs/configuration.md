@@ -25,7 +25,7 @@ Spacefolding is configured with environment variables. The default Docker setup 
 | `GPU_EMBEDDING_SEED` | unset | Best-effort determinism seed (`torch`/`cuda`/`cudnn`) for the `gpu` provider. Narrows but does not eliminate run-to-run variance; publishable numbers need mean ± CI over seeded runs. |
 | `PYTHON_PATH` | `python3` | Python executable for GPU embeddings and LLMLingua. |
 | `PYTHON` | `python3` | Python executable for structural-index subprocesses. |
-| `RERANKER_PROVIDER` | unset (off) | Optional second-stage reranker applied to the top-20 fused candidates: `deterministic` (keyword overlap) or `cross-encoder`. Off by default: the deterministic reranker never reorders the top-20 on the frozen benchmark tasks (249 tasks, every metric identical with and without it) while costing extra chunk reads per query. |
+| `RERANKER_PROVIDER` | unset (off) | Optional second-stage reranker applied to the fused top-20: `deterministic` (keyword overlap) or `cross-encoder`. Off by default since 2026-12-04: the keyword-overlap reranker measurably degrades ranking wherever it runs (with the `local` bge-small model on the frozen self-corpus, `structural` Hits@1 0.053 with it vs 0.316 without; deterministic `text` recall@10 0.632 vs 0.851) and is unreachable for `structural` on deterministic embeddings. Unrecognised values are ignored with a warning. |
 | `RERANKER_MODEL` | `Xenova/bge-reranker-v2-m3` | Model id for `RERANKER_PROVIDER=cross-encoder`. |
 | `COMPRESSION_PROVIDER` | `deterministic` | `deterministic`, `local`, `llm`, or `llmlingua`. |
 | `COMPRESSION_MODEL` | `Xenova/bge-small-en-v1.5` | Local compression model ID. |

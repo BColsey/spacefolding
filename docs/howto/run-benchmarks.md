@@ -227,6 +227,13 @@ npx tsx benchmarks/evaluate.ts \
 
 This measures top-k ranking quality with exhaustive selection so token-budget pruning does not affect ranking metrics.
 
+`structural`, `hybrid`, `text`/`fts` and `vector` run the product's `production-default`
+pipeline, which has had no in-pipe reranker since 2026-12-04. The published tables in
+`FROZEN-CLAIM.md` and `COMMIT-DERIVED-FINDINGS.md` predate that and were produced with
+the keyword-overlap reranker in-pipe; reproduce them with
+`BENCH_PIPELINE_RERANKER=deterministic` (recorded in each strategy's metadata as
+`productionReranker`).
+
 Reranker reliability experiments use explicit benchmark-only structural arms.
 Note: reranker-reliability is a dormant candidate (superseded by the compression claim, never run); keep these commands for plumbing/self-checks only.
 They are accepted by `--strategy`, but are intentionally excluded from

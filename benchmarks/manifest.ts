@@ -14,6 +14,8 @@ import type { CorpusIdentity, EmbeddingCompleteness, ImplementationIdentity } fr
 export interface StrategyMetadata {
   baseStrategy: string;
   rerankerMode: 'production-default' | 'none' | 'deterministic' | 'cross-encoder' | 'oracle' | 'not-applicable';
+  /** Which in-pipe reranker ran for rerankerMode 'production-default' (manifest provenance). */
+  productionReranker?: 'none' | 'deterministic';
   candidateWindow?: number;
   provider?: string;
   modelId?: string;

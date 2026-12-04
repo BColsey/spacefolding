@@ -14,6 +14,7 @@
  */
 import { readFileSync } from 'node:fs';
 import type { RetrievalStrategy } from '../src/types/index.js';
+import { publishedReranker } from './published-config.js';
 
 const CORPUS = 'benchmarks/fixtures/self-corpus.json';
 const TASKS = 'benchmarks/dataset-large.json';
@@ -37,7 +38,7 @@ async function main() {
   const storage = new SQLiteRepository(DB);
   const tok = estimateTokens;
   const emb = new DeterministicEmbeddingProvider();
-  const pipeline = new PipelineOrchestrator(storage, new ContextScorer(DEFAULT_ROUTING_CONFIG, emb), new ContextRouter(DEFAULT_ROUTING_CONFIG), new DeterministicCompressionProvider(), new SimpleDependencyAnalyzer(), new ContextIngester(tok), emb);
+  const pipeline = new PipelineOrchestrator(storage, new ContextScorer(DEFAULT_ROUTING_CONFIG, emb), new ContextRouter(DEFAULT_ROUTING_CONFIG), new DeterministicCompressionProvider(), new SimpleDependencyAnalyzer(), new ContextIngester(tok), emb, undefined, publishedReranker());
 
   const corpus: { path: string; content: string }[] = (JSON.parse(readFileSync(CORPUS, 'utf8')) as { files: { path: string; content: string }[] }).files;
   for (const f of corpus) await pipeline.ingest('file', f.content, undefined, f.path, undefined);

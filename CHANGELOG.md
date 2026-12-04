@@ -7,15 +7,26 @@ All notable changes to Spacefolding are documented here. This project adheres to
 
 ### Retrieval hot path and default reranker (2026-12-04)
 
-- The keyword-overlap reranker is no longer installed by default. Measured on the
-  frozen self-corpus with the harness's existing arms (`structural` vs
-  `structural-plain`, depth 200): 19 and 230 tasks, every metric bit-identical,
-  top-1 identical in 249/249, so the default only added per-query work. Set
-  `RERANKER_PROVIDER=deterministic` or `cross-encoder` to opt back in; the
-  benchmark's `production-default` now mirrors this.
+- The keyword-overlap reranker is no longer installed by default; set
+  `RERANKER_PROVIDER=deterministic` or `cross-encoder` to opt in. Measured with the
+  harness's `production-default` arms (`BENCH_PIPELINE_RERANKER` unset vs
+  `deterministic`, frozen self-corpus snapshot, depth 200, n=19): with the `local`
+  bge-small model the in-pipe reranker cut `structural` Hits@1 from 0.316 to 0.053
+  and recall@10 from 0.860 to 0.597 (top-10 reordered in 19/19 tasks), with the same
+  pattern for `text` and `hybrid`; on deterministic embeddings it is unreachable for
+  `structural` and cut `text` recall@10 from 0.851 to 0.632. An earlier entry called
+  it a no-op; that comparison never reached the reranker. GPU-regime effect: pending
+  (see `benchmarks/FROZEN-CLAIM.md`).
+- The published benchmark tables were produced with that reranker in-pipe.
+  `BENCH_PIPELINE_RERANKER=deterministic` restores the configuration for the
+  `production-default` arms, the ten harm/legitimacy/fusion/ablation scripts pin it
+  via `benchmarks/published-config.ts`, and strategy metadata now records
+  `productionReranker`. The deterministic blocking baseline was re-pinned (only
+  the `fts` row moved, to 0.850877 / 0.368421).
 - `searchByVector` runs its embedding-compatibility scan once per model,
-  dimensions, and database data version instead of on every query. Local writes
-  reset it; the scan cost was ~16 ms/query at 10k chunks and ~89 ms at 50k.
+  dimensions, and database data version instead of on every query; local writes
+  reset it. The scan was O(chunks) — tens of milliseconds per query at 10k–50k
+  chunks in a local micro-benchmark.
 - Documented `RERANKER_PROVIDER`, `RERANKER_MODEL`, `GPU_EMBEDDING_SEED`,
   `LLMLINGUA_RPC_TIMEOUT_MS`, and `SF_SESSION_START_MAX_FILES`.
 ### Roadmap consolidation (2026-09-09)

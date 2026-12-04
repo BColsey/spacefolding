@@ -22,6 +22,7 @@ import { fileURLToPath } from 'node:url';
 import { errorMessage, isRecord, requireTaskString, requireTaskStringArray } from './dataset-loaders.js';
 import { projectRelativePath, walkBenchmarkSourceFiles } from './source-files.js';
 import { createBenchmarkSqliteArtifact } from './temp-artifacts.js';
+import { publishedReranker } from './published-config.js';
 
 // ── Types ──
 
@@ -324,7 +325,9 @@ async function runAblation(options: AblationCliOptions) {
     new DeterministicCompressionProvider(),
     new SimpleDependencyAnalyzer(),
     new ContextIngester(tokenEstimator),
-    embeddingProvider
+    embeddingProvider,
+    undefined,
+    publishedReranker()
   );
 
   // Ingest source

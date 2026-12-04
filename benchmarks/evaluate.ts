@@ -1360,6 +1360,14 @@ function benchmarkStrategyMetadata(strategy: string): StrategyMetadata {
   const candidateWindow = isBenchmarkRerankerStrategy(strategy)
     ? benchmarkRerankCandidateWindow()
     : undefined;
+  // 'production-default' arms track the orchestrator default (no reranker) and
+  // record which in-pipe reranker actually ran, so manifests distinguish the
+  // pre-2026-12 configuration (BENCH_PIPELINE_RERANKER=deterministic) from the current one.
+  const productionDefault = (baseStrategy: string): StrategyMetadata => ({
+    baseStrategy,
+    rerankerMode: 'production-default',
+    productionReranker: productionPipelineReranker(),
+  });
   switch (strategy) {
     case 'structural-plain':
       return { baseStrategy: 'structural', rerankerMode: 'none', candidateWindow };
@@ -1386,17 +1394,28 @@ function benchmarkStrategyMetadata(strategy: string): StrategyMetadata {
       return { baseStrategy: 'structural', rerankerMode: 'oracle', candidateWindow };
     case 'spacefolding':
     case 'structural':
-      return { baseStrategy: 'structural', rerankerMode: 'production-default' };
+      return productionDefault('structural');
     case 'hybrid':
-      return { baseStrategy: 'hybrid', rerankerMode: 'production-default' };
+      return productionDefault('hybrid');
     case 'fts':
     case 'text':
-      return { baseStrategy: 'text', rerankerMode: 'production-default' };
+      return productionDefault('text');
     case 'vector':
-      return { baseStrategy: 'vector', rerankerMode: 'production-default' };
+      return productionDefault('vector');
     default:
       return { baseStrategy: strategy, rerankerMode: 'not-applicable' };
   }
+}
+
+/**
+ * In-pipe reranker for the 'production-default' strategies. `undefined`/`none` tracks
+ * the orchestrator default (opt-in reranker, i.e. none). `deterministic` restores the
+ * keyword-overlap reranker the published FROZEN-CLAIM / COMMIT-DERIVED-FINDINGS tables
+ * were produced with.
+ */
+function productionPipelineReranker(): 'none' | 'deterministic' {
+  const requested = (process.env.BENCH_PIPELINE_RERANKER ?? '').toLowerCase();
+  return requested === 'deterministic' ? 'deterministic' : 'none';
 }
 
 interface RankedRetrieval {
@@ -1915,9 +1934,12 @@ async function createEvaluationRuntime(dbPath: string): Promise<BenchmarkRuntime
   const scorer = new ContextScorer(DEFAULT_ROUTING_CONFIG, embeddingProvider);
   const router = new ContextRouter(DEFAULT_ROUTING_CONFIG);
   const ingester = new ContextIngester(tokenEstimator);
-  // 'production-default' mirrors the product: no reranker unless one is opted into.
+  // 'production-default' mirrors the product (no reranker unless opted in);
+  // BENCH_PIPELINE_RERANKER=deterministic restores the pre-2026-12 in-pipe reranker.
+  const { DeterministicRerankerProvider } = await import('../dist/providers/deterministic-reranker.js');
+  const productionReranker = productionPipelineReranker() === 'deterministic' ? new DeterministicRerankerProvider() : undefined;
   const pipeline = new PipelineOrchestrator(
-    storage, scorer, router, compressionProvider, dependencyAnalyzer, ingester, embeddingProvider, embeddingModel, null
+    storage, scorer, router, compressionProvider, dependencyAnalyzer, ingester, embeddingProvider, embeddingModel, productionReranker
   );
   const plainPipeline = new PipelineOrchestrator(
     storage, scorer, router, compressionProvider, dependencyAnalyzer, ingester, embeddingProvider, embeddingModel, null

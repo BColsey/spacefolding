@@ -27,9 +27,13 @@ npx tsx benchmarks/generate-commit-tasks.ts --repo corpora/typescript --output /
 npx tsx benchmarks/generate-commit-tasks.ts --repo corpora/rust       --output /tmp/sf-commit-rust.json       --limit 100 --max-commits 600
 ```
 
-Run the GPU retrieval eval (one corpus at a time):
+Run the GPU retrieval eval (one corpus at a time). `BENCH_PIPELINE_RERANKER=deterministic`
+is required to reproduce the published tables: they were produced with the keyword-overlap
+reranker in-pipe, which the product no longer installs by default (see the configuration
+note in `FROZEN-CLAIM.md`). Omit it to measure the current product configuration.
 
 ```sh
+BENCH_PIPELINE_RERANKER=deterministic \
 BENCH_EMBEDDING=gpu GPU_EMBEDDING_DEVICE=cuda:1 GPU_EMBEDDING_SEED=42 BENCHMARK_RETRIEVAL_DEPTH=200 \
   npx tsx benchmarks/evaluate.ts --dataset /tmp/sf-commit-django.json --corpus corpora/django --strategy all --json > /tmp/sf-gpu-django.json
 ```

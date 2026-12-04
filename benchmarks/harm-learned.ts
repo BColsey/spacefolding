@@ -31,6 +31,7 @@
  */
 import { readFileSync } from 'node:fs';
 import type { RetrievalStrategy } from '../src/types/index.js';
+import { publishedReranker } from './published-config.js';
 
 const CORPUS = 'benchmarks/fixtures/self-corpus.json';
 const TASKS = 'benchmarks/dataset-large.json';
@@ -63,7 +64,7 @@ async function main() {
   const scorer = new ContextScorer(DEFAULT_ROUTING_CONFIG, emb);
   const router = new ContextRouter(DEFAULT_ROUTING_CONFIG);
   const ing = new ContextIngester(tok);
-  const pipeline = new PipelineOrchestrator(storage, scorer, router, comp, dep, ing, emb);
+  const pipeline = new PipelineOrchestrator(storage, scorer, router, comp, dep, ing, emb, undefined, publishedReranker());
 
   const corpus: { path: string; content: string }[] =
     (JSON.parse(readFileSync(CORPUS, 'utf8')) as { files: { path: string; content: string }[] }).files;

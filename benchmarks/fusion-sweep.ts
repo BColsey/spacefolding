@@ -33,6 +33,7 @@ import type { EmbeddingProvider, RetrievalStrategy } from '../src/types/index.js
 import { loadBenchmarkDataset, walkDir } from './evaluate.js';
 import { projectRelativePath } from './source-files.js';
 import { createBenchmarkSqliteArtifact } from './temp-artifacts.js';
+import { publishedReranker } from './published-config.js';
 
 // ── Sweep grid (edit here) ───────────────────────────────────
 // Weights for the `structural` strategy when the vector arm is reliable (GPU).
@@ -177,7 +178,9 @@ async function buildRuntime(dbPath: string, embeddingProvider: EmbeddingProvider
   const router = new ContextRouter(DEFAULT_ROUTING_CONFIG);
   const ingester = new ContextIngester(tokenEstimator);
   const pipeline = new PipelineOrchestrator(
-    storage, scorer, router, compressionProvider, dependencyAnalyzer, ingester, embeddingProvider
+    storage, scorer, router, compressionProvider, dependencyAnalyzer, ingester, embeddingProvider,
+    undefined,
+    publishedReranker()
   );
   return { storage, pipeline, close: () => pipeline.close() };
 }
