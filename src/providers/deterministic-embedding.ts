@@ -18,17 +18,54 @@ function normalize(text: string): string {
 
 /** Compute cosine similarity between two vectors */
 export function cosineSimilarity(a: number[], b: number[]): number {
-  if (a.length !== b.length || a.length === 0) return 0;
+  const n = a.length;
+  if (n !== b.length || n === 0) return 0;
   let dot = 0;
   let normA = 0;
   let normB = 0;
-  for (let i = 0; i < a.length; i++) {
+  for (let i = 0; i < n; i++) {
     dot += a[i] * b[i];
     normA += a[i] * a[i];
     normB += b[i] * b[i];
   }
-  const denom = Math.sqrt(normA) * Math.sqrt(normB);
-  return denom === 0 ? 0 : dot / denom;
+  if (normA >= 1e-150 && normA <= 1e150 &&
+      normB >= 1e-150 && normB <= 1e150) {
+    const result = dot / (Math.sqrt(normA) * Math.sqrt(normB));
+    return Math.max(-1, Math.min(1, result));
+  }
+  let scaleA = 0;
+  let scaleB = 0;
+  for (let i = 0; i < n; i++) {
+    const x = Math.abs(a[i]);
+    const y = Math.abs(b[i]);
+    if (x > scaleA) scaleA = x;
+    if (y > scaleB) scaleB = y;
+  }
+  if (scaleA === 0 || scaleB === 0) return 0;
+  dot = 0;
+  normA = 0;
+  normB = 0;
+  let correctionDot = 0;
+  let correctionA = 0;
+  let correctionB = 0;
+  for (let i = 0; i < n; i++) {
+    const x = a[i] / scaleA;
+    const y = b[i] / scaleB;
+    const termDot = x * y - correctionDot;
+    const nextDot = dot + termDot;
+    correctionDot = (nextDot - dot) - termDot;
+    dot = nextDot;
+    const termA = x * x - correctionA;
+    const nextA = normA + termA;
+    correctionA = (nextA - normA) - termA;
+    normA = nextA;
+    const termB = y * y - correctionB;
+    const nextB = normB + termB;
+    correctionB = (nextB - normB) - termB;
+    normB = nextB;
+  }
+  const result = (dot / Math.sqrt(normA)) / Math.sqrt(normB);
+  return Math.max(-1, Math.min(1, result));
 }
 
 export class DeterministicEmbeddingProvider implements EmbeddingProvider {
