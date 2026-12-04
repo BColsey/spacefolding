@@ -22,7 +22,7 @@
 
 | Claim | Manifest | Status | Verdict | One-line |
 |---|---|---|---|---|
-| Reranker reliability | `benchmarks/claims/reranker-reliability.json` (`2026-06-reranker-reliability`) | candidate | **pending** | Originally selected as Paper #2; superseded by the compression claim; never run. |
+| Reranker reliability | `benchmarks/claims/reranker-reliability.json` (`2026-06-reranker-reliability`) | candidate | **pending** | Originally selected as Paper #2; superseded by the compression claim; the cross-encoder arm has never been run. Production note (2026-12-04): the default keyword-overlap `deterministic` reranker was measured as a **no-op** on the frozen self-corpus (`structural` vs `structural-plain`, 19 + 230 tasks, every metric identical) and is now opt-in via `RERANKER_PROVIDER`. |
 
 ## Historical pilot evidence (not a separate claim)
 

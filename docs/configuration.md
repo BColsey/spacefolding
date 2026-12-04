@@ -22,8 +22,11 @@ Spacefolding is configured with environment variables. The default Docker setup 
 | `EMBEDDING_MODEL` | `Xenova/bge-small-en-v1.5` | HuggingFace model ID for local (transformers.js/ONNX) embeddings. Lightweight general-English fallback. |
 | `GPU_EMBEDDING_MODEL` | `Salesforce/SFR-Embedding-Code-400M_R` | Sentence-transformer model for the `gpu` provider. Defaults to a code-specific model; accepts any sentence-transformers model id. |
 | `GPU_EMBEDDING_DEVICE` | `cuda` | PyTorch device for GPU embeddings. |
+| `GPU_EMBEDDING_SEED` | unset | Best-effort determinism seed (`torch`/`cuda`/`cudnn`) for the `gpu` provider. Narrows but does not eliminate run-to-run variance; publishable numbers need mean ± CI over seeded runs. |
 | `PYTHON_PATH` | `python3` | Python executable for GPU embeddings and LLMLingua. |
 | `PYTHON` | `python3` | Python executable for structural-index subprocesses. |
+| `RERANKER_PROVIDER` | unset (off) | Optional second-stage reranker applied to the top-20 fused candidates: `deterministic` (keyword overlap) or `cross-encoder`. Off by default: the deterministic reranker never reorders the top-20 on the frozen benchmark tasks (249 tasks, every metric identical with and without it) while costing extra chunk reads per query. |
+| `RERANKER_MODEL` | `Xenova/bge-reranker-v2-m3` | Model id for `RERANKER_PROVIDER=cross-encoder`. |
 | `COMPRESSION_PROVIDER` | `deterministic` | `deterministic`, `local`, `llm`, or `llmlingua`. |
 | `COMPRESSION_MODEL` | `Xenova/bge-small-en-v1.5` | Local compression model ID. |
 | `LLM_COMPRESSION_ENDPOINT` | unset | OpenAI-compatible chat completions endpoint. |
@@ -34,11 +37,13 @@ Spacefolding is configured with environment variables. The default Docker setup 
 | `LLMLINGUA_MODEL` | `microsoft/llmlingua-2-xlm-roberta-large-meetingbank` | LLMLingua model ID. |
 | `LLMLINGUA_USE_V2` | `true` | Use LLMLingua-2 token-classifier mode. Set `false` with a v1 causal-LM `LLMLINGUA_MODEL` for v1-family replication. |
 | `LLMLINGUA_RATE` | `0.5` | Target token compression rate. |
+| `LLMLINGUA_RPC_TIMEOUT_MS` | `300000` | Per-request timeout for the LLMLingua Python sidecar. |
 | `CHUNK_MAX_TOKENS` | `2000` | Max tokens per child chunk. |
 | `CHUNK_OVERLAP_TOKENS` | `200` | Overlap between child chunks. |
 | `CHUNK_STRATEGY` | `auto` | `auto`, `recursive`, `code`, or `markdown`. |
 | `CHUNK_TREE_SITTER` | unset | Set to `1` for tree-sitter-backed code chunking when available. |
 | `SPACEFOLDING_DISABLE_AST_SUBPROCESS` | unset | Set to `1` to disable AST subprocess indexing. |
+| `SF_SESSION_START_MAX_FILES` | `20000` | Projects larger than this skip bulk auto-indexing in the `session-start` hook; run `spacefolding ingest-project .` manually. |
 | `WEB_PORT` | `0` | Web UI port. `0` disables the web UI. |
 | `WEB_HOST` | `127.0.0.1` | Web UI bind address. Non-loopback binding requires `SF_HTTP_TOKEN`. |
 | `SPACEFOLDING_BIND_HOST` | `127.0.0.1` in Compose | Host interface for Docker-published ports. Set `0.0.0.0` only when you intentionally want LAN exposure. |

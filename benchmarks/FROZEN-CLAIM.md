@@ -6,6 +6,14 @@
 > commit-derived tasks per repo, paired-bootstrap 95% CIs (2000+ resamples,
 > `GPU_EMBEDDING_SEED=42`). Reproduce via [`GPU-REPRODUCTION.md`](./GPU-REPRODUCTION.md).
 
+> **Configuration note (2026-12-04).** The table below was produced with the
+> keyword-overlap `deterministic` reranker installed as the production default.
+> That reranker has since been measured as a no-op on the frozen self-corpus and
+> made opt-in, so `structural` here now means "no reranker". A GPU-regime A/B
+> (`structural` vs `structural-plain` vs `structural-rerank-deterministic`, same
+> model/seed/depth) is in progress; until it confirms the numbers are unchanged,
+> treat this table as the `structural-rerank-deterministic` configuration.
+
 ## The claim
 
 A local-first hybrid (the `structural` strategy, recalibrated RRF fusion

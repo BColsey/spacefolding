@@ -23,6 +23,11 @@ export class SQLiteRepository {
   private db: Database.Database;
   private vectorIndex: VectorIndex | null = null;
   private vectorDataVersion = -1;
+  // searchByVector's compatibility scan joins every chunk against its embedding,
+  // so it is cached per (model, dimensions, data_version) and reset by local writes
+  // instead of running O(chunks) work on every query.
+  private embeddingCompatCheck: { model: string; dimensions: number; dataVersion: number } | null = null;
+  private vectorCompatScans = 0;
 
   constructor(dbPath: string = './data/spacefolding.db') {
     mkdirSync(dirname(dbPath), { recursive: true });
@@ -136,6 +141,8 @@ export class SQLiteRepository {
       this.deleteEmbedding(chunk.id);
       this.deleteCodeStructure(chunk.id);
     }
+    // A chunk stored without an embedding makes the index incomplete until backfilled.
+    this.embeddingCompatCheck = null;
   }
 
   getChunk(id: string): ContextChunk | null {
@@ -199,6 +206,7 @@ export class SQLiteRepository {
     this.deleteEmbedding(id);
     this.db.prepare('DELETE FROM chunks WHERE id = ?').run(id);
     this.removeAllDependenciesForChunk(id);
+    this.embeddingCompatCheck = null;
   }
 
   storeDependency(link: DependencyLink): void {
@@ -623,9 +631,11 @@ export class SQLiteRepository {
           this.invalidatePersistedVectorIndex();
         }
       })();
+      this.embeddingCompatCheck = null;
     } catch (error) {
       this.vectorIndex = null;
       this.vectorDataVersion = -1;
+      this.embeddingCompatCheck = null;
       throw error;
     }
   }
@@ -636,6 +646,7 @@ export class SQLiteRepository {
       if (this.vectorIndex) this.vectorIndex.remove(chunkId);
       else this.invalidatePersistedVectorIndex();
     })();
+    this.embeddingCompatCheck = null;
   }
 
   getEmbedding(chunkId: string): { embedding: number[]; model: string } | null {
@@ -650,16 +661,23 @@ export class SQLiteRepository {
   /** Vector similarity search via the ANN index (sqlite-vec, or in-memory brute-force initialized by initVectorIndex). */
   searchByVector(queryEmbedding: number[], topK: number = 50, model?: string): { chunkId: string; score: number }[] {
     if (queryEmbedding.length === 0) return [];
-    if (model !== undefined) {
-      const incompatible = this.db.prepare(`
-        SELECT 1 FROM chunks c LEFT JOIN chunk_embeddings e ON e.chunkId = c.id
-        WHERE (e.chunkId IS NULL AND COALESCE(json_extract(c.metadata, '$.split'), 0) != 1)
-           OR (e.chunkId IS NOT NULL AND (e.model != ? OR e.dimensions != ?))
-        LIMIT 1
-      `).get(model, queryEmbedding.length);
-      if (incompatible) throw new Error('Vector index is incompatible or incomplete; run backfill-embeddings with the current provider/model before vector search.');
-    }
     const dataVersion = this.db.pragma('data_version', { simple: true }) as number;
+    if (model !== undefined) {
+      const cached = this.embeddingCompatCheck;
+      // Re-scan only when the model/dimensions change or any connection wrote since
+      // the last scan (local mutators null the cache; other processes bump data_version).
+      if (!cached || cached.model !== model || cached.dimensions !== queryEmbedding.length || cached.dataVersion !== dataVersion) {
+        this.vectorCompatScans += 1;
+        const incompatible = this.db.prepare(`
+          SELECT 1 FROM chunks c LEFT JOIN chunk_embeddings e ON e.chunkId = c.id
+          WHERE (e.chunkId IS NULL AND COALESCE(json_extract(c.metadata, '$.split'), 0) != 1)
+             OR (e.chunkId IS NOT NULL AND (e.model != ? OR e.dimensions != ?))
+          LIMIT 1
+        `).get(model, queryEmbedding.length);
+        if (incompatible) throw new Error('Vector index is incompatible or incomplete; run backfill-embeddings with the current provider/model before vector search.');
+        this.embeddingCompatCheck = { model, dimensions: queryEmbedding.length, dataVersion };
+      }
+    }
     if (!this.vectorIndex || this.vectorIndex.dimensions() !== queryEmbedding.length || dataVersion !== this.vectorDataVersion) {
       this.initVectorIndex(queryEmbedding.length);
     }
@@ -706,6 +724,11 @@ export class SQLiteRepository {
     } catch {
       return 0;
     }
+  }
+
+  /** Number of embedding-compatibility scans run by searchByVector on this connection (tests/ops). */
+  getVectorCompatScanCount(): number {
+    return this.vectorCompatScans;
   }
 
   // ── Full-Text Search ───────────────────────────────────────

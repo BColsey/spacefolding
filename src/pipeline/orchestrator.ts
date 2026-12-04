@@ -35,7 +35,6 @@ import {
   createRetrievalSelectionPolicy,
   selectRetrievalCandidates,
 } from '../core/retrieval-policy.js';
-import { DeterministicRerankerProvider } from '../providers/deterministic-reranker.js';
 import { StructuralIndexer, isSupportedCodeLanguage } from '../providers/structural-indexer.js';
 
 export interface ProjectIngestOptions {
@@ -89,9 +88,10 @@ export class PipelineOrchestrator {
   ) {
     this.embeddingModel = embeddingIdentity(embeddingProvider, embeddingModel ?? defaultEmbeddingModelForProvider(embeddingProvider));
     this.structuralIndexer = new StructuralIndexer();
-    const effectiveReranker = reranker === undefined
-      ? new DeterministicRerankerProvider()
-      : reranker;
+    // Opt-in: the default keyword-overlap reranker measurably never reorders the
+    // top-20 on the frozen self-corpus (249 tasks, all metrics identical) and
+    // costs 20 chunk reads per query; see CHANGELOG and docs/configuration.md.
+    const effectiveReranker = reranker ?? null;
     this.retriever = new HybridRetriever(storage, embeddingProvider ?? {
       embed: async () => [],
       embedBatch: async () => [],

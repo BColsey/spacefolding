@@ -5,6 +5,19 @@ All notable changes to Spacefolding are documented here. This project adheres to
 
 ## [Unreleased]
 
+### Retrieval hot path and default reranker (2026-12-04)
+
+- The keyword-overlap reranker is no longer installed by default. Measured on the
+  frozen self-corpus with the harness's existing arms (`structural` vs
+  `structural-plain`, depth 200): 19 and 230 tasks, every metric bit-identical,
+  top-1 identical in 249/249, so the default only added per-query work. Set
+  `RERANKER_PROVIDER=deterministic` or `cross-encoder` to opt back in; the
+  benchmark's `production-default` now mirrors this.
+- `searchByVector` runs its embedding-compatibility scan once per model,
+  dimensions, and database data version instead of on every query. Local writes
+  reset it; the scan cost was ~16 ms/query at 10k chunks and ~89 ms at 50k.
+- Documented `RERANKER_PROVIDER`, `RERANKER_MODEL`, `GPU_EMBEDDING_SEED`,
+  `LLMLINGUA_RPC_TIMEOUT_MS`, and `SF_SESSION_START_MAX_FILES`.
 ### Roadmap consolidation (2026-09-09)
 
 - Consolidated project priorities and evidence gates in [docs/ROADMAP.md](docs/ROADMAP.md).

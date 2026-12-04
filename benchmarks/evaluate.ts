@@ -1915,8 +1915,9 @@ async function createEvaluationRuntime(dbPath: string): Promise<BenchmarkRuntime
   const scorer = new ContextScorer(DEFAULT_ROUTING_CONFIG, embeddingProvider);
   const router = new ContextRouter(DEFAULT_ROUTING_CONFIG);
   const ingester = new ContextIngester(tokenEstimator);
+  // 'production-default' mirrors the product: no reranker unless one is opted into.
   const pipeline = new PipelineOrchestrator(
-    storage, scorer, router, compressionProvider, dependencyAnalyzer, ingester, embeddingProvider, embeddingModel
+    storage, scorer, router, compressionProvider, dependencyAnalyzer, ingester, embeddingProvider, embeddingModel, null
   );
   const plainPipeline = new PipelineOrchestrator(
     storage, scorer, router, compressionProvider, dependencyAnalyzer, ingester, embeddingProvider, embeddingModel, null

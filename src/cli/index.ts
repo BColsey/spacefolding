@@ -31,7 +31,7 @@ import { formatContextPack } from '../core/context-pack.js';
 import type { EmbeddingProvider, EmbeddingQuality, RetrievalMode, RetrievalStrategy, RerankerProvider } from '../types/index.js';
 import { RETRIEVAL_MODES, RETRIEVAL_STRATEGIES } from '../types/index.js';
 
-type RerankerProviderName = 'cross-encoder' | 'deterministic';
+type RerankerProviderName = 'cross-encoder' | 'deterministic' | 'none';
 type RetrieveOutputFormat = 'summary' | 'pack';
 const VALID_RETRIEVE_OUTPUT_FORMATS: RetrieveOutputFormat[] = ['summary', 'pack'];
 
@@ -171,17 +171,20 @@ export function getEmbeddingProviderName(): EmbeddingQuality {
 
 export function getRerankerProviderName(): RerankerProviderName {
   const provider = process.env.RERANKER_PROVIDER;
-  if (provider === 'cross-encoder') return 'cross-encoder';
-  return 'deterministic';
+  if (provider === 'cross-encoder' || provider === 'deterministic') return provider;
+  // Off unless explicitly requested: the keyword-overlap reranker never reorders
+  // the fused top-20 on the frozen benchmark tasks (all metrics identical).
+  return 'none';
 }
 
-function createRerankerProvider(): RerankerProvider {
+function createRerankerProvider(): RerankerProvider | null {
   if (getRerankerProviderName() === 'cross-encoder') {
     return new CrossEncoderRerankerProvider({
       modelId: process.env.RERANKER_MODEL ?? 'Xenova/bge-reranker-v2-m3',
     });
   }
-  return new DeterministicRerankerProvider();
+  if (getRerankerProviderName() === 'deterministic') return new DeterministicRerankerProvider();
+  return null;
 }
 
 export function getDefaultEmbeddingModel(providerName: EmbeddingQuality = getEmbeddingProviderName()): string {
