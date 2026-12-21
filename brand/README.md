@@ -53,7 +53,7 @@ The logo is a living cloud of about 9,000 points: a square sheet, densest along 
 | `icon.svg` | The app icon recipe: the fold as a dashed starlight path, a dashed accent orbit and the core glow on the tile square. | The favicon, the app icon, the avatar. |
 | `spacefolding.html` | The brand sheet, the fourth in the Nebnet system. | Seeing every size and colour at once. Open it from disk. |
 
-Every PNG in `logo/png/` was rendered from `logo/spacefolding-logo.js` by `render.mjs`, so they all match the living logo. They show the engine's still frame (5 seconds in), with the fold lifted.
+`render.mjs` renders app icons from `icon.svg` and the larger marks from `logo/spacefolding-logo.js` at 5 seconds, with the fold lifted.
 
 The wordmark is drawn as lines, not set in a font, so it looks the same everywhere. The letters s, p, a, c, f, g and i are new, drawn on the family's 14-unit pitch with 5-unit bowls; e, o, l, d and n are Nebnet's and Keyhole's paths. The "a tool by" in the lockup is text, set in Figtree, then Inter, then the system font.
 
@@ -61,7 +61,7 @@ Rules:
 
 - **Use the files as they are.** Scale the whole mark. Do not crop the orbit, recolour single parts, add an outline or a drop shadow, or put it in a frame other than the app-icon square.
 - **Dark backgrounds.** The points are lit and add up where they overlap. On light backgrounds they disappear.
-- **Small sizes.** At 64 px the sheet and its fold read. At 32 px it is a lit sheet with one bright corner. At 16 px it is a lit disc with a glow. That is accepted.
+- **Small sizes.** Use the supplied icon. At 24 px and below its outlines become continuous so the crease stays visible.
 - **One fold, one core.** Do not add a second crease, a second bright point or a grid. The grid and stars of the earlier logo are gone.
 
 ## The living logo
@@ -78,7 +78,7 @@ Rules:
 |---|---|---|
 | `points` | 9000 | Fewer for small canvases: about 1,700 at 88 px, 1,200 at 64 px, 500 at 32 px and 180 at 16 px. |
 | `seed` | 15 | The mark's own point-layout seed. Keep it. |
-| `span` | 76 | 74 to 76 shows the orbit ring. 56 to 60 crops to the sheet, as the app icon does. |
+| `span` | 76 | 74 to 76 shows the orbit ring. 56 to 60 crops to the sheet. |
 | `mode` | `'folding'` | `'mono'` for starlight only, `'nebnet'` for Nebnet's palette. |
 | `bg`, `radius` | none | Fill a background first. With `radius: 0.22` it is an app icon. |
 | `still`, `time` | false, 0 | Draw one frame. `time: 5` is the still the PNGs show, with the fold lifted. |
@@ -165,5 +165,6 @@ What changes from product to product is the figure and the palette. Do not chang
 | Colour tokens | `colour/` |
 | Fonts and their licence | `fonts/` |
 | The handoff for the nebnet.tech website card | `website.json` |
+| Nebnet social preview and profile header | `social/share.png`, `social/banner.png` |
 
 To re-render the stills after changing the mark: `node brand/render.mjs`. It needs a headless Chromium; set `CHROME` to one if it is not at the path in the script. `node brand/render.mjs --check` names any still that no longer matches.

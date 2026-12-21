@@ -1,4 +1,4 @@
-// Renders every PNG in brand/logo/png/ from the living logo, so they match the moving mark exactly.
+// Render the stills from the living logo and the launcher sizes from the responsive app icon.
 // No dependencies: it writes one harness page per still, screenshots each with the headless Chromium
 // shell, and packs favicon.ico itself (16/32/48 px PNG entries). The stills are the engine's
 // reduced-motion frame (t = 5 s): the fold lifted, the orbit as the brand sheet shows it.
@@ -19,22 +19,16 @@ const brand = NodePath.resolve(import.meta.dirname);
 const pngDir = NodePath.join(brand, 'logo', 'png');
 const engine = NodePath.join(brand, 'logo', 'spacefolding-logo.js');
 const tokens = JSON.parse(NodeFS.readFileSync(NodePath.join(brand, 'colour', 'tokens.json'), 'utf8'));
-const FIELD = tokens.field.value, TILE = tokens.tile.value;
+const FIELD = tokens.field.value;
 
 const CHROME = process.env.CHROME
   || '/home/ben/.cache/ms-playwright/chromium_headless_shell-1254/chrome-headless-shell-linux64/chrome-headless-shell';
 
-// The app icon is the mark cropped to the sheet (span 60) on the tile, full bleed. Point counts follow
-// the brand sheet's recipe for the sizes it names (64 px 1,200; 88 px 1,700; 32 px 500; 16 px 180) and
-// step towards the hero's 9,000 as the icon grows, so small sizes stay dense enough to read.
-const ICON_N = { 16: 180, 32: 500, 48: 800, 64: 1200, 128: 2400, 180: 3300, 192: 3500, 256: 4600, 512: 9000, 1024: 9000 };
-const RADIUS = 22 / 96;
-
-const stills = [];
-for (const size of Object.keys(ICON_N).map(Number)) {
-  stills.push({ file: `app-icon-${size}.png`, px: size, points: ICON_N[size], span: 60, bg: TILE });
-}
-stills.push({ file: 'app-icon-rounded-512.png', px: 512, points: 9000, span: 60, bg: TILE, radius: RADIUS });
+const icon = NodeFS.readFileSync(NodePath.join(brand, 'icon.svg'), 'utf8');
+const stills = [16, 32, 48, 64, 128, 180, 192, 256, 512, 1024].map((px) => ({
+  file: `app-icon-${px}.png`, px, icon: true,
+}));
+stills.push({ file: 'app-icon-rounded-512.png', px: 512, icon: true, rounded: true });
 for (const size of [512, 1024, 2048]) {
   stills.push({ file: `mark-${size}.png`, px: size, points: 9000, span: 76, bg: FIELD });
 }
@@ -47,11 +41,15 @@ const page = (s) => `<!doctype html><html><head><meta charset="utf-8"><style>htm
 <script src="file://${engine}"></script>
 <script>SpaceFoldingLogo.mount(document.querySelector('canvas'), ${JSON.stringify({
   points: s.points, span: s.span, seed: 15, still: true, time: 5, pixels: s.px,
-  mode: s.mode || 'folding', bg: s.bg || '', radius: s.radius || 0 })});</script></body></html>`;
+  mode: s.mode || 'folding', bg: s.bg || '' })});</script></body></html>`;
 
 const shot = (s, work) => {
   const html = NodePath.join(work, s.file.replace('.png', '.html'));
-  NodeFS.writeFileSync(html, page(s));
+  // The platform masks full-bleed launchers. Only the standalone web tile needs rounded corners.
+  const tile = s.rounded ? icon : icon.replace('rx="22"', 'rx="0"');
+  NodeFS.writeFileSync(html, s.icon
+    ? `<!doctype html><body style="margin:0;background:transparent">${tile}</body>`
+    : page(s));
   const out = NodePath.join(work, s.file);
   const r = spawnSync(CHROME, ['--headless', '--no-sandbox', '--disable-gpu', '--hide-scrollbars', '--default-background-color=00000000',
     `--window-size=${s.px},${s.px}`, '--virtual-time-budget=4000', `--screenshot=${out}`, `file://${html}`],
