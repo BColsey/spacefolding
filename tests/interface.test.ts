@@ -281,7 +281,7 @@ describe('CLI interface', () => {
     process.env.EMBEDDING_PROVIDER = 'deterministic';
     const originalIngestRoots = process.env.SF_INGEST_ROOTS;
     process.env.SF_INGEST_ROOTS = dir;
-    writeFileSync(sourcePath, 'export function cliContextPackTarget() { return "pack"; }');
+    writeFileSync(sourcePath, '// before target\n'.repeat(60) + 'export function cliContextPackTarget() { return "pack"; }');
 
     const log = vi.spyOn(console, 'log').mockImplementation(() => {});
 
@@ -312,6 +312,18 @@ describe('CLI interface', () => {
       expect(output).toContain('Query: where is cliContextPackTarget');
       expect(output).toContain('pack-target.ts');
       expect(output).toContain('export function cliContextPackTarget()');
+
+      log.mockClear();
+      await buildCLI().exitOverride().parseAsync([
+        '--db', dbPath, 'retrieve', '--query', 'cliContextPackTarget', '--strategy', 'text',
+        '--format', 'pack', '--max-tokens', '40',
+      ], { from: 'user' });
+      const tight = log.mock.calls.map(call => call.join(' ')).join('\n');
+      expect(tight).toContain('pack-target.ts [compressed]');
+      expect(tight).toContain('Original chunk:');
+      expect(tight).toContain('~~~typescript\n[…]\n');
+      expect(tight).toContain('export function cliContextPackTarget()');
+      expect(tight).toContain('Sources: fts');
     } finally {
       if (originalEmbeddingProvider === undefined) {
         delete process.env.EMBEDDING_PROVIDER;
@@ -807,6 +819,26 @@ describe('Web inspector interface', () => {
     expect(result.droppedCount).toBe(result.dropped.length);
     expect(Array.isArray(result.dropped)).toBe(true);
     expect(Array.isArray(result.compressedSummaries)).toBe(true);
+  });
+
+  it('serves the same excerpt, original ID and scores through the inspector and MCP', async () => {
+    const { pipeline } = createWebFixture();
+    const source = '// padding\n'.repeat(80) + 'export function issueSession() { return "<tag>"; }';
+    const original = await pipeline.ingest('file', source, 'code', 'src/session.ts');
+    const response = await requestWeb(pipeline, '/api/retrieve?query=issueSession&strategy=text&maxTokens=40');
+    expect(response.status).toBe(200);
+    const web = response.json<{ chunks: Array<{text: string}>; totalTokens: number }>();
+    const mcp = await callMcpTool<typeof web>(pipeline, 'retrieve_context', {
+      query: 'issueSession', strategy: 'text', maxTokens: 40,
+    });
+    expect(web.chunks).toEqual(mcp.chunks);
+    expect(web.chunks).toMatchObject([{
+      id: original.id + '__compressed', compressedFrom: original.id, tier: 'compressed',
+      retrievalSources: ['fts'], text: expect.stringContaining('issueSession() { return "<tag>"; }'),
+    }]);
+    expect(web.totalTokens).toBe(estimateTokens(web.chunks[0].text));
+    expect(web.totalTokens).toBeLessThanOrEqual(40);
+    expect((await requestWeb(pipeline, '/api/chunks')).json()).toMatchObject([{ id: original.id, text: source }]);
   });
 
   it('passes retrieval strategy and candidate controls from retrieve endpoint', async () => {

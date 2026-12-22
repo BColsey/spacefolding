@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
+import { Script } from 'node:vm';
 import { createWebRequestHandler } from '../src/web/server.js';
 import type { PipelineOrchestrator } from '../src/pipeline/orchestrator.js';
 
@@ -76,6 +77,13 @@ describe('createWebRequestHandler', () => {
     expect(status).toBe(200);
     expect(raw).toContain('<html');
     expect(raw).toContain('Spacefolding Inspector');
+    // TypeScript does not parse the program inside the HTML template.
+    const script = raw!.match(/<script>([\s\S]+?)<\/script>/)?.[1];
+    expect(script).toBeTruthy();
+    expect(() => new Script(script!)).not.toThrow();
+    for (const [, id] of script!.matchAll(/byId\('([^']+)'\)/g)) {
+      expect(raw).toContain(`id="${id}"`);
+    }
   });
 
   it('returns all chunks at /api/chunks', async () => {
