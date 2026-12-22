@@ -1,4 +1,5 @@
 import { StructuralIndexer } from '../providers/structural-indexer.js';
+import { characterBudget } from '../providers/token-estimator.js';
 
 /** Tracks lazy initialization state across calls. */
 let indexerInstance: StructuralIndexer | null = null;
@@ -106,6 +107,7 @@ export function buildChunksFromSymbolRanges(
   const lines = text.split('\n');
   const importEnd = findImportEnd(lines);
   const importBlock = lines.slice(0, importEnd).join('\n');
+  if (tokenEstimator(codePrefix(importBlock)) > maxTokens / 2) return null;
   const bodyStart = importEnd;
 
   const ranges = buildNonOverlappingRanges(symbols, bodyStart);
@@ -181,7 +183,7 @@ function buildPieces(
     } else {
       // Oversized symbol: split it by lines
       const subPieces = splitOversizedRange(lines, range.start, range.end, maxTokens, tokenEstimator);
-      pieces.push(...subPieces);
+      for (const subPiece of subPieces) pieces.push(subPiece);
     }
 
     pos = range.end;
@@ -270,7 +272,7 @@ function packPiecesWithPrefix(
       continue;
     }
 
-    chunks.push(...splitOversizedPiece(piece, importBlock, maxTokens, tokenEstimator));
+    for (const part of splitOversizedPiece(piece, importBlock, maxTokens, tokenEstimator)) chunks.push(part);
   }
 
   flushCurrent();
@@ -320,7 +322,7 @@ function splitTextByLines(
       continue;
     }
 
-    chunks.push(...splitLongLine(line, maxTokens, tokenEstimator));
+    for (const part of splitLongLine(line, maxTokens, tokenEstimator)) chunks.push(part);
   }
 
   flushCurrent();
@@ -336,9 +338,12 @@ function splitLongLine(
   let start = 0;
 
   while (start < line.length) {
-    let end = Math.min(line.length, start + Math.max(1, maxTokens * 4));
+    let end = Math.min(line.length, start + Math.max(1, characterBudget(maxTokens)));
     while (end > start + 1 && tokenEstimator(line.slice(start, end)) > maxTokens) {
       end--;
+    }
+    if (end < line.length && /[\uDC00-\uDFFF]/.test(line[end])) {
+      end += end === start + 1 ? 1 : -1;
     }
     chunks.push(line.slice(start, end));
     start = end;
@@ -370,12 +375,16 @@ export function applyOverlap(
     let chunk = chunks[i];
     if (i > 0) {
       const prev = chunks[i - 1];
-      const overlapChars = overlapTokens * 4;
-      const overlap = prev.slice(-overlapChars);
-      const lastNewline = overlap.indexOf('\n');
-      const trimmedOverlap = lastNewline >= 0 ? overlap.slice(lastNewline + 1) : overlap;
+      const overlapChars = characterBudget(overlapTokens);
+      let start = Math.max(0, prev.length - overlapChars);
+      if (start > 0 && prev[start - 1] !== '\n') {
+        const newline = prev.indexOf('\n', start);
+        if (newline >= 0) start = newline + 1;
+        else if (/[\uDC00-\uDFFF]/.test(prev[start])) start++;
+      }
+      const trimmedOverlap = prev.slice(start).trimEnd();
       if (trimmedOverlap.trim()) {
-        chunk = `[…]\n${trimmedOverlap}${chunk}`;
+        chunk = `[…]\n${trimmedOverlap}\n${chunk}`;
       }
     }
     result.push(chunk);

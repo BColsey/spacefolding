@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { extname, posix } from 'node:path';
+import { isSupportedCodeLanguage } from '../providers/structural-indexer.js';
 import type { ChunkType, ContextChunk } from '../types/index.js';
 import { classifyChunk } from './classifier.js';
 import { maybeSplitAsync, DEFAULT_CHUNKING_CONFIG } from './chunker.js';
@@ -112,7 +113,10 @@ export class ContextIngester {
   ): Promise<IngestResult> {
     const normalizedPath = normalizeContextPath(filePath);
     const lang = normalizeLanguage(language) ?? inferLanguageFromPath(normalizedPath);
-    const type = overrideType ?? (classifyChunk(content, 'file') as ChunkType);
+    // A complete Rust function or a Python constants module may have none
+    // of the generic keywords. Preserve explicit types and detected logs/diffs.
+    const detected = overrideType ?? classifyChunk(content, 'file');
+    const type = !overrideType && detected === 'fact' && isSupportedCodeLanguage(lang) ? 'code' : detected;
     const tokensEstimate = this.tokenEstimator(content);
     const split = await maybeSplitAsync(content, tokensEstimate, this.chunkingConfig, this.tokenEstimator, {
       source: 'file',

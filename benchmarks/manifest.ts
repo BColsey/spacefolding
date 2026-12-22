@@ -58,8 +58,8 @@ export function resolveIndexingConfiguration(env: NodeJS.ProcessEnv = process.en
       hfHome: env.HF_HOME ?? null, hfHubCache: env.HF_HUB_CACHE ?? env.HUGGINGFACE_HUB_CACHE ?? null,
       pythonPath: env.PYTHONPATH ?? null },
     chunking: {
-      maxTokens: parseInt(env.CHUNK_MAX_TOKENS ?? '2000', 10),
-      overlapTokens: parseInt(env.CHUNK_OVERLAP_TOKENS ?? '200', 10),
+      maxTokens: Number(env.CHUNK_MAX_TOKENS ?? 2000),
+      overlapTokens: Number(env.CHUNK_OVERLAP_TOKENS ?? 200),
       strategy: env.CHUNK_STRATEGY ?? 'auto',
       treeSitter: env.CHUNK_TREE_SITTER ?? null,
     },
