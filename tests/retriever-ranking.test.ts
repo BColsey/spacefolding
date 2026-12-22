@@ -542,7 +542,7 @@ describe('HybridRetriever structural ranking', () => {
     );
   });
 
-  it('batches structural field lookups during deterministic structural scans', async () => {
+  it.each(['available', 'unsupported'])('batches structural fields when ordered aggregates are %s', async support => {
     const chunks = [
       makeChunk('owner', 'src/domain/target.ts', 900),
       makeChunk('reference', 'src/domain/caller.ts', 900),
@@ -564,6 +564,10 @@ describe('HybridRetriever structural ranking', () => {
       getCodeReferences: vi.fn(baseStorage.getCodeReferences),
       getAllCodeSymbols: vi.fn(baseStorage.getAllCodeSymbols),
       getAllCodeReferences: vi.fn(baseStorage.getAllCodeReferences),
+      referenceTargetsByChunk: vi.fn(() => {
+        if (support === 'unsupported') throw new Error('Unsupported aggregate');
+        return new Map([['reference', ['TargetSymbol', 'TargetSymbol']]]);
+      }),
     };
     const retriever = new HybridRetriever(storage as any, new DeterministicEmbeddingProvider());
 
@@ -573,7 +577,8 @@ describe('HybridRetriever structural ranking', () => {
     });
 
     expect(storage.getAllCodeSymbols).toHaveBeenCalledTimes(1);
-    expect(storage.getAllCodeReferences).toHaveBeenCalledTimes(1);
+    expect(storage.referenceTargetsByChunk).toHaveBeenCalledTimes(1);
+    expect(storage.getAllCodeReferences).toHaveBeenCalledTimes(support === 'available' ? 0 : 1);
     expect(storage.getCodeSymbols).not.toHaveBeenCalled();
     expect(storage.getCodeReferences).not.toHaveBeenCalled();
     expect(results.map((result) => result.chunkId)).toEqual(['owner', 'reference']);

@@ -407,7 +407,7 @@ export class HybridRetriever {
           chunk,
           sparseTerms,
           symbols,
-          prepareReferences(structuralData.referencesFor(chunk.id), referenceFields),
+          prepareReferences(structuralData.referenceTargetsFor(chunk.id), referenceFields),
           strongIdentifiers,
           strongIdentifierCases
         ) : { score: 0, reasons: [] };
@@ -457,7 +457,7 @@ export class HybridRetriever {
 
 interface StructuralDataCache {
   symbolsFor(chunkId: string): CodeSymbol[];
-  referencesFor(chunkId: string): CodeReference[];
+  referenceTargetsFor(chunkId: string): string[];
   allSymbols(): CodeSymbol[];
 }
 
@@ -466,7 +466,7 @@ function createStructuralDataCache(
   warnings: string[]
 ): StructuralDataCache {
   const symbolCache = new Map<string, CodeSymbol[]>();
-  const referenceCache = new Map<string, CodeReference[]>();
+  let referenceCache = new Map<string, string[]>();
   let allSymbolsList: CodeSymbol[] = [];
   let symbolsBatched = false;
   let referencesBatched = false;
@@ -484,7 +484,7 @@ function createStructuralDataCache(
         : null;
       if (symbols) {
         allSymbolsList = symbols;
-        fillStructuralCache(symbolCache, symbols, (symbol) => symbol.chunkId);
+        fillStructuralCache(symbolCache, symbols, (symbol) => symbol);
         symbolsBatched = true;
       }
     } catch {
@@ -495,12 +495,22 @@ function createStructuralDataCache(
   const loadReferencesBatch = () => {
     if (referenceBatchAttempted) return;
     referenceBatchAttempted = true;
+    if (typeof storage.referenceTargetsByChunk === 'function') {
+      try {
+        referenceCache = storage.referenceTargetsByChunk();
+        referencesBatched = true;
+        return;
+      } catch {
+        // Older SQLite builds may lack ordered JSON aggregates. Fall back
+        // to the full batch before trying individual chunks.
+      }
+    }
     try {
       const references = typeof storage.getAllCodeReferences === 'function'
         ? storage.getAllCodeReferences()
         : null;
       if (references) {
-        fillStructuralCache(referenceCache, references, (reference) => reference.chunkId);
+        fillStructuralCache(referenceCache, references, (reference) => reference.target);
         referencesBatched = true;
       }
     } catch {
@@ -521,12 +531,12 @@ function createStructuralDataCache(
       }
       return symbols;
     },
-    referencesFor(chunkId: string): CodeReference[] {
+    referenceTargetsFor(chunkId: string): string[] {
       loadReferencesBatch();
       if (referencesBatched) return referenceCache.get(chunkId) ?? [];
       if (referenceCache.has(chunkId)) return referenceCache.get(chunkId) ?? [];
       if (referenceLookupFailed) return [];
-      const references = safeCodeReferences(storage, chunkId, warnings);
+      const references = safeCodeReferences(storage, chunkId, warnings).map(r => r.target);
       referenceCache.set(chunkId, references);
       if (references.length === 0 && warnings.some((warning) => warning.startsWith('code reference lookup unavailable'))) {
         referenceLookupFailed = true;
@@ -540,19 +550,19 @@ function createStructuralDataCache(
   };
 }
 
-function fillStructuralCache<T>(
-  cache: Map<string, T[]>,
+function fillStructuralCache<T extends { chunkId?: string }, V>(
+  cache: Map<string, V[]>,
   items: T[],
-  getChunkId: (item: T) => string | undefined
+  project: (item: T) => V
 ): void {
   for (const item of items) {
-    const chunkId = getChunkId(item);
+    const { chunkId } = item;
     if (!chunkId) continue;
     const existing = cache.get(chunkId);
     if (existing) {
-      existing.push(item);
+      existing.push(project(item));
     } else {
-      cache.set(chunkId, [item]);
+      cache.set(chunkId, [project(item)]);
     }
   }
 }
@@ -1072,11 +1082,11 @@ interface ReferenceField {
   parts: Set<string>;
 }
 
-function prepareReferences(references: CodeReference[], cache: Map<string, ReferenceField>): ReferenceField[] {
+function prepareReferences(targets: string[], cache: Map<string, ReferenceField>): ReferenceField[] {
   // Reference scoring uses the best match and the first matching reason,
   // so preserve first occurrence order while ignoring repeat calls.
   const fields = new Set<ReferenceField>();
-  for (const { target } of references) {
+  for (const target of targets) {
     let field = cache.get(target);
     if (!field) {
       field = { target, normalized: normalizeSymbolName(target), parts: new Set(splitIdentifier(target).map(normalizeSymbolName)) };

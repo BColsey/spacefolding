@@ -395,6 +395,18 @@ export class SQLiteRepository {
     return rows.map(rowToCodeReference);
   }
 
+  /** @internal Sparse scoring needs only target names. Preserve the order
+   * within each chunk so the first matching explanation stays the same. */
+  referenceTargetsByChunk(): Map<string, string[]> {
+    const rows = this.db.prepare(`
+      SELECT chunkId, json_group_array(target ORDER BY path, startLine, target) AS targets
+      FROM code_references GROUP BY chunkId
+    `).iterate() as Iterable<{ chunkId: string; targets: string }>;
+    const targets = new Map<string, string[]>();
+    for (const row of rows) targets.set(row.chunkId, JSON.parse(row.targets));
+    return targets;
+  }
+
   hasCodeStructure(): boolean {
     const row = this.db
       .prepare('SELECT COUNT(*) as count FROM code_symbols')

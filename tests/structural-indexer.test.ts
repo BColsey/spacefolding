@@ -229,6 +229,38 @@ describe('structural extraction fallback', () => {
 });
 
 describe('structural index repository', () => {
+  it('loads ordered reference names per chunk and reflects replacements and removals', () => {
+    const repo = new SQLiteRepository(':memory:');
+    try {
+      for (const id of ['first', 'second', 'no-references']) {
+        repo.storeChunk({ id, text: id, source: 'file', type: 'code', timestamp: 1,
+          tokensEstimate: 1, childrenIds: [], metadata: {} });
+      }
+      const reference = (target: string, startLine: number, path = 'src/lib.ts') => ({
+        path, target, normalizedTarget: target.toLowerCase(), kind: 'call' as const, startLine,
+        endLine: startLine, metadata: { extra: 'retained' },
+      });
+      repo.storeCodeStructure('first', [], [
+        reference('later', 6), reference('zero', 3), reference('alpha', 3),
+        reference('alpha', 3), reference('quoted "🔑"', 4, 'src/earlier.ts'),
+      ]);
+      repo.storeCodeStructure('second', [], [reference('alpha', 1)]);
+      const targets = repo.referenceTargetsByChunk();
+      expect(targets.get('first')).toEqual(['quoted "🔑"', 'alpha', 'alpha', 'zero', 'later']);
+      expect(targets.has('no-references')).toBe(false);
+      const full = repo.getAllCodeReferences();
+      for (const [id, names] of targets) {
+        expect(names).toEqual(full.filter(r => r.chunkId === id).map(r => r.target));
+      }
+      repo.storeCodeStructure('first', [], [reference('changed', 1)]);
+      repo.deleteChunk('second');
+      expect(repo.referenceTargetsByChunk()).toEqual(new Map([['first', ['changed']]]));
+      expect(repo.getCodeReferences('first')[0].metadata).toEqual({ extra: 'retained' });
+    } finally {
+      repo.close();
+    }
+  });
+
   it('persists, replaces, and cascades code symbols and references', () => {
     const repo = new SQLiteRepository(testDbPath());
     const chunk = {
