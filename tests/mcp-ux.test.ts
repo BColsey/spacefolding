@@ -672,6 +672,44 @@ describe('Q3 response_format (concise/detailed)', () => {
 });
 
 describe('Q3 structuredContent + resource_link surface', () => {
+  it('delivers the same linked source excerpt through both retrieval tools and the Markdown pack', async () => {
+    const { pipeline, dbPath } = createEmptyPipeline();
+    try {
+      const source = 'export function unrelated() {}\n' + '// filler\n'.repeat(100)
+        + 'export function resetCache() { return true; }';
+      const original = await pipeline.ingest('file', source, 'code', 'src/cache.ts', 'typescript');
+      const options = { strategy: 'text', maxTokens: 80 };
+      const query = 'resetCache';
+      const response = await callTool(pipeline, 'retrieve_context', { query, ...options });
+      const parsed = JSON.parse(response.text);
+      expect(parsed.chunks).toHaveLength(1);
+      const [chunk] = parsed.chunks;
+      expect(chunk).toMatchObject({
+        compressedFrom: original.id, tier: 'compressed', retrievalSources: ['fts'], path: original.path,
+      });
+      expect(chunk.text).toContain('export function resetCache()');
+      expect(chunk.text).toMatch(/^\[…\]\n/);
+      expect(parsed.totalTokens).toBe(estimateTokens(chunk.text));
+      expect(parsed.totalTokens).toBeLessThanOrEqual(options.maxTokens);
+      expect(response.structuredContent?.sources).toEqual({ [chunk.id]: ['fts'] });
+      expect(response.structuredContent?.chunks).toMatchObject([{ id: chunk.id, symbol: 'resetCache' }]);
+      expect(response.content.find(item => item.type === 'resource_link')).toMatchObject({
+        uri: 'sf://chunk/' + original.id, name: 'src/cache.ts:resetCache',
+      });
+      const concise = await callTool(pipeline, 'retrieve_context', { query, ...options, response_format: 'concise' });
+      expect(JSON.parse(concise.text).chunks[0].name).toBe('src/cache.ts:resetCache');
+      const composite = await callTool(pipeline, 'get_context_for_task', { task: query, ...options });
+      expect(JSON.parse(composite.text).chunks).toEqual(parsed.chunks);
+      const pack = await callTool(pipeline, 'retrieve_context', { query, ...options, format: 'pack' });
+      expect(pack.text).toContain(chunk.text);
+      expect(pack.text).toContain('Original chunk: `' + original.id + '`');
+      expect(pipeline.getAllChunks().map(c => c.text)).toEqual([source]);
+    } finally {
+      pipeline.close();
+      rmSync(dbPath, { force: true });
+    }
+  });
+
   it('retrieve_context concise returns structuredContent with scores and a resource_link per chunk', async () => {
     const { pipeline, dbPath } = createEmptyPipeline();
     try {

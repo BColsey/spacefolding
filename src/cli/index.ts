@@ -27,6 +27,7 @@ import { exportState, importState } from './commands/export-import.js';
 import { lstatSync, readFileSync } from 'node:fs';
 import { extname } from 'node:path';
 import { formatSourceScoreBreakdown } from '../core/retriever.js';
+import { originalChunkId } from '../core/budget.js';
 import { formatContextPack } from '../core/context-pack.js';
 import type { EmbeddingProvider, EmbeddingQuality, RetrievalMode, RetrievalStrategy, RerankerProvider } from '../types/index.js';
 import { RETRIEVAL_MODES, RETRIEVAL_STRATEGIES } from '../types/index.js';
@@ -564,7 +565,7 @@ export function buildCLI(): Command {
                 : tier === 'compressed'
                   ? chalk.magenta
                   : chalk.blue;
-          const retrieval = retrievalByChunk.get(chunk.id.split('__compressed')[0]);
+          const retrieval = retrievalByChunk.get(originalChunkId(chunk));
           console.log(
             tierColor(`[${tier.toUpperCase()}]`),
             chunk.id.slice(0, 8),

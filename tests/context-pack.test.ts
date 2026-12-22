@@ -19,6 +19,26 @@ function makeChunk(overrides: Partial<ContextChunk> = {}): ContextChunk {
 }
 
 describe('formatContextPack', () => {
+  it('keeps nested fences, whitespace and the original ID inside the right section', () => {
+    const chunk = makeChunk({
+      path: 'src/file.ts\n## false heading',
+      text: '[…]\n~~~~\nreturn 1;  \n', id: 'a__compressed_part__compressed',
+      metadata: { compressedFrom: 'a__compressed_part' },
+    });
+    const pack = formatContextPack({
+      chunks: [chunk], tiers: new Map([[chunk.id, 'compressed']]), query: 'first\n## second',
+      totalTokens: 42, budget: 100, hardBudget: 100, targetBudget: 100, utilization: 0.42,
+      omitted: [], dropped: [], plan: { intent: 'explain', strategy: 'text' },
+      retrieval: [{ chunkId: 'a__compressed_part', score: 1, sources: ['fts'], reasons: [] }],
+      selectionPolicy: { mode: 'focused', effectiveBudget: 100, selectedCandidates: 1, droppedCandidates: 0 },
+    });
+    expect(pack).toContain('~~~~~typescript\n' + chunk.text + '~~~~~\n');
+    expect(pack).toContain('Original chunk: `a__compressed_part`');
+    expect(pack).toContain('Sources: fts');
+    expect(pack).toContain('Query: first ## second');
+    expect(pack).not.toContain('\n## false heading');
+  });
+
   it('formats selected chunks, retrieval reasons, budget metadata, and diagnostics', () => {
     const pack = formatContextPack({
       query: 'where is targetContextPack',

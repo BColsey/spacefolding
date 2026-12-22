@@ -1,4 +1,5 @@
 import type { ContextChunk, ContextTier } from '../types/index.js';
+import { originalChunkId } from './budget.js';
 import { inferLanguageFromPath } from './ingester.js';
 import type { RetrievalResult } from './retriever.js';
 
@@ -40,8 +41,9 @@ export function formatContextPack(input: ContextPackInput): string {
   lines.push('## How To Use This Pack');
   lines.push('');
   lines.push('- Treat selected context as ranked evidence for the query.');
-  lines.push('- Prefer earlier chunks when signals conflict; inspect lower-ranked chunks for supporting detail.');
-  lines.push('- Use omitted and dropped sections as diagnostics, not as required context.');
+  lines.push('- Full chunks come first. Check compressed chunks for relevant source that exceeded the budget.');
+  lines.push('- […] marks clipped context. Token estimates cover chunk content only.');
+  lines.push('- Use omitted and dropped sections as diagnostics.');
   lines.push('');
   lines.push('## Selected Context');
   lines.push('');
@@ -56,10 +58,10 @@ export function formatContextPack(input: ContextPackInput): string {
   const perChunkRetrieval: string[] = [];
 
   input.chunks.forEach((chunk, index) => {
-    const baseChunkId = baseRetrievalId(chunk);
+    const baseChunkId = originalChunkId(chunk);
     const retrieval = retrievalByChunk.get(baseChunkId);
     const tier = input.tiers.get(chunk.id) ?? 'warm';
-    const title = chunk.path ?? chunk.source ?? chunk.type;
+    const title = oneLine(chunk.path ?? chunk.source ?? chunk.type);
     const reasons = retrieval?.reasons.filter((reason) => !reason.startsWith('scores ')).slice(0, 5) ?? [];
 
     lines.push(`### ${index + 1}. ${title} [${tier}]`);
@@ -69,9 +71,14 @@ export function formatContextPack(input: ContextPackInput): string {
     lines.push(`- Type: ${chunk.type}`);
     lines.push(`- Tokens: ${chunk.tokensEstimate}`);
     lines.push('');
-    lines.push(`~~~${languageHint(chunk)}`);
-    lines.push(chunk.text.trimEnd());
-    lines.push('~~~');
+    // A source document may contain its own Markdown fences. Keep those
+    // inside the chunk and preserve trailing whitespace in copied lines.
+    let fenceLength = 3;
+    for (const [run] of chunk.text.matchAll(/~{3,}/g)) fenceLength = Math.max(fenceLength, run.length + 1);
+    const fence = '~'.repeat(fenceLength);
+    lines.push(fence + languageHint(chunk));
+    lines.push(chunk.text.endsWith('\n') ? chunk.text.slice(0, -1) : chunk.text);
+    lines.push(fence);
     lines.push('');
 
     // Volatile per-query retrieval signals -> trailer.
@@ -88,7 +95,7 @@ export function formatContextPack(input: ContextPackInput): string {
   // --- VOLATILE TRAILER ---
   lines.push(QUERY_METADATA_HEADING);
   lines.push('');
-  lines.push(`Query: ${input.query}`);
+  lines.push(`Query: ${oneLine(input.query)}`);
   lines.push(
     `Intent: ${input.plan.intent} | Strategy: ${input.plan.strategy} | Mode: ${input.selectionPolicy.mode}`
   );
@@ -134,12 +141,6 @@ export function formatContextPack(input: ContextPackInput): string {
   return lines.join('\n').trimEnd() + '\n';
 }
 
-function baseRetrievalId(chunk: ContextChunk): string {
-  const compressedFrom = chunk.metadata?.compressedFrom;
-  if (typeof compressedFrom === 'string' && compressedFrom.length > 0) return compressedFrom;
-  return chunk.id.endsWith('__compressed') ? chunk.id.slice(0, -'__compressed'.length) : chunk.id;
-}
-
 function languageHint(chunk: ContextChunk): string {
   const candidate = chunk.language ?? (chunk.path ? inferLanguageFromPath(chunk.path) : undefined);
   if (!candidate) return '';
@@ -167,5 +168,5 @@ function oneLine(value: string): string {
 }
 
 function safeInlineCode(value: string): string {
-  return value.replace(/`/g, "'");
+  return oneLine(value).replace(/`/g, "'");
 }

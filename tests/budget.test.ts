@@ -160,13 +160,29 @@ describe('fillBudget', () => {
       hotChunkIds: new Set(['hot-big']),
     });
 
-    // hot-big is omitted in phase 1 (exceeds budget), then in phase 2 it is NOT in `included`
-    // so it gets another omission for 'exceeds remaining budget' (since it's not in included set)
     expect(result.selected).toHaveLength(1);
     expect(result.selected[0].id).toBe('normal-1');
-    // hot-big is omitted twice: once in hot phase, once in normal phase
-    expect(result.omitted.length).toBeGreaterThanOrEqual(1);
-    expect(result.omitted[0].reason).toBe('hot but exceeds budget');
+    expect(result.omitted).toEqual([
+      { chunkId: 'hot-big', tokensEstimate: 500, reason: 'hot but exceeds budget' },
+    ]);
+  });
+
+  it('charges repeated candidates once and never summarizes an explicitly protected hot chunk', async () => {
+    const ranked = ['hot', 'hot', 'big', 'big', 'small', 'small'].map(id => makeResult(id, 1));
+    const chunks = buildChunksMap([
+      makeChunk({ id: 'hot', tokensEstimate: 20 }),
+      makeChunk({ id: 'big', tokensEstimate: 100 }),
+      makeChunk({ id: 'small', tokensEstimate: 10 }),
+    ]);
+    const result = fillBudget(ranked, chunks, 50, { hotChunkIds: new Set(['hot', 'big']) });
+    expect(result.selected.map(c => c.id)).toEqual(['hot', 'small']);
+    expect(result.totalTokens).toBe(30);
+    expect(result.omitted).toHaveLength(1);
+    await compressOmitted(result, ranked, chunks, {
+      estimateCompressed: () => 1,
+      compress: async () => { throw new Error('Unexpected hot compression'); },
+    });
+    expect(result.compressed).toHaveLength(0);
   });
 
   it('skips results whose chunkId is not in the chunks map', () => {
@@ -219,6 +235,31 @@ describe('fillBudget', () => {
 });
 
 describe('compressOmitted', () => {
+  it('uses the first rank for an omitted candidate that appears again at a lower score', async () => {
+    const ranked = [makeResult('a', 1), makeResult('b', 0.8), makeResult('a', 0.1)];
+    const chunks = buildChunksMap(['a', 'b'].map(id => makeChunk({ id, tokensEstimate: 200 })));
+    const result = fillBudget(ranked, chunks, 50);
+    await compressOmitted(result, ranked, chunks, {
+      maxCompress: 1,
+      estimateCompressed: () => 10,
+      compress: async id => ({ summary: id, tokensEstimate: 1 }),
+    });
+    expect(result.compressed.map(c => c.chunkId)).toEqual(['a']);
+  });
+
+  it.each([0, -1, 0.5, NaN, Infinity])('rejects invalid costs (%s) without touching the selection', async tokensEstimate => {
+    const ranked = [makeResult('a', 1)];
+    const chunks = buildChunksMap([makeChunk({ id: 'a', tokensEstimate: 200 })]);
+    const result = fillBudget(ranked, chunks, 50);
+    await compressOmitted(result, ranked, chunks, {
+      estimateCompressed: () => 10,
+      compress: async () => ({ summary: 'content', tokensEstimate }),
+    });
+    expect(result.totalTokens).toBe(0);
+    expect(result.selected).toHaveLength(0);
+    expect(result.omitted).toHaveLength(1);
+  });
+
   it('only compresses chunks with "exceeds remaining budget" reason', async () => {
     const chunk1 = makeChunk({ id: 'a', tokensEstimate: 30 });
     const chunk2 = makeChunk({ id: 'b', tokensEstimate: 30 });

@@ -7,6 +7,7 @@ import {
 import type { PipelineOrchestrator } from '../pipeline/orchestrator.js';
 import type { RetrievalMode, RetrievalStrategy } from '../types/index.js';
 import { RETRIEVAL_MODES, RETRIEVAL_STRATEGIES } from '../types/index.js';
+import { originalChunkId } from '../core/budget.js';
 import { formatContextPack } from '../core/context-pack.js';
 import { createIngestPolicy } from '../security/ingest-policy.js';
 import { owningProjectRoot } from '../core/watch-paths.js';
@@ -699,11 +700,11 @@ export function createMCPServer(pipeline: PipelineOrchestrator): Server {
               reasons: scored.reasons,
             };
           }
-          const body = { ...buildRetrieveResponseBody(result), ...folded };
-          const { structuredContent, resourceLinks } = buildStructuredSurface(result, pipeline);
+          const { entries, structuredContent, resourceLinks } = buildStructuredSurface(result, pipeline);
           if (responseFormat === 'concise') {
-            return jsonResponseStructured(buildConciseText(result, pipeline), structuredContent, resourceLinks);
+            return jsonResponseStructured(buildConciseText(result, entries), structuredContent, resourceLinks);
           }
+          const body = { ...buildRetrieveResponseBody(result, entries), ...folded };
           return jsonResponseStructured(body, structuredContent, resourceLinks);
         }
 
@@ -874,8 +875,8 @@ export function createMCPServer(pipeline: PipelineOrchestrator): Server {
           // it mirrors retrieve_context's response richness (omitted/dropped/
           // compressed diagnostics + per-chunk retrievalSources/Scores/Reasons)
           // via the shared buildRetrieveResponseBody helper, then adds `task`.
-          const { structuredContent: sc, resourceLinks: rl } = buildStructuredSurface(result, pipeline);
-          return jsonResponseStructured({ task, ...buildRetrieveResponseBody(result) }, sc, rl);
+          const { entries, structuredContent, resourceLinks } = buildStructuredSurface(result, pipeline);
+          return jsonResponseStructured({ task, ...buildRetrieveResponseBody(result, entries) }, structuredContent, resourceLinks);
         }
 
         default:
@@ -909,24 +910,17 @@ function errorResponse(message: string) {
   };
 }
 
-function chunkDisplayName(
-  chunk: { id: string; path?: string; source: string; type: string },
-  symbols: Array<{ name: string }>
-): string {
-  const loc = chunk.path ?? chunk.source;
-  if (symbols.length > 0) return `${loc}:${symbols[0]!.name}`;
-  return loc || chunk.type;
-}
-
-function buildStructuredSurface(
-  result: RetrieveResult,
-  pipeline: PipelineOrchestrator
-): { structuredContent: Record<string, unknown>; resourceLinks: Array<Record<string, unknown>> } {
-  const entries = result.chunks.map((c) => {
-    const baseId = c.id.split('__compressed')[0];
-    const retrieval = result.retrieval.find((r) => r.chunkId === baseId);
-    const symbols = pipeline.getSymbolsForChunk(c.id);
-    return { chunk: c, retrieval, symbols, name: chunkDisplayName(c, symbols), tier: result.tiers.get(c.id) ?? 'warm' };
+function buildStructuredSurface(result: RetrieveResult, pipeline: PipelineOrchestrator) {
+  const byId = new Map(result.retrieval.map(r => [r.chunkId, r]));
+  const entries = result.chunks.map(chunk => {
+    const sourceId = originalChunkId(chunk);
+    const symbols = pipeline.getSymbolsForChunk(sourceId);
+    // The first declaration in an oversized chunk can be outside its excerpt.
+    const symbol = sourceId === chunk.id ? symbols[0]
+      : symbols.find(s => s.signature && chunk.text.includes(s.signature));
+    const location = chunk.path ?? chunk.source;
+    const name = symbol ? `${location}:${symbol.name}` : location || chunk.type;
+    return { chunk, sourceId, retrieval: byId.get(sourceId), symbol, name, tier: result.tiers.get(chunk.id) ?? 'warm' };
   });
   const scores: Record<string, unknown> = {};
   const sources: Record<string, unknown> = {};
@@ -937,26 +931,28 @@ function buildStructuredSurface(
   const structuredContent = {
     scores,
     sources,
-    chunks: entries.map((e) => ({ id: e.chunk.id, path: e.chunk.path, symbol: e.symbols[0]?.name ?? null, tier: e.tier, tokens: e.chunk.tokensEstimate })),
+    chunks: entries.map((e) => ({ id: e.chunk.id, path: e.chunk.path, symbol: e.symbol?.name ?? null, tier: e.tier, tokens: e.chunk.tokensEstimate })),
   };
   const resourceLinks = entries.map((e) => ({
     type: 'resource_link' as const,
-    uri: `sf://chunk/${encodeURIComponent(e.chunk.id)}`,
+    uri: `sf://chunk/${encodeURIComponent(e.sourceId)}`,
     name: e.name,
     description: `${e.chunk.type} chunk (${e.tier})`,
   }));
-  return { structuredContent, resourceLinks };
+  return { entries, structuredContent, resourceLinks };
 }
 
-function buildConciseText(result: RetrieveResult, pipeline: PipelineOrchestrator): unknown {
+type RetrieveEntries = ReturnType<typeof buildStructuredSurface>['entries'];
+
+function buildConciseText(result: RetrieveResult, entries: RetrieveEntries): unknown {
   return {
-    chunks: result.chunks.map((c) => ({
+    chunks: entries.map(({ chunk: c, tier, name }) => ({
       id: c.id,
       path: c.path,
       type: c.type,
       text: c.text,
-      tier: result.tiers.get(c.id) ?? 'warm',
-      name: chunkDisplayName(c, pipeline.getSymbolsForChunk(c.id)),
+      tier,
+      name,
     })),
     totalTokens: result.totalTokens,
     budget: result.budget,
@@ -991,19 +987,19 @@ type RetrieveResult = Awaited<ReturnType<PipelineOrchestrator['retrieve']>>;
  * + compressedFrom). retrieve_context's output shape is unchanged — the
  * composite GAINS parity.
  */
-function buildRetrieveResponseBody(result: RetrieveResult) {
+function buildRetrieveResponseBody(result: RetrieveResult, entries: RetrieveEntries) {
   return {
-    chunks: result.chunks.map((c) => ({
+    chunks: entries.map(({ chunk: c, tier, retrieval }) => ({
       id: c.id,
       type: c.type,
       text: c.text,
       path: c.path,
       tokensEstimate: c.tokensEstimate,
-      tier: result.tiers.get(c.id) ?? 'warm',
+      tier,
       compressedFrom: c.metadata?.compressedFrom ?? undefined,
-      retrievalSources: result.retrieval.find((r) => r.chunkId === c.id.split('__compressed')[0])?.sources ?? [],
-      retrievalScores: result.retrieval.find((r) => r.chunkId === c.id.split('__compressed')[0])?.sourceScores ?? undefined,
-      retrievalReasons: result.retrieval.find((r) => r.chunkId === c.id.split('__compressed')[0])?.reasons ?? [],
+      retrievalSources: retrieval?.sources ?? [],
+      retrievalScores: retrieval?.sourceScores,
+      retrievalReasons: retrieval?.reasons ?? [],
     })),
     totalTokens: result.totalTokens,
     budget: result.budget,

@@ -28,7 +28,9 @@ import type { CompressionProvider } from '../types/index.js';
 import type { DependencyAnalyzer } from '../types/index.js';
 import { HybridRetriever } from '../core/retriever.js';
 import type { RetrievalOptions, RetrievalResult } from '../core/retriever.js';
-import { fillBudget, compressOmitted } from '../core/budget.js';
+import { fillBudget, compressOmitted, originalChunkId } from '../core/budget.js';
+import { codeExcerpt } from '../core/code-excerpt.js';
+import { DeterministicCompressionProvider } from '../providers/deterministic-compression.js';
 import { planQuery } from '../core/query-planner.js';
 import {
   budgetForSelectedCandidates,
@@ -36,6 +38,7 @@ import {
   selectRetrievalCandidates,
 } from '../core/retrieval-policy.js';
 import { StructuralIndexer, isSupportedCodeLanguage } from '../providers/structural-indexer.js';
+import { estimateTokens } from '../providers/token-estimator.js';
 
 export interface ProjectIngestOptions {
   includeDocs?: boolean;
@@ -515,7 +518,7 @@ export class PipelineOrchestrator {
       }
 
       const result = await this.reingestFile(storagePathFor(filePath, projectRoot), content, type, undefined, projectRoot);
-      chunks.push(...result.chunks);
+      for (const chunk of result.chunks) chunks.push(chunk);
       this.enforceMaxChunks();
     }
 
@@ -583,7 +586,7 @@ export class PipelineOrchestrator {
       const result = await this.reingestFile(path, content, contextKind ? 'reference' : undefined, undefined, dirPath);
       if (contextKind) projectContextFiles++;
       else if (isCodePath(path)) codeFiles++;
-      chunks.push(...result.chunks);
+      for (const chunk of result.chunks) chunks.push(chunk);
     }
     this.storage.setProjectOptions(dirPath, resolvedOptions);
     // Only pre-scan rows are deletion candidates. A concurrent successful update is not absence.
@@ -948,21 +951,6 @@ export class PipelineOrchestrator {
       if (chunk) chunkMap.set(result.chunkId, chunk);
     }
 
-    // Get current hot chunk IDs from recent routing history. These are used
-    // only as tier metadata for retrieval output; ranking order stays owned by
-    // the retriever so dependency-heavy files do not jump ahead of stronger
-    // lexical or structural matches.
-    const hotIds = new Set<string>();
-    for (const result of retrieval) {
-      // Check if this chunk was recently routed to hot tier
-      const chunk = chunkMap.get(result.chunkId);
-      if (chunk) {
-        const deps = this.storage.getDependencies(chunk.id);
-        // A chunk with many inbound dependency links is likely important
-        if (deps.length >= 3) hotIds.add(chunk.id);
-      }
-    }
-
     const contextLimit = options?.returnLimit ?? requestedTopK;
     const basePolicy = createRetrievalSelectionPolicy({
       mode: options?.mode,
@@ -977,32 +965,58 @@ export class PipelineOrchestrator {
 
     const budgetResult = fillBudget(rankedForBudget, chunkMap, effectiveBudget, {
       collapseSiblings: true,
-      hotChunkIds: hotIds,
     });
 
+    // Dependency count is a display hint. Let the retriever own the order
+    // and only fetch dependencies for chunks that actually fit.
     for (const chunk of budgetResult.selected) {
-      if (hotIds.has(chunk.id)) budgetResult.tiers.set(chunk.id, 'hot');
+      if (this.storage.getDependencies(chunk.id).length >= 3) budgetResult.tiers.set(chunk.id, 'hot');
     }
 
-    // Compress omitted chunks that could fit as summaries
-    if (budgetResult.omitted.length > 0) {
+    // The built-in deterministic compressor only names code files. Spend
+    // spare space on source when possible, without displacing any full chunk.
+    if (budgetResult.omitted.length > 0 && budgetResult.totalTokens < effectiveBudget) {
+      const deterministic = this.compressionProvider.compress === DeterministicCompressionProvider.prototype.compress;
+      const overflowCount = Math.min(5, budgetResult.omitted.length);
+      let attempts = 0;
       await compressOmitted(budgetResult, rankedForBudget, chunkMap, {
-        estimateCompressed: (tokens) => Math.max(50, Math.floor(tokens * 0.1)),
+        // Keep the cost preflight for other providers. The local selector
+        // can target the exact remaining budget, even on a very large input.
+        estimateCompressed: (tokens) => deterministic ? 1 : Math.max(50, Math.floor(tokens * 0.1)),
         compress: async (chunkId) => {
+          attempts++;
           const chunk = chunkMap.get(chunkId);
           if (!chunk) return null;
+          const remaining = effectiveBudget - budgetResult.totalTokens;
+          if (deterministic && chunk.type === 'code') {
+            // Avoid tiny follow-on fragments. A deliberately small request
+            // can still receive its first excerpt.
+            if (remaining < 64 && budgetResult.selected.length) return null;
+            // Reserve half for later candidates while a useful neighborhood
+            // still fits. Let the final candidate use all remaining space.
+            const allowance = attempts === overflowCount
+              ? remaining
+              : Math.min(remaining, Math.max(384, Math.ceil(remaining / 2)));
+            const siblings = chunk.parentId
+              ? budgetResult.selected.filter(c => c.parentId === chunk.parentId).map(c => c.text)
+              : [];
+            const summary = codeExcerpt(query, chunk.text, allowance, siblings);
+            if (summary) return { summary, tokensEstimate: estimateTokens(summary) };
+            if (siblings.length) return null; // A file reference would be redundant.
+          }
+          if (deterministic && remaining < Math.max(50, Math.floor(chunk.tokensEstimate * 0.1))) return null;
           try {
             const result = await this.compressionProvider.compress(
               { text: query },
               [chunk]
             );
-            const tokensEstimate = Math.ceil(result.summary.split(/\s+/).length * 1.3);
+            const tokensEstimate = estimateTokens(result.summary);
             return { summary: result.summary, tokensEstimate };
           } catch {
             return null;
           }
         },
-        maxCompress: 5,
+        maxCompress: overflowCount,
       });
     }
 
@@ -1063,7 +1077,7 @@ export class PipelineOrchestrator {
       const result = await this.retrieve(currentQuery, budget - totalTokens, options);
 
       // Filter to only new chunks
-      const newChunks = result.chunks.filter(c => !seenChunkIds.has(c.id));
+      const newChunks = result.chunks.filter(c => !seenChunkIds.has(originalChunkId(c)));
       const newTokens = newChunks.reduce((s, c) => s + c.tokensEstimate, 0);
 
       // Stop if no new chunks found
@@ -1071,7 +1085,7 @@ export class PipelineOrchestrator {
 
       // Track what we've seen
       for (const chunk of newChunks) {
-        seenChunkIds.add(chunk.id);
+        seenChunkIds.add(originalChunkId(chunk));
         allChunks.push(chunk);
         allTiers.set(chunk.id, result.tiers.get(chunk.id) ?? 'warm');
       }

@@ -12,14 +12,18 @@ import { DeterministicEmbeddingProvider } from '../src/providers/deterministic-e
 import { DeterministicCompressionProvider } from '../src/providers/deterministic-compression.js';
 import { SimpleDependencyAnalyzer } from '../src/providers/dependency-analyzer.js';
 import { SQLiteRepository } from '../src/storage/repository.js';
-import type { CodeSymbol, DependencyLink, EmbeddingProvider } from '../src/types/index.js';
+import type { CodeSymbol, CompressionProvider, DependencyLink, EmbeddingProvider } from '../src/types/index.js';
 
 let dbCounter = 0;
 const dbPaths: string[] = [];
 const projectDirs: string[] = [];
 const originalDisableAst = process.env.SPACEFOLDING_DISABLE_AST_SUBPROCESS;
 
-function createTestPipeline(chunkingConfig?: ChunkingConfig, embeddingProvider?: EmbeddingProvider): {
+function createTestPipeline(
+  chunkingConfig?: ChunkingConfig,
+  embeddingProvider?: EmbeddingProvider,
+  compressor: CompressionProvider = new DeterministicCompressionProvider(),
+): {
   pipeline: PipelineOrchestrator;
   dbPath: string;
   storage: SQLiteRepository;
@@ -39,7 +43,7 @@ function createTestPipeline(chunkingConfig?: ChunkingConfig, embeddingProvider?:
       storage,
       new ContextScorer(DEFAULT_ROUTING_CONFIG, resolvedEmbeddingProvider),
       new ContextRouter(DEFAULT_ROUTING_CONFIG),
-      new DeterministicCompressionProvider(),
+      compressor,
       new SimpleDependencyAnalyzer(),
       new ContextIngester(tokenEstimator, chunkingConfig),
       resolvedEmbeddingProvider
@@ -695,6 +699,99 @@ describe('PipelineOrchestrator', () => {
     expect(result.dropped.some((drop) => drop.reason.includes('per-path'))).toBe(true);
 
     pipeline.close();
+  });
+
+  it('uses dependency count for display without displacing a higher-ranked match', async () => {
+    const { pipeline, storage } = createTestPipeline();
+    try {
+      const first = await pipeline.ingest('one', 'needle one', 'fact');
+      const linked = await pipeline.ingest('two', 'needle two', 'fact');
+      pipeline.addDependencies(['a', 'b', 'c'].map(toId => ({
+        fromId: linked.id, toId, type: 'references', weight: 1,
+      })));
+      vi.spyOn(storage, 'searchByText').mockReturnValue([
+        { chunkId: first.id, score: 2 }, { chunkId: linked.id, score: 1 },
+      ]);
+      vi.spyOn(storage, 'searchByLexical').mockReturnValue([]);
+      const reads = vi.spyOn(storage, 'getDependencies');
+      const tight = await pipeline.retrieve('needle', first.tokensEstimate, { strategy: 'text' });
+      expect(tight.chunks.map(c => c.id)).toEqual([first.id]);
+      expect(reads).toHaveBeenCalledExactlyOnceWith(first.id);
+      const ample = await pipeline.retrieve('needle', 100, { strategy: 'text' });
+      expect(ample.chunks.map(c => c.id)).toEqual([first.id, linked.id]);
+      expect(ample.tiers.get(linked.id)).toBe('hot');
+    } finally {
+      pipeline.close();
+    }
+  });
+
+  it('does not replace an explicitly supplied compressor and counts its dense output against the budget', async () => {
+    const summary = 'x'.repeat(401);
+    const compress = vi.fn().mockResolvedValue({ summary, retainedFacts: [], retainedConstraints: [], sourceChunkIds: [] });
+    const { pipeline } = createTestPipeline(undefined, undefined, { compress });
+    try {
+      await pipeline.ingest('file', functionBlock('needle', 'padding'), 'code', 'src/app.ts');
+      const tight = await pipeline.retrieve('needle', 100, { strategy: 'text' });
+      expect(tight.chunks).toEqual([]);
+      expect(tight.omitted).toHaveLength(1);
+      const exact = await pipeline.retrieve('needle', 101, { strategy: 'text' });
+      expect(exact.chunks[0].text).toBe(summary);
+      expect(exact.totalTokens).toBe(estimateTokens(summary));
+      expect(exact.utilization).toBe(1);
+      expect(compress).toHaveBeenCalledTimes(2);
+    } finally {
+      pipeline.close();
+    }
+  });
+
+  it('returns source from a Rust file whose expressions contain no generic code keywords', async () => {
+    const { pipeline } = createTestPipeline();
+    try {
+      const text = '// unrelated context\n'.repeat(50) + 'pub fn double_price(x: i32) -> i32 { x * 2 }';
+      const original = await pipeline.ingest('file', text, undefined, 'src/pricing.rs');
+      const result = await pipeline.retrieve('double_price', 40, { strategy: 'text' });
+      expect(result.chunks).toHaveLength(1);
+      expect(result.chunks[0].text).toContain('pub fn double_price');
+      expect(result.chunks[0].metadata.compressedFrom).toBe(original.id);
+    } finally {
+      pipeline.close();
+    }
+  });
+
+  it('keeps the full selection and uses only spare capacity for source', async () => {
+    const { pipeline } = createTestPipeline();
+    try {
+      const large = await pipeline.ingest('file', functionBlock('needle', 'padding'), 'code', 'src/large.ts');
+      const small = await pipeline.ingest('file', 'needle();', 'code', 'src/small.ts');
+      const result = await pipeline.retrieve('needle', 110, { strategy: 'text' });
+      expect(result.chunks.map(c => c.id)).toEqual([small.id, large.id + '__compressed']);
+      expect(result.chunks[1].text).toContain('function needle()');
+      expect(result.totalTokens).toBeLessThanOrEqual(110);
+      expect(result.omitted).toEqual([]);
+      expect(result.compressed).toHaveLength(1);
+      expect(pipeline.getAllChunks()).toHaveLength(2);
+      const spare = await pipeline.retrieve('needle', 45, { strategy: 'text' });
+      expect(spare.chunks.map(c => c.id)).toEqual([small.id]);
+      expect(spare.omitted.map(c => c.chunkId)).toEqual([large.id]);
+    } finally {
+      pipeline.close();
+    }
+  });
+
+  it('supports tiny first excerpts and never returns a second copy of a full chunk in later rounds', async () => {
+    const { pipeline } = createTestPipeline();
+    try {
+      const chunk = await pipeline.ingest('file', functionBlock('needle', 'padding'), 'code', 'src/app.ts');
+      const tiny = await pipeline.retrieve('needle', 30, { strategy: 'text' });
+      expect(tiny.chunks[0].text).toContain('function needle()');
+      expect(tiny.totalTokens).toBeLessThanOrEqual(30);
+      const rounds = await pipeline.iterativeRetrieve('needle', 3, chunk.tokensEstimate + 90, { strategy: 'text' });
+      expect(rounds.rounds).toHaveLength(1);
+      expect(rounds.finalChunks.map(c => c.id)).toEqual([chunk.id]);
+      expect(rounds.totalTokens).toBe(chunk.tokensEstimate);
+    } finally {
+      pipeline.close();
+    }
   });
 
   it('wires explicit graph strategy through retrieval without requiring maxHops', async () => {

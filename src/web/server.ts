@@ -1,6 +1,7 @@
 import * as http from 'node:http';
 import { assertHttpBinding, httpPolicyOptions, validateHttpRequest, type HttpPolicyOptions } from '../security/http-policy.js';
 import type { PipelineOrchestrator } from '../pipeline/orchestrator.js';
+import { originalChunkId } from '../core/budget.js';
 import type { RetrievalResult } from '../core/retriever.js';
 import type { RetrievalMode, RetrievalStrategy } from '../types/index.js';
 import { RETRIEVAL_MODES, RETRIEVAL_STRATEGIES } from '../types/index.js';
@@ -274,9 +275,9 @@ export function createWebRequestHandler(pipeline: PipelineOrchestrator, options:
             tokensEstimate: c.tokensEstimate,
             tier: result.tiers.get(c.id) ?? 'warm',
             compressedFrom: c.metadata?.compressedFrom ?? undefined,
-            retrievalSources: retrievalByChunk.get(c.id.split('__compressed')[0])?.sources ?? [],
-            retrievalScores: retrievalByChunk.get(c.id.split('__compressed')[0])?.sourceScores ?? undefined,
-            retrievalReasons: retrievalByChunk.get(c.id.split('__compressed')[0])?.reasons ?? [],
+            retrievalSources: retrievalByChunk.get(originalChunkId(c))?.sources ?? [],
+            retrievalScores: retrievalByChunk.get(originalChunkId(c))?.sourceScores ?? undefined,
+            retrievalReasons: retrievalByChunk.get(originalChunkId(c))?.reasons ?? [],
           })),
           totalTokens: result.totalTokens,
           budget: result.budget,

@@ -1,0 +1,76 @@
+import { describe, expect, it } from 'vitest';
+import { codeExcerpt } from '../src/core/code-excerpt.js';
+import { estimateTokens } from '../src/providers/token-estimator.js';
+
+const padding = Array.from({ length: 80 }, (_, i) => `const output${i} = cache.value;`).join('\n');
+
+describe('codeExcerpt', () => {
+  it('keeps a rare identifier and its neighborhood amid repeated query terms', () => {
+    const method = 'function evictSession() {\n  invalidate();\n  return true;\n}';
+    const text = [padding, method, padding].join('\n');
+    const result = codeExcerpt('fix cache evictSession()', text, 80)!;
+    expect(result).toContain(method);
+    expect(result).toMatch(/^\[…\]\n/);
+    expect(result).toMatch(/\n\[…\]$/);
+    expect(estimateTokens(result)).toBeLessThanOrEqual(80);
+    expect(codeExcerpt('fix cache evictSession()', text, 80)).toEqual(result);
+  });
+
+  it.each(['sessionTimeout', 'SESSION_TIMEOUT', 'session_timeout', 'SessionTimeout'])(
+    'matches identifier parts in %s and prefers the body to repeated imports', symbol => {
+      const body = `return ${symbol};`;
+      const text = ['import session_timeout from "session";', padding, body, padding].join('\n');
+      expect(codeExcerpt('fix session timeout', text, 40)).toContain(body);
+    },
+  );
+
+  it('keeps the import for explicit import questions and the call site for ordinary lookups', () => {
+    const statement = 'import { refreshToken } from "client";';
+    const call = 'export function issueKey() { return refreshToken(); }';
+    const text = [statement, padding, call].join('\n');
+    expect(codeExcerpt('what imports refreshToken', text, 60)).toContain(statement);
+    expect(codeExcerpt('where is refreshToken imported', text, 60)).toContain(statement);
+    expect(codeExcerpt('refreshToken', text, 60)).toContain(call);
+    // A pasted reproducer can contain imports without asking about them.
+    expect(codeExcerpt('refreshToken fails\nimport { refreshToken } from "client";', text, 60)).toContain(call);
+  });
+
+  it('charges only the marker needed for a matching line at either end', () => {
+    const line = 'return true;';
+    expect(codeExcerpt('true', line + '\n' + padding, 4)).toBe(line + '\n[…]');
+    expect(codeExcerpt('true', padding + '\n' + line, 4)).toBe('[…]\n' + line);
+    expect(codeExcerpt('true', padding + '\n' + line + '\n' + padding, 4)).toBeNull();
+  });
+
+  it('does not pretend an unbroken line fits or return unrelated code', () => {
+    expect(codeExcerpt('session', 'session' + 'x'.repeat(400), 20)).toBeNull();
+    expect(codeExcerpt('session', 'session ' + 'x'.repeat(400), 20)).toBeNull();
+    expect(codeExcerpt('cache', padding, 1)).toBeNull();
+    expect(codeExcerpt('where is the', padding, 90)).toBeNull();
+    expect(codeExcerpt('unknownSymbol', padding, 100)).toBeNull();
+  });
+
+  it('looks past overlap already present in a selected sibling', () => {
+    const overlap = 'function cacheSession() {}';
+    const text = [overlap, padding, 'return session;'].join('\n');
+    expect(codeExcerpt('cacheSession', text, 30, [overlap + '\n' + padding])).toContain('return session;');
+    expect(codeExcerpt('cacheSession', text, 30, [text])).toBeNull();
+  });
+
+  it('skips an unfit line and preserves indentation and CRLF in the following source', () => {
+    const body = '  def refresh_credentials():\r\n    return "🔑"';
+    const text = 'x'.repeat(500) + '\r\n' + body;
+    expect(codeExcerpt('refreshCredentials', text, 60)).toEqual('[…]\n' + body);
+  });
+
+  it('respects line boundaries and the estimated content budget at every cutoff', () => {
+    const text = ['const session = "🔑";', '  const empty = "";', padding, 'return session;'].join('\n');
+    for (let budget = 1; budget <= estimateTokens(text); budget++) {
+      const result = codeExcerpt('session cache', text, budget);
+      if (result === null) continue;
+      expect(estimateTokens(result)).toBeLessThanOrEqual(budget);
+      const copied = result.replace(/^\[…\]\n/, '').replace(/\n\[…\]$/, '');
+      expect('\n' + text + '\n').toContain('\n' + copied + '\n');
+    }
+  });
+});

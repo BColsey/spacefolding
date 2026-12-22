@@ -1,6 +1,13 @@
 import type { ContextChunk, ContextTier } from '../types/index.js';
 import type { RetrievalResult } from './retriever.js';
 
+/** Full and compressed views share one retrieval result and one storage ID. */
+export function originalChunkId(chunk: ContextChunk): string {
+  // A stored chunk can itself carry compression provenance. Only strip the
+  // suffix added to a synthetic view by compressOmitted.
+  return chunk.id.replace(/__compressed$/, '');
+}
+
 export interface BudgetResult {
   selected: ContextChunk[];
   tiers: Map<string, ContextTier>;
@@ -44,11 +51,13 @@ export function fillBudget(
   const tiers = new Map<string, ContextTier>();
   const omitted: BudgetResult['omitted'] = [];
   const included = new Set<string>();
+  const considered = new Set<string>();
   let totalTokens = 0;
 
   // Phase 1: Always include hot-tier chunks that fit
   for (const result of ranked) {
-    if (!hotIds.has(result.chunkId)) continue;
+    if (!hotIds.has(result.chunkId) || considered.has(result.chunkId)) continue;
+    considered.add(result.chunkId);
     const chunk = chunks.get(result.chunkId);
     if (!chunk) continue;
     if (totalTokens + chunk.tokensEstimate > maxTokens) {
@@ -63,7 +72,8 @@ export function fillBudget(
 
   // Phase 2: Fill remaining budget with scored results
   for (const result of ranked) {
-    if (included.has(result.chunkId)) continue;
+    if (considered.has(result.chunkId)) continue;
+    considered.add(result.chunkId);
     const chunk = chunks.get(result.chunkId);
     if (!chunk) continue;
 
@@ -79,7 +89,7 @@ export function fillBudget(
     }
 
     selected.push(chunk);
-    tiers.set(chunk.id, hotIds.has(result.chunkId) ? 'hot' : 'warm');
+    tiers.set(chunk.id, 'warm');
     included.add(result.chunkId);
     totalTokens += chunk.tokensEstimate;
   }
@@ -113,30 +123,30 @@ export async function compressOmitted(
 
   // Sort omitted chunks by retrieval score (most relevant first)
   // Only compress chunks that exceeded the budget — not siblings or hot-overflow
+  const scores = new Map<string, number>();
+  for (const { chunkId, score } of ranked) {
+    if (!scores.has(chunkId)) scores.set(chunkId, score);
+  }
   const compressible = result.omitted
     .filter((o) => o.reason === 'exceeds remaining budget')
-    .sort((a, b) => {
-      const scoreA = ranked.find((r) => r.chunkId === a.chunkId)?.score ?? 0;
-      const scoreB = ranked.find((r) => r.chunkId === b.chunkId)?.score ?? 0;
-      return scoreB - scoreA;
-    })
+    .sort((a, b) => (scores.get(b.chunkId) ?? 0) - (scores.get(a.chunkId) ?? 0))
     .slice(0, maxCompress);
 
   const compressed: { chunkId: string; summary: string; tokensEstimate: number }[] = [];
 
   for (const omitted of compressible) {
+    const originalChunk = chunks.get(omitted.chunkId);
+    if (!originalChunk) continue;
     const estimatedSize = options.estimateCompressed(omitted.tokensEstimate);
     if (result.totalTokens + estimatedSize > result.budget) continue; // Even compressed won't fit
 
     const compressedResult = await options.compress(omitted.chunkId);
-    if (!compressedResult) continue;
+    if (!compressedResult?.summary.trim() || !Number.isSafeInteger(compressedResult.tokensEstimate)
+      || compressedResult.tokensEstimate <= 0) continue;
 
     if (result.totalTokens + compressedResult.tokensEstimate > result.budget) continue;
 
     // Create a synthetic compressed chunk
-    const originalChunk = chunks.get(omitted.chunkId);
-    if (!originalChunk) continue;
-
     const syntheticChunk: ContextChunk = {
       ...originalChunk,
       id: `${originalChunk.id}__compressed`,
