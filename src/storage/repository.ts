@@ -476,8 +476,8 @@ export class SQLiteRepository {
     };
 
     const pathRows = this.db
-      .prepare(`SELECT id, path, language FROM chunks WHERE path IS NOT NULL AND path != ''`)
-      .all() as Array<{ id: string; path: string; language: string | null }>;
+      .prepare(`SELECT id, path FROM chunks WHERE path IS NOT NULL AND path != ''`)
+      .iterate() as Iterable<{ id: string; path: string }>;
     for (const row of pathRows) {
       const lowerPath = row.path.toLowerCase();
       const lowerPathStem = lowerPath.replace(/\.[^.]+$/, '');
@@ -525,8 +525,8 @@ export class SQLiteRepository {
     }
 
     const symbolRows = this.db
-      .prepare('SELECT * FROM code_symbols')
-      .all() as CodeSymbolRow[];
+      .prepare('SELECT chunkId, name, normalizedName, kind, isExported FROM code_symbols')
+      .iterate() as Iterable<Pick<CodeSymbolRow, 'chunkId' | 'name' | 'normalizedName' | 'kind' | 'isExported'>>;
     for (const row of symbolRows) {
       const normalizedName = row.normalizedName;
       if (strongExactIdentifiers.has(normalizedName)) {
@@ -561,9 +561,15 @@ export class SQLiteRepository {
       }
     }
 
-    const referenceRows = this.db
-      .prepare('SELECT * FROM code_references')
-      .all() as CodeReferenceRow[];
+    // Every scoring branch requires a literal substring. Let SQLite discard
+    // misses before materializing rows in JS. Bound the SQL expression size
+    // and use the same streaming scan for unusually long queries.
+    const terms = [...new Set([...exactIdentifiers, ...identifierParts])].filter(t => t.length > 2);
+    const filter = terms.length <= 16 ? terms : [];
+    const where = filter.length ? ' WHERE ' + filter.map(() => 'instr(normalizedTarget, ?)').join(' OR ') : '';
+    const referenceRows = terms.length ? this.db
+      .prepare('SELECT chunkId, target, normalizedTarget FROM code_references' + where)
+      .iterate(...filter) as Iterable<Pick<CodeReferenceRow, 'chunkId' | 'target' | 'normalizedTarget'>> : [];
     for (const row of referenceRows) {
       const target = row.normalizedTarget;
       for (const identifier of exactIdentifiers) {
@@ -661,7 +667,13 @@ export class SQLiteRepository {
   /** Vector similarity search via the ANN index (sqlite-vec, or in-memory brute-force initialized by initVectorIndex). */
   searchByVector(queryEmbedding: number[], topK: number = 50, model?: string): { chunkId: string; score: number }[] {
     if (queryEmbedding.length === 0) return [];
-    let dataVersion = this.db.pragma('data_version', { simple: true }) as number;
+    // The compatibility verdict, lazy index load and search must see the same
+    // snapshot. A hook can replace the model on another connection mid-query.
+    return this.db.transaction(() => this.searchVectorSnapshot(queryEmbedding, topK, model))();
+  }
+
+  private searchVectorSnapshot(queryEmbedding: number[], topK: number, model?: string) {
+    const dataVersion = this.db.pragma('data_version', { simple: true }) as number;
     if (model !== undefined) {
       const cached = this.embeddingCompatCheck;
       // Re-scan only when the model/dimensions change or any connection wrote since
@@ -675,9 +687,6 @@ export class SQLiteRepository {
           LIMIT 1
         `).get(model, queryEmbedding.length);
         if (incompatible) throw new Error('Vector index is incompatible or incomplete; run backfill-embeddings with the current provider/model before vector search.');
-        // The scan can take tens of milliseconds; read the version after it so a commit
-        // that landed meanwhile is seen by the index-freshness check below.
-        dataVersion = this.db.pragma('data_version', { simple: true }) as number;
         this.embeddingCompatCheck = { model, dimensions: queryEmbedding.length, dataVersion };
       }
     }
@@ -758,7 +767,7 @@ export class SQLiteRepository {
     try {
       const rows = this.db
         .prepare(
-          `SELECT rowid, text, path, source, type, rank
+          `SELECT rowid, rank
            FROM chunks_fts
            WHERE chunks_fts MATCH ?
            ORDER BY rank
@@ -804,21 +813,22 @@ export class SQLiteRepository {
 
     const rows = this.db
       .prepare('SELECT id, text, path FROM chunks')
-      .all() as Array<{ id: string; text: string; path: string | null }>;
+      .iterate() as Iterable<{ id: string; text: string; path: string | null }>;
 
-    const scored = rows.map((chunk) => {
+    const scored: { chunkId: string; score: number }[] = [];
+    for (const chunk of rows) {
       const text = chunk.text.toLowerCase();
       const path = (chunk.path ?? '').toLowerCase();
       let score = 0;
       for (const term of uniqueTerms) {
-        if (`${text} ${path}`.includes(term)) score += 2;
-        if (path.includes(term)) score += 3;
+        // A path hit already earns the shared text-or-path points.
+        if (path.includes(term)) score += 5;
+        else if (text.includes(term)) score += 2;
       }
-      return { chunkId: chunk.id, score };
-    });
+      if (score > 0) scored.push({ chunkId: chunk.id, score });
+    }
 
     return scored
-      .filter((result) => result.score > 0)
       .sort((a, b) => b.score - a.score)
       .slice(0, topK);
   }

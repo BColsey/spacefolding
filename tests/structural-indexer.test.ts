@@ -362,7 +362,34 @@ describe('structural index repository', () => {
       || reason === 'direct reference strong exact match: RepositoryContract'
     )).toBe(true);
     expect(referenceResults[0].dependencyBoost).toBeGreaterThan(0);
+    // Force the long-query fallback and compare every score and reason with
+    // the SQLite substring prefilter, including partial and split names.
+    for (const term of ['RepositoryContract', 'contrac', 'otherContract', 'unrelated', 'it']) {
+      const short = parseStructuralQuery(term);
+      const extra = Array.from({ length: 20 }, (_, i) => `unused${i}`);
+      const long = { ...short, identifierParts: [...short.identifierParts, ...extra] };
+      expect(repo.searchByStructure(short)).toEqual(repo.searchByStructure(long));
+    }
     repo.close();
+  });
+
+  it('scores path-only and shared lexical matches once with stable tie ordering', () => {
+    const repo = new SQLiteRepository(':memory:');
+    try {
+      for (const [id, text, path] of [
+        ['path', 'no match', 'src/needle.ts'], ['both', 'Needle', 'needle.ts'],
+        ['body', 'needle', 'src/main.ts'], ['miss', 'other', 'readme.md'],
+      ]) {
+        repo.storeChunk({ id, path, text, source: 'file', type: 'code', timestamp: 1, tokensEstimate: 1,
+          childrenIds: [], metadata: {} });
+      }
+      expect(repo.searchByLexical('needle NEEDLE')).toEqual([
+        { chunkId: 'path', score: 5 }, { chunkId: 'both', score: 5 }, { chunkId: 'body', score: 2 },
+      ]);
+      expect(repo.searchByLexical('needle', 1)).toEqual([{ chunkId: 'path', score: 5 }]);
+    } finally {
+      repo.close();
+    }
   });
 });
 

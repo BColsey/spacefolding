@@ -396,19 +396,27 @@ export class HybridRetriever {
     }
 
     if (shouldScoreSparseFields || structuralQuery.tokens.length > 0 || structuralQuery.identifierParts.length > 0) {
+      // Split files share paths, and callers often reference the same names.
+      // Keep these lookups local to this query so edits need no invalidation.
+      const pathScores = new Map<string, ReturnType<typeof scorePathIntent>>();
+      const referenceFields = new Map<string, ReferenceField>();
       for (const chunk of this.storage.getAllChunks()) {
         if (chunk.metadata?.split) continue;
         const symbols = shouldScoreSparseFields ? structuralData.symbolsFor(chunk.id) : [];
-        const references = shouldScoreSparseFields ? structuralData.referencesFor(chunk.id) : [];
         const sparseScore = shouldScoreSparseFields ? scoreSparseStructuralFields(
           chunk,
           sparseTerms,
           symbols,
-          references,
+          prepareReferences(structuralData.referencesFor(chunk.id), referenceFields),
           strongIdentifiers,
           strongIdentifierCases
         ) : { score: 0, reasons: [] };
-        const pathIntent = scorePathIntent(chunk, structuralQuery, pathIntentTerms);
+        const path = chunk.path ?? '';
+        let pathIntent = pathScores.get(path);
+        if (!pathIntent) {
+          pathIntent = scorePathIntent(chunk, structuralQuery, pathIntentTerms);
+          pathScores.set(path, pathIntent);
+        }
         const combinedScore = sparseScore.score + pathIntent.score;
         if (combinedScore <= 0) continue;
         const existing = candidates.get(chunk.id) ?? {
@@ -1058,11 +1066,32 @@ function stemSparseTerm(value: string): string {
   return stem.length >= 4 ? stem : term;
 }
 
+interface ReferenceField {
+  target: string;
+  normalized: string;
+  parts: Set<string>;
+}
+
+function prepareReferences(references: CodeReference[], cache: Map<string, ReferenceField>): ReferenceField[] {
+  // Reference scoring uses the best match and the first matching reason,
+  // so preserve first occurrence order while ignoring repeat calls.
+  const fields = new Set<ReferenceField>();
+  for (const { target } of references) {
+    let field = cache.get(target);
+    if (!field) {
+      field = { target, normalized: normalizeSymbolName(target), parts: new Set(splitIdentifier(target).map(normalizeSymbolName)) };
+      cache.set(target, field);
+    }
+    fields.add(field);
+  }
+  return [...fields];
+}
+
 function scoreSparseStructuralFields(
   chunk: ContextChunk,
   terms: SparseStructuralTerm[],
   symbols: CodeSymbol[],
-  references: CodeReference[],
+  referenceFields: ReferenceField[],
   strongIdentifiers: Set<string> = new Set(),
   strongIdentifierCases: Set<string> = new Set()
 ): { score: number; reasons: string[] } {
@@ -1080,11 +1109,6 @@ function scoreSparseStructuralFields(
     parts: new Set(splitIdentifier(symbol.name).map(normalizeSymbolName)),
     signature: normalizeSymbolName(symbol.signature ?? ''),
     exported: symbol.isExported,
-  }));
-  const referenceFields = references.map((reference) => ({
-    target: reference.target,
-    normalized: normalizeSymbolName(reference.target),
-    parts: new Set(splitIdentifier(reference.target).map(normalizeSymbolName)),
   }));
 
   let score = 0;
@@ -1167,7 +1191,11 @@ function scoreStrongIdentifierText(
   let score = 0;
   let exact = false;
   const reasons: string[] = [];
+  // Strong identifiers contain only lowercase ASCII letters, digits, _ and $.
+  // Most chunks have no occurrence at all, especially for long issue reports.
+  const lower = text.toLowerCase();
   for (const identifier of strongIdentifiers) {
+    if (!lower.includes(identifier)) continue;
     const escaped = escapeRegExp(identifier);
     const rightBoundary = `(?![A-Za-z0-9_$])`;
     const identifierBoundary = `(?:^|[^A-Za-z0-9_$])${escaped}${rightBoundary}`;
@@ -1188,7 +1216,9 @@ function scoreStrongIdentifierText(
       if (reasons.length < 2) reasons.push(`sparse exact identifier field: ${identifier}`);
     }
 
-    const occurrenceCount = [...text.matchAll(occurrencePattern)].length;
+    // Six occurrences already saturate the score.
+    let occurrenceCount = 0;
+    while (occurrenceCount < 6 && occurrencePattern.test(text)) occurrenceCount++;
     if (occurrenceCount > 0) {
       score += Math.min(1.5, occurrenceCount * 0.25);
       if (!exact && reasons.length < 2) {
@@ -1247,7 +1277,7 @@ function scoreSparseTerm(
     basenameNormalized: string;
     basenameParts: Set<string>;
     symbolFields: Array<{ name: string; normalized: string; kind: CodeSymbol['kind']; parts: Set<string>; signature: string; exported: boolean }>;
-    referenceFields: Array<{ target: string; normalized: string; parts: Set<string> }>;
+    referenceFields: ReferenceField[];
   }
 ): { score: number; reason: string } {
   const value = term.term;

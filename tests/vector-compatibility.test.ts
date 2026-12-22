@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -7,6 +7,29 @@ import { SQLiteRepository } from '../src/storage/repository.js';
 const chunk = (id: string) => ({ id, source: 'file', type: 'code' as const, text: id, timestamp: 1, tokensEstimate: 1, childrenIds: [], metadata: {} });
 
 describe('vector model compatibility', () => {
+  it('searches the same snapshot it validated when a model switch races index loading', () => {
+    const path = join(tmpdir(), `sf-vector-race-${process.pid}-${Date.now()}.db`);
+    const reader = new SQLiteRepository(path);
+    const writer = new SQLiteRepository(path);
+    try {
+      for (const id of ['a', 'b']) reader.storeChunk(chunk(id));
+      reader.storeEmbeddingsMany([{ chunkId: 'a', embedding: [1, 0] }, { chunkId: 'b', embedding: [0, 1] }], 'old');
+      const load = reader.initVectorIndex.bind(reader);
+      vi.spyOn(reader, 'initVectorIndex').mockImplementationOnce(dimensions => {
+        // Commit between the compatibility check and actual vector reads.
+        writer.storeEmbeddingsMany([{ chunkId: 'a', embedding: [0, 1] }, { chunkId: 'b', embedding: [1, 0] }], 'new');
+        load(dimensions);
+      });
+      expect(reader.searchByVector([1, 0], 2, 'old')[0].chunkId).toBe('a');
+      expect(() => reader.searchByVector([1, 0], 2, 'old')).toThrow(/backfill|reindex/i);
+      expect(reader.searchByVector([1, 0], 2, 'new')[0].chunkId).toBe('b');
+    } finally {
+      writer.close();
+      reader.close();
+      for (const suffix of ['', '-wal', '-shm']) rmSync(path + suffix, { force: true });
+    }
+  });
+
   it('rejects model changes and partial backfills even when dimensions match', () => {
     const repo = new SQLiteRepository(':memory:');
     try {

@@ -2,15 +2,6 @@ import type { EmbeddingProvider } from '../types/index.js';
 
 const DIMENSIONS = 384;
 
-/** Simple hash that maps a string to a repeatable number */
-function hashString(str: string, seed: number): number {
-  let h = seed;
-  for (let i = 0; i < str.length; i++) {
-    h = Math.imul(31, h) + str.charCodeAt(i) | 0;
-  }
-  return h;
-}
-
 /** Normalize text for embedding: lowercase, strip punctuation */
 function normalize(text: string): string {
   return text.toLowerCase().replace(/[^\w\s]/g, '').replace(/\s+/g, ' ').trim();
@@ -73,10 +64,19 @@ export class DeterministicEmbeddingProvider implements EmbeddingProvider {
 
   async embed(text: string): Promise<number[]> {
     const normalized = normalize(text);
+    // All dimensions use the same rolling update h = 31*h + char.
+    // Track the seed multiplier and text contribution once, preserving
+    // the signed 32-bit arithmetic of every previous embedding.
+    let factor = 1;
+    let value = 0;
+    for (let i = 0; i < normalized.length; i++) {
+      factor = Math.imul(31, factor);
+      value = (Math.imul(31, value) + normalized.charCodeAt(i)) | 0;
+    }
     const vector: number[] = [];
     for (let i = 0; i < DIMENSIONS; i++) {
-      const hash = hashString(normalized, i * 7919 + 1);
-      vector.push(hash / 2147483647); // normalize int32 to ~(-1,1)
+      const hash = (Math.imul(factor, i * 7919 + 1) + value) | 0;
+      vector.push(hash / 2147483647);
     }
     // Normalize to unit vector
     const norm = Math.sqrt(vector.reduce((s, v) => s + v * v, 0));
