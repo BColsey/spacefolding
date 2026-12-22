@@ -706,19 +706,25 @@ function runPythonStructuralExtractor(
     const id = randomUUID();
     let stdout = '';
     let stderr = '';
-    const timer = setTimeout(() => {
-      child.kill('SIGKILL');
-      reject(new Error('structural extractor timed out'));
-    }, timeoutMs);
+    const fail = (error: Error) => {
+      clearTimeout(timer);
+      if (child.pid && !child.killed && child.exitCode === null && child.signalCode === null) {
+        child.kill('SIGKILL');
+      }
+      reject(error);
+    };
+    const timer = setTimeout(() => fail(new Error('structural extractor timed out')), timeoutMs);
 
+    // The optional parser may exit during import, before reading its input.
+    // Pipe errors are emitted by the streams independently of child errors.
+    child.on('error', fail);
+    child.stdin.on('error', fail);
+    child.stdout.on('error', fail);
+    child.stderr.on('error', fail);
     child.stdout.setEncoding('utf-8');
     child.stderr.setEncoding('utf-8');
     child.stdout.on('data', (chunk) => { stdout += chunk; });
     child.stderr.on('data', (chunk) => { stderr += chunk; });
-    child.on('error', (error) => {
-      clearTimeout(timer);
-      reject(error);
-    });
     child.on('close', (code) => {
       clearTimeout(timer);
       if (code !== 0) {

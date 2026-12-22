@@ -1,4 +1,4 @@
-import { afterAll, afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { existsSync, unlinkSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
@@ -63,6 +63,24 @@ afterAll(() => {
 });
 
 describe('structural extraction fallback', () => {
+  it('keeps indexing when the optional extractor exits before reading a large request', async () => {
+    // Node rejects the Python script at startup without reading stdin. Use
+    // more data than the OS pipe can buffer to exercise a pending write.
+    vi.stubEnv('PYTHON', process.execPath);
+    vi.stubEnv('SPACEFOLDING_DISABLE_AST_SUBPROCESS', '0');
+    try {
+      const indexer = new StructuralIndexer();
+      const source = 'export function recover() {}\n//' + 'x'.repeat(1_500_000);
+      const result = await indexer.extract(source, 'typescript', 'src/recovery.ts');
+      expect(result.backend).toBe('regex-fallback');
+      expect(result.symbols.map(s => s.name)).toEqual(['recover']);
+      const next = await indexer.extract('export function next() {}', 'typescript');
+      expect(next.symbols.map(s => s.name)).toEqual(['next']);
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
   it('extracts TypeScript symbols and imports', () => {
     const result = extractStructureFallback(
       "import { Router } from './router';\nexport function authenticate(token: string) {\n  return token;\n}\nclass LoginService {}",
