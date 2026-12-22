@@ -25,6 +25,7 @@ const report = JSON.parse(process.argv[1]);
 const files = new Set(report[0].files.map((f) => f.path));
 for (const path of [
   "dist/main.js",
+  "dist/core/code-excerpt.js",
   "scripts/gpu-embedder.py",
   "scripts/llmlingua-compressor.py",
   "scripts/structural-indexer.py",
@@ -52,15 +53,16 @@ test -f node_modules/spacefolding/scripts/structural-indexer.py
 
 npx spacefolding --version >/dev/null
 npx spacefolding --help >/dev/null
-if npx spacefolding definitely-not-a-command >/tmp/spacefolding-smoke-unknown.out 2>&1; then
-  cat /tmp/spacefolding-smoke-unknown.out >&2
+if npx spacefolding definitely-not-a-command >"$TMP_DIR/unknown.out" 2>&1; then
+  cat "$TMP_DIR/unknown.out" >&2
   echo "unknown command unexpectedly succeeded" >&2
   exit 1
 fi
-grep -qi "unknown command" /tmp/spacefolding-smoke-unknown.out
+grep -qi "unknown command" "$TMP_DIR/unknown.out"
 
 mkdir -p project
-printf 'export function InstalledPackageSentinel() { return true; }\n' > project/app.ts
+node -e 'process.stdout.write("// unrelated line\n".repeat(80))' > project/app.ts
+printf 'export function InstalledPackageSentinel() { return true; }\n' >> project/app.ts
 export EMBEDDING_PROVIDER=deterministic COMPRESSION_PROVIDER=deterministic SPACEFOLDING_DISABLE_AST_SUBPROCESS=1
 export DB_PATH="$APP_DIR/index.db" MODEL_PATH="$TMP_DIR/models"
 # Check usable native bindings and command teardown without a platform-specific timeout CLI.
@@ -72,4 +74,10 @@ const output = execFileSync(process.execPath, [cli, 'retrieve', '--query', 'Inst
   timeout: 30_000, encoding: 'utf8',
 });
 if (!output.includes('app.ts')) throw new Error('Installed package did not retrieve the indexed file');
+const pack = execFileSync(process.execPath, [cli, 'retrieve', '--query', 'InstalledPackageSentinel',
+  '--strategy', 'structural', '--max-tokens', '64', '--format', 'pack'], { timeout: 30_000, encoding: 'utf8' });
+if (!pack.includes('app.ts [compressed]') || !pack.includes('Original chunk:')
+  || !pack.includes('export function InstalledPackageSentinel()')) {
+  throw new Error('Installed package lost the source excerpt or original ID');
+}
 JS
