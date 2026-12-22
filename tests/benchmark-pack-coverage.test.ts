@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { annotatedRegions, coveredRegions, editRegions, evidenceTargets, measurePack, prefixControl, summarize } from '../benchmarks/pack-coverage.js';
+import { annotatedRegions, coveredRegions, editRegions, evidenceTargets, measurePack, prefixControl, selectWholeFiles, summarize } from '../benchmarks/pack-coverage.js';
+import { checkRows, compareRows } from '../benchmarks/compare-pack-coverage.js';
 import { estimateTokens } from '../src/providers/token-estimator.js';
 import type { ContextChunk } from '../src/types/index.js';
 
@@ -25,6 +26,42 @@ function pack(...chunks: ContextChunk[]): Parameters<typeof measurePack>[2] {
     retrieval: [{ chunkId: 'a', score: 1, sources: ['fts'], reasons: [] }],
   };
 }
+
+describe('paired pack reports', () => {
+  const win = measurePack(targets, originals, pack(excerpt('[…]\n' + regions[0].text)));
+  const miss = measurePack(targets, originals, pack());
+  const matrix = (['structural', 'text'] as const).flatMap(strategy =>
+    [512, 1024, 2048, 4096].map(budget => ({
+      id: 'issue', strategy, budget, regions: 1, ...structuredClone(win),
+    })));
+
+  it('counts a task once, including zero-target issues, and reproduces the paired interval', () => {
+    const row = matrix[0];
+    const rows = [row, { ...row, ...miss, id: 'zero', regions: 0 }];
+    const result = compareRows(rows);
+    expect(result).toMatchObject({
+      tasks: 2, regions: 1, winsVsPrefix: 1, lossesVsPrefix: 0, taskHitRateVsPrefix: { mean: 0.5, low: 0, high: 1 },
+    });
+    expect(compareRows(rows)).toEqual(result);
+    expect(() => compareRows([])).toThrow(/No observations/);
+  });
+
+  it('checks every strategy and budget before combining repositories', () => {
+    expect(checkRows(matrix, ['issue'])).toHaveLength(8);
+    expect(() => checkRows(matrix.slice(1), ['issue'])).toThrow(/Incomplete/);
+    expect(() => checkRows(matrix, ['issue', 'issue'])).toThrow(/duplicate/);
+    expect(() => checkRows(matrix, ['another'])).toThrow(/Unpaired/);
+    for (const change of [
+      { id: 'another' }, { budget: 1024 }, { poolSha256: 'changed' }, { pool: [] }, { regions: 2 },
+      { tokens: -1 }, { tokens: 513 }, { prefixTokens: 513 }, { packed: [0, 0] }, { packed: [1] },
+      { fileTokens: 513 }, { rankedFiles: [1] },
+      { lines: { ...win.lines, whole: 10 } },
+    ]) {
+      const altered = [{ ...matrix[0], ...change }, ...matrix.slice(1)];
+      expect(() => checkRows(altered, ['issue'])).toThrow();
+    }
+  });
+});
 
 describe('pre-fix region coverage', () => {
   it('counts each aligned annotation once and accounts for every other annotation', () => {
@@ -105,11 +142,32 @@ describe('pre-fix region coverage', () => {
     expect(prefixControl('abcd\nefg', 2)).toBe('abcd\nefg');
     const result = measurePack(targets, originals, pack(excerpt('[…]\n' + regions[0].text)));
     expect(result).toMatchObject({ pool: [0], whole: [], prefix: [], packed: [0], wholeTokens: 0 });
-    expect(result.lines).toEqual({ eligible: 2, pool: 2, whole: 0, prefix: 0, packed: 2 });
+    expect(result.lines).toEqual({ eligible: 2, pool: 2, rankedFiles: 2, whole: 0, prefix: 0, packed: 2 });
     expect(result.prefixTokens).toBeLessThanOrEqual(result.tokens);
     const whole = measurePack(targets, originals, pack(original));
     expect(whole).toMatchObject({ whole: [0], prefix: [0], packed: [0], poolSha256: result.poolSha256 });
     expect(whole.contentSha256).not.toBe(result.contentSha256);
+  });
+
+  it('buys whole files in rank order, skipping oversized files and charging repeated paths once', () => {
+    const files = new Map([['big', '0'.repeat(19)], ['a', 'abcd'], ['b', '12345'], ['c', 'z']]);
+    const pool = ['big', 'a', 'a', 'b', 'c'].map(path => ({ ...original, path }));
+    expect(selectWholeFiles(files, pool, 3)).toEqual({
+      selected: [{ path: 'a', text: 'abcd' }, { path: 'b', text: '12345' }], tokens: 3,
+    });
+    expect(selectWholeFiles(files, pool, 2).selected.map(f => f.path)).toEqual(['a', 'c']);
+    expect(selectWholeFiles(files, pool, 0).selected).toHaveLength(0);
+    expect(() => selectWholeFiles(files, [original], 100)).toThrow(/snapshot/);
+  });
+
+  it('allows a full file to recover evidence outside the retrieved segment', () => {
+    const fragment = { ...original, text: 'first line', tokensEstimate: 3 };
+    const map = new Map([[fragment.id, fragment]]);
+    const result = measurePack(targets, map, pack(fragment));
+    expect(result).toMatchObject({ pool: [], packed: [], rankedFiles: [0], fileCount: 1, fileTokens: estimateTokens(text) });
+    expect(result.lines).toMatchObject({ pool: 0, rankedFiles: 2 });
+    const small = measurePack(targets, map, { ...pack(fragment), targetBudget: 3 });
+    expect(small).toMatchObject({ rankedFiles: [], fileCount: 0, fileTokens: 0 });
   });
 
   it('denies credit to references and query echoes, and retains losses and empty packs', () => {

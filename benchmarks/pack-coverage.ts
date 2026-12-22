@@ -37,13 +37,13 @@ type PublicCase = { id: string; base: string; text: string; contexts: Source[] }
 
 // The projection digest also selects the source scope. An annotation can
 // never extend the set of files read from a base revision.
-type Project = 'django/django' | 'cli/cli' | 'clap-rs/clap' | 'vuejs/core';
-const projections = new Map<string, Project>([
-  ['b50c6765c220f169ebad9d187a96c0b46134f837d52a6f426fffead60f91a0f5', 'django/django'],
-  ['56b06c1b25ee2f20e522b66c85dcfd6b30e0c9a8b285c06fb44b50bb102b7b6a', 'cli/cli'],
-  ['c7f6c1c3b739dfdd29c7bd7273172408253c418a0c7d1ba86514a02a8f700e69', 'clap-rs/clap'],
-  ['a020fe4dcea9d8b8f70c85fb23412760190626f12a9645ed731b7ca6002e0574', 'vuejs/core'],
-]);
+export const projections = [
+  { project: 'django/django', issues: 129, sha256: 'b50c6765c220f169ebad9d187a96c0b46134f837d52a6f426fffead60f91a0f5' },
+  { project: 'cli/cli', issues: 70, sha256: '56b06c1b25ee2f20e522b66c85dcfd6b30e0c9a8b285c06fb44b50bb102b7b6a' },
+  { project: 'clap-rs/clap', issues: 36, sha256: 'c7f6c1c3b739dfdd29c7bd7273172408253c418a0c7d1ba86514a02a8f700e69' },
+  { project: 'vuejs/core', issues: 15, sha256: 'a020fe4dcea9d8b8f70c85fb23412760190626f12a9645ed731b7ca6002e0574' },
+] as const;
+type Project = typeof projections[number]['project'];
 
 function inScope(path: string, project?: Project): boolean {
   if (!isSafeRepoRelativePath(path)) return false;
@@ -213,7 +213,24 @@ export function evidenceTargets(files: Map<string, string>, regions: Source[]) {
     }
     return hits.size;
   };
-  return { regions, lines: unique.size, count };
+  return { regions, lines: unique.size, files, count };
+}
+
+// A different unit of selection. Buy each raw pre-fix file at most once,
+// at the rank of its first non-parent chunk. Skip files that cannot fit.
+// This control never sees the issue annotations or the packed text.
+export function selectWholeFiles(files: Map<string, string>, pool: ContextChunk[], budget: number) {
+  const selected: Source[] = [];
+  let tokens = 0;
+  for (const path of new Set(pool.map(chunk => chunk.path))) {
+    const text = path ? files.get(path) : undefined;
+    if (!path || text === undefined) throw new Error('Candidate missing from the source snapshot');
+    const cost = estimateTokens(text);
+    if (!cost || tokens + cost > budget) continue;
+    selected.push({ path, text });
+    tokens += cost;
+  }
+  return { selected, tokens };
 }
 
 export function prefixControl(text: string, tokens: number): string {
@@ -239,6 +256,7 @@ export function measurePack(targets: ReturnType<typeof evidenceTargets>, origina
   }).filter(c => !c.metadata.split);
   const available = new Set(pool.map(c => c.id));
   if (available.size !== pool.length) throw new Error('Duplicate retrieval candidate');
+  const files = selectWholeFiles(targets.files, pool, result.targetBudget);
   const whole: ContextChunk[] = [];
   const prefixes: Source[] = [];
   const excerpts: Source[] = [];
@@ -265,13 +283,15 @@ export function measurePack(targets: ReturnType<typeof evidenceTargets>, origina
   const prefix = [...whole, ...prefixes];
   const packed = [...whole, ...excerpts];
   return {
-    tokens, wholeTokens,
+    tokens, wholeTokens, fileTokens: files.tokens, fileCount: files.selected.length,
     prefixTokens: prefixes.reduce((n, c) => n + estimateTokens(c.text), wholeTokens),
     pool: coveredRegions(regions, pool),
+    rankedFiles: coveredRegions(regions, files.selected),
     whole: coveredRegions(regions, whole),
     prefix: coveredRegions(regions, prefix),
     packed: coveredRegions(regions, packed),
-    lines: { eligible: targets.lines, pool: count(pool), whole: count(whole), prefix: count(prefix), packed: count(packed) },
+    lines: { eligible: targets.lines, pool: count(pool), rankedFiles: count(files.selected),
+      whole: count(whole), prefix: count(prefix), packed: count(packed) },
     poolSha256: sha256(canonicalJson(pool.map(c => [c.path, c.metadata.splitIndex, c.text]))),
     contentSha256: sha256(canonicalJson(result.chunks.map(c => [c.path, c.text]))),
   };
@@ -289,6 +309,8 @@ export function summarize(rows: Observation[]) {
   return {
     tasks: rows.length, regions: sum(r => r.regions),
     pool: sum(r => r.pool.length), whole: sum(r => r.whole.length),
+    rankedFiles: sum(r => r.rankedFiles.length), fileTokens: sum(r => r.fileTokens),
+    fileTasksWithHit: sum(r => Number(r.rankedFiles.length > 0)), emptyFilePacks: sum(r => Number(!r.fileCount)),
     prefix: sum(r => r.prefix.length), packed: sum(r => r.packed.length),
     wholeTasksWithHit: sum(r => Number(r.whole.length > 0)),
     prefixTasksWithHit: sum(r => Number(r.prefix.length > 0)),
@@ -297,7 +319,8 @@ export function summarize(rows: Observation[]) {
     lossesVsPrefix: sum(r => Number(r.packed.length < r.prefix.length)),
     tokens: sum(r => r.tokens), prefixTokens: sum(r => r.prefixTokens), wholeTokens: sum(r => r.wholeTokens),
     lines: {
-      eligible: sum(r => r.lines.eligible), pool: sum(r => r.lines.pool), whole: sum(r => r.lines.whole),
+      eligible: sum(r => r.lines.eligible), pool: sum(r => r.lines.pool), rankedFiles: sum(r => r.lines.rankedFiles),
+      whole: sum(r => r.lines.whole),
       prefix: sum(r => r.lines.prefix), packed: sum(r => r.lines.packed),
       winsVsPrefix: sum(r => Number(r.lines.packed > r.lines.prefix)),
       lossesVsPrefix: sum(r => Number(r.lines.packed < r.lines.prefix)),
@@ -356,7 +379,7 @@ function loadCases(args: string[]) {
       throw new Error('Usage: pack-coverage.ts [--contextbench <input.json> <repository>]');
     }
     const input = readBenchmarkInput(args[1]);
-    const project = projections.get(input.sha256);
+    const project = projections.find(p => p.sha256 === input.sha256)?.project;
     if (!project) throw new Error('Unexpected ContextBench input. See benchmarks/PACK-COVERAGE.md for pinned projections.');
     const cases: PublicCase[] = JSON.parse(input.bytes.toString('utf8'));
     return { input, cases, project, repo: resolve(args[2]) };
@@ -375,7 +398,7 @@ function loadCases(args: string[]) {
   return { input, cases, project: undefined, repo: root };
 }
 
-async function main() {
+async function runCoverage() {
   process.env.SPACEFOLDING_DISABLE_AST_SUBPROCESS = '1';
   delete process.env.CHUNK_TREE_SITTER;
   process.env.MAX_CHUNKS = '10000';
@@ -436,14 +459,17 @@ async function main() {
   const summary = strategies.flatMap(strategy => budgets.map(budget => ({
     strategy, budget, ...summarize(rows.filter(r => r.strategy === strategy && r.budget === budget)),
   })));
-  console.log(JSON.stringify({
-    schemaVersion: 1, kind: 'pre-fix-pack-coverage', empiricalClaimMade: false,
+  return {
+    schemaVersion: 2, kind: 'pre-fix-pack-coverage', empiricalClaimMade: false,
     dataset: project ? `ContextBench/${project}` : 'qualification-v2', datasetSha256: input.sha256, implementation, node: process.version,
     config: { embedding: indexing.embedding, artifacts, chunking, topK, mode: 'focused', structural: 'regex', budgets, strategies },
     summary, snapshots, rows,
-  }, null, 2));
+  };
 }
 
+export type PackCoverageReport = Awaited<ReturnType<typeof runCoverage>>;
+
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
-  main().catch(error => { console.error(error.message); process.exitCode = 1; });
+  runCoverage().then(report => console.log(JSON.stringify(report, null, 2)))
+    .catch(error => { console.error(error.message); process.exitCode = 1; });
 }
