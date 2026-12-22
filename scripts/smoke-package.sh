@@ -67,7 +67,10 @@ export EMBEDDING_PROVIDER=deterministic COMPRESSION_PROVIDER=deterministic SPACE
 export DB_PATH="$APP_DIR/index.db" MODEL_PATH="$TMP_DIR/models"
 # Check usable native bindings and command teardown without a platform-specific timeout CLI.
 node --input-type=module - "$APP_DIR/project" <<'JS'
+import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
+import { createRequire } from 'node:module';
+import { resolve } from 'node:path';
 const cli = 'node_modules/spacefolding/dist/main.js';
 execFileSync(process.execPath, [cli, 'ingest-project', process.argv[2]], { timeout: 30_000, stdio: 'inherit' });
 const output = execFileSync(process.execPath, [cli, 'retrieve', '--query', 'InstalledPackageSentinel', '--strategy', 'structural'], {
@@ -79,5 +82,42 @@ const pack = execFileSync(process.execPath, [cli, 'retrieve', '--query', 'Instal
 if (!pack.includes('app.ts [compressed]') || !pack.includes('Original chunk:')
   || !pack.includes('export function InstalledPackageSentinel()')) {
   throw new Error('Installed package lost the source excerpt or original ID');
+}
+
+// Open the CLI index from a separate MCP process, with no HTTP listener.
+const fromPackage = createRequire(resolve(cli));
+const { Client } = fromPackage('@modelcontextprotocol/sdk/client/index.js');
+const { StdioClientTransport } = fromPackage('@modelcontextprotocol/sdk/client/stdio.js');
+const client = new Client({ name: 'installed-package-smoke', version: '1' });
+const transport = new StdioClientTransport({
+  command: process.execPath, args: [cli, 'serve', '--transport', 'stdio'],
+  env: { DB_PATH: process.env.DB_PATH, WEB_PORT: '0', EMBEDDING_PROVIDER: 'deterministic',
+    COMPRESSION_PROVIDER: 'deterministic', SPACEFOLDING_DISABLE_AST_SUBPROCESS: '1' },
+});
+try {
+  await client.connect(transport);
+  const retrieve = async maxTokens => {
+    const result = await client.callTool({ name: 'retrieve_context',
+      arguments: { query: 'InstalledPackageSentinel', strategy: 'structural', maxTokens } });
+    const text = result.content.find(item => item.type === 'text')?.text;
+    assert(!result.isError && text, text || 'Expected an MCP response');
+    const { chunks, totalTokens } = JSON.parse(text);
+    assert.equal(chunks.length, 1);
+    assert.equal(totalTokens, Math.ceil(chunks[0].text.length / 4));
+    assert(totalTokens <= maxTokens);
+    const link = result.content.find(item => item.type === 'resource_link');
+    assert.equal(link?.uri, 'sf://chunk/' + (chunks[0].compressedFrom ?? chunks[0].id));
+    return chunks[0];
+  };
+  const excerpt = await retrieve(64);
+  const original = await retrieve(1024);
+  assert.equal(excerpt.tier, 'compressed');
+  assert.equal(excerpt.compressedFrom, original.id);
+  assert(pack.includes(excerpt.text) && pack.includes(original.id));
+  assert(excerpt.text.includes('export function InstalledPackageSentinel()'));
+  assert(original.text.length > excerpt.text.length);
+  assert(original.text.includes('export function InstalledPackageSentinel()'));
+} finally {
+  await client.close();
 }
 JS
