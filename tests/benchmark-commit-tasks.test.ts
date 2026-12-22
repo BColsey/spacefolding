@@ -1,5 +1,4 @@
 import { existsSync } from 'node:fs';
-import { tmpdir } from 'node:os';
 import { dirname, isAbsolute, join, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
@@ -23,7 +22,7 @@ const projectRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 function options(overrides: Partial<CliOptions> = {}): CliOptions {
   return {
     repo: projectRoot,
-    output: join(tmpdir(), 'spacefolding-commit-test.json'),
+    output: join('/tmp', 'spacefolding-commit-test.json'),
     maxCommits: 200,
     limit: 100,
     minFiles: 1,
@@ -38,7 +37,7 @@ function options(overrides: Partial<CliOptions> = {}): CliOptions {
 describe('commit-task generator — CLI parsing', () => {
   it('defaults output to a /tmp artifact and the repo to the project root', () => {
     const parsed = parseArgs([]);
-    expect(parsed.output.startsWith(`${tmpdir()}`) || parsed.output.startsWith('/tmp')).toBe(true);
+    expect(parsed.output).toBe(join('/tmp', 'spacefolding-commit-dataset.json'));
     expect(resolve(parsed.repo)).toBe(projectRoot);
   });
 
@@ -58,7 +57,7 @@ describe('commit-task generator — CLI parsing', () => {
 
 describe('commit-task generator — output path safety', () => {
   it('accepts a plain /tmp path', () => {
-    expect(() => validateCommitOutputPath(join(tmpdir(), 'ok.json'))).not.toThrow();
+    expect(() => validateCommitOutputPath('/tmp/spacefolding-commit-test.json')).not.toThrow();
   });
 
   it('refuses to write inside the repository checkout', () => {
@@ -68,8 +67,9 @@ describe('commit-task generator — output path safety', () => {
   });
 
   it('refuses to write outside /tmp', () => {
-    expect(() => validateCommitOutputPath(join(projectRoot, '..', 'elsewhere.json'))).toThrow(
-      /(inside the repository|outside \/tmp)/
+    // A temporary checkout's parent can itself be inside /tmp.
+    expect(() => validateCommitOutputPath('/var/tmp/spacefolding-commit-test.json')).toThrow(
+      /Refusing to write commit-derived dataset outside \/tmp/
     );
   });
 });
