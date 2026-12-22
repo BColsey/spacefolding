@@ -39,6 +39,7 @@
   ],
   "scripts": {
     "build": "tsc",
+    "postbuild": "node scripts/prune-dist.mjs",
     "pretest": "node scripts/check-test-runtime.mjs",
     "test": "vitest run",
     "test:watch": "vitest",
