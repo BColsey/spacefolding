@@ -85,3 +85,46 @@ These checks limit risk for a local calibration run. The candidate shares
 the guest with the judge, so the protocol cannot certify adversarial code
 or guarantee a tamper-proof score. Use only the reviewed image on a
 dedicated Docker host you trust. There is no host execution fallback.
+
+## Reproduce locally
+
+Use a full clone with the reviewed commits, Node 22.17.0, Linux with cgroup
+v2, a local Docker daemon at `/var/run/docker.sock`, and a cached local
+BGE model. Budget several CPU hours for inference and five to ten minutes
+for the isolated checks. Build and fetch models before going offline.
+The Python environment is disposable and separate from product dependencies.
+
+```bash
+set -euo pipefail
+umask 077
+npm ci
+npm run build
+node dist/main.js download-model
+work="$(mktemp -d /tmp/spacefolding-model-XXXXXX)"
+python3.12 -m venv "$work/venv"
+python="$work/venv/bin/python"
+CMAKE_BUILD_PARALLEL_LEVEL=8 \
+  CMAKE_ARGS="-DGGML_NATIVE=ON -DGGML_OPENMP=ON -DGGML_CUDA=OFF -DGGML_BLAS=OFF" \
+  "$python" -m pip install -r benchmarks/edit-pilot/requirements.txt
+revision=13fb94bfda8c8cf22497dc57b78f391a9acb426a
+model=qwen2.5-coder-7b-instruct-q4_k_m.gguf
+curl -fL "https://huggingface.co/Qwen/Qwen2.5-Coder-7B-Instruct-GGUF/resolve/$revision/$model" -o "$work/$model"
+docker build --iidfile "$work/image" -f benchmarks/edit-pilot/Dockerfile .
+run="$(node_modules/.bin/tsx benchmarks/edit-pilot/prepare.ts)"
+echo "$run"
+"$python" -I benchmarks/edit-pilot/infer.py --count-only "$work/$model" \
+  < "$run/requests.jsonl" > "$run/counts.jsonl"
+"$python" -I benchmarks/edit-pilot/infer.py "$work/$model" \
+  < "$run/requests.jsonl" > "$run/answers.jsonl"
+node_modules/.bin/tsx benchmarks/edit-pilot/score.ts "$run" "$(cat "$work/image")" > "$run/score.json"
+node -e 'console.table(require(process.argv[1]).summary)' "$run/score.json"
+```
+
+The scorer regenerates the requests and verifies order, frame hashes,
+token counts and completion before invoking Docker. It pins the qualified
+runtime fingerprint. After a runtime upgrade, requalify it separately.
+A different image or checkout can be tested by replaying the controls,
+never by editing an old result. Treat all artifacts, especially generated
+patches, as sensitive temporary data. Keep them out of Git. The run
+directory is useful for inspection and does not constitute publication
+evidence under the [acceptance rules](../ACCEPTANCE.md).
