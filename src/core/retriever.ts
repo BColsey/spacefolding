@@ -88,25 +88,141 @@ export class HybridRetriever {
   }
 
   async retrieve(query: string, options: RetrievalOptions = {}): Promise<RetrievalResult[]> {
+    return (await this.retrieveSnapshot(query, options)).retrieval;
+  }
+
+  /** @internal Capture the shortlisted sources while their scores are still current.
+   * Embedding and reranking can yield to a writer. Never hold a transaction across either. */
+  async retrieveSnapshot(query: string, options: RetrievalOptions, include?: 'sources' | 'pack') {
     const { topK = 50, strategy = 'hybrid' } = options;
+    const snapshot = <T>(work: (revision?: object) => T) =>
+      typeof this.storage.withRetrievalSnapshot === 'function' ? this.storage.withRetrievalSnapshot(work) : work();
+    const load = (ids: string[]) => {
+      const rows = include ? this.storage.getSelectedChunks(ids) : [];
+      const chunks = new Map(rows.map(chunk => [chunk.id, chunk]));
+      const hotIds = include === 'pack' ? this.storage.hotChunkIds(ids) : new Set<string>();
+      return { chunks, hotIds };
+    };
+
+    if (strategy === 'structural' && !this.vectorReliable) {
+      return snapshot(revision => {
+        const retrieval = this.retrieveDeterministicStructural(query, topK, revision);
+        return { retrieval, ...load(retrieval.map(r => r.chunkId)) };
+      });
+    }
+
     const maxHops = options.maxHops ?? (strategy === 'graph' ? 1 : 0);
+    let vector: number[] | { error: unknown } | undefined;
+    if (strategy === 'hybrid' || strategy === 'vector' || strategy === 'structural') {
+      try {
+        vector = await this.embeddingProvider.embed(query);
+      } catch (error) {
+        vector = { error };
+      }
+    }
+    const retrievalWarnings: string[] = [];
+    const { sorted, documents, chunks, hotIds } = snapshot(() => {
+      const sorted = this.fuse(query, { topK, strategy, maxHops }, vector, retrievalWarnings);
+      const { chunks, hotIds } = load(sorted.map(([id]) => id));
+      const documents = this.reranker ? sorted.slice(0, RERANKER_MAX_CANDIDATES).map(([id]) => {
+        const chunk = include ? chunks.get(id) : this.storage.getChunk(id);
+        return chunk ? `${chunk.path ?? ''}\n${chunk.text}` : '';
+      }) : [];
+      return { sorted, documents, chunks, hotIds };
+    });
+
+    let reranked = sorted;
+    if (this.reranker && documents.length > 0) {
+      const candidates = sorted.slice(0, documents.length);
+      try {
+        const rerankResults = await this.reranker.rerank(query, documents);
+
+        // Build a reranker score lookup and re-sort candidates
+        const rerankScoreMap = new Map<number, { score: number; reason: string }>();
+        for (const r of rerankResults) {
+          if (Number.isFinite(r.index) && Number.isFinite(r.score)) {
+            rerankScoreMap.set(r.index, { score: r.score, reason: r.reason });
+          }
+        }
+
+        // Ordinary words in a long request can also be symbol names. Reserve
+        // the symbol bonus for direct lookups, including quoted identifiers.
+        const symbolLookup = /^(["'`]?)[A-Za-z_$][\w$]*\1$/.test(query.trim());
+        const rerankedCandidates = candidates.map(([chunkId, data], idx) => {
+          const rerank = rerankScoreMap.get(idx);
+          const rerankerScore = rerank?.score ?? 0;
+          // Both boosts are rescaled to the RRF magnitude (data.fusedScore is a
+          // sum of weight/(RRF_K+rank) terms, typically O(0.0x)). The reranker
+          // score is normally in [0,1]; multiplying by ~3 top-rank contributions
+          // lets a confident reranker move a chunk a few ranks. An exact
+          // structural match adds ~2 top-rank contributions on top.
+          // Typed exact-match flag (uncapped) replaces reason-string prefix matching,
+          // so the exact-identifier boost survives a structural-indexer reason reword
+          // or the 6/8-entry reason cap.
+          const exactStructuralBoost = rerank && (data.pathExact || (symbolLookup && data.symbolExact))
+            ? RRF_TOP_CONTRIBUTION * 2 : 0;
+          const rerankReasons = [];
+          if (rerank) rerankReasons.push(`reranker ${rerank.reason}: ${rerankerScore.toFixed(3)}`);
+          if (exactStructuralBoost > 0) {
+            rerankReasons.push(`rerank exact structural boost: ${exactStructuralBoost.toFixed(3)}`);
+          }
+          return {
+            chunkId,
+            data,
+            combinedScore: data.fusedScore + exactStructuralBoost + rerankerScore * RRF_TOP_CONTRIBUTION * 3,
+            rerankReasons,
+          };
+        });
+        rerankedCandidates.sort((a, b) => b.combinedScore - a.combinedScore);
+
+        reranked = [
+          ...rerankedCandidates.map(({ chunkId, data, combinedScore, rerankReasons }) => {
+            data.finalScore = combinedScore;
+            data.rerankReasons = rerankReasons;
+            return [chunkId, data] as [string, typeof data];
+          }),
+          ...sorted.slice(candidates.length),
+        ];
+      } catch {
+        // Reranker failure is non-fatal — fall back to RRF ordering
+      }
+    }
+
+    // Build result objects with reasons
+    const retrieval = reranked.map(([chunkId, data]) => {
+      const reasons: string[] = [];
+      const sources = [...data.sources] as RetrievalSource[];
+
+      reasons.push(...data.reasons);
+      reasons.push(...(data.rerankReasons ?? []));
+      reasons.push(...retrievalWarnings);
+      if (data.sources.has('dependency') && !data.reasons.some((reason) => reason.includes('reference'))) {
+        reasons.push('direct dependency/reference boost');
+      }
+
+      const sourceScores = buildSourceScores(data);
+      reasons.push(formatSourceScoreBreakdown(sourceScores));
+
+      return { chunkId, score: sourceScores.final, sources, sourceScores, reasons };
+    });
+    return { retrieval, chunks, hotIds };
+  }
+
+  /** @internal Only synchronous database reads belong in the ranking snapshot. */
+  private fuse(
+    query: string,
+    { topK, strategy, maxHops }: Required<Pick<RetrievalOptions, 'topK' | 'strategy' | 'maxHops'>>,
+    vector: number[] | { error: unknown } | undefined,
+    retrievalWarnings: string[],
+  ): Array<[string, FusedCandidate]> {
     const fused = new Map<string, FusedCandidate>();
     const structuralQuery = parseStructuralQuery(query);
     const strongIdentifiers = buildStrongIdentifierSet(query, structuralQuery);
     const useStructural = strategy === 'structural';
-    const useVector = strategy === 'hybrid' || strategy === 'vector' || strategy === 'structural';
+    const useVector = vector !== undefined;
     const useFts = strategy === 'hybrid' || strategy === 'text' || strategy === 'structural';
     const useGraph = strategy === 'graph' || ((strategy === 'hybrid') && maxHops > 0);
     const fallbackSourcesAvailable = useStructural || useFts;
-    const retrievalWarnings: string[] = [];
-
-    if (strategy === 'structural' && !this.vectorReliable) {
-      if (typeof this.storage.withStructuralSnapshot === 'function') {
-        return this.storage.withStructuralSnapshot(revision => this.retrieveDeterministicStructural(query, topK, revision));
-      }
-      return this.retrieveDeterministicStructural(query, topK);
-    }
-
     const weights = getFusionWeights(strategy, this.vectorReliable);
 
     // Structural symbol/path/reference search
@@ -147,9 +263,9 @@ export class HybridRetriever {
     // Vector search
     if (useVector) {
       try {
-        const queryEmbedding = await this.embeddingProvider.embed(query);
-        if (queryEmbedding.length > 0) {
-          const vectorResults = this.storage.searchByVector(queryEmbedding, Math.max(topK, 50), this.embeddingModel);
+        if ('error' in vector) throw vector.error;
+        if (vector.length > 0) {
+          const vectorResults = this.storage.searchByVector(vector, Math.max(topK, 50), this.embeddingModel);
           addSource(
             fused,
             'vector',
@@ -217,93 +333,9 @@ export class HybridRetriever {
       }
     }
 
-    if (fused.size === 0) return [];
-
-    // Sort by fused score and return
-    const sorted = [...fused.entries()]
+    return [...fused.entries()]
       .sort((a, b) => b[1].fusedScore - a[1].fusedScore)
       .slice(0, topK);
-
-    // Rerank top candidates by keyword overlap if a reranker is available
-    let reranked = sorted;
-    if (this.reranker && sorted.length > 0) {
-      const candidates = sorted.slice(0, RERANKER_MAX_CANDIDATES);
-      const documents = candidates.map(([chunkId]) => {
-        const chunk = this.storage.getChunk(chunkId);
-        return chunk ? `${chunk.path ?? ''}\n${chunk.text}` : '';
-      });
-
-      try {
-        const rerankResults = await this.reranker.rerank(query, documents);
-
-        // Build a reranker score lookup and re-sort candidates
-        const rerankScoreMap = new Map<number, { score: number; reason: string }>();
-        for (const r of rerankResults) {
-          if (Number.isFinite(r.index) && Number.isFinite(r.score)) {
-            rerankScoreMap.set(r.index, { score: r.score, reason: r.reason });
-          }
-        }
-
-        // Ordinary words in a long request can also be symbol names. Reserve
-        // the symbol bonus for direct lookups, including quoted identifiers.
-        const symbolLookup = /^(["'`]?)[A-Za-z_$][\w$]*\1$/.test(query.trim());
-        const rerankedCandidates = candidates.map(([chunkId, data], idx) => {
-          const rerank = rerankScoreMap.get(idx);
-          const rerankerScore = rerank?.score ?? 0;
-          // Both boosts are rescaled to the RRF magnitude (data.fusedScore is a
-          // sum of weight/(RRF_K+rank) terms, typically O(0.0x)). The reranker
-          // score is normally in [0,1]; multiplying by ~3 top-rank contributions
-          // lets a confident reranker move a chunk a few ranks. An exact
-          // structural match adds ~2 top-rank contributions on top.
-          // Typed exact-match flag (uncapped) replaces reason-string prefix matching,
-          // so the exact-identifier boost survives a structural-indexer reason reword
-          // or the 6/8-entry reason cap.
-          const exactStructuralBoost = rerank && (data.pathExact || (symbolLookup && data.symbolExact))
-            ? RRF_TOP_CONTRIBUTION * 2 : 0;
-          const rerankReasons = [];
-          if (rerank) rerankReasons.push(`reranker ${rerank.reason}: ${rerankerScore.toFixed(3)}`);
-          if (exactStructuralBoost > 0) {
-            rerankReasons.push(`rerank exact structural boost: ${exactStructuralBoost.toFixed(3)}`);
-          }
-          return {
-            chunkId,
-            data,
-            combinedScore: data.fusedScore + exactStructuralBoost + rerankerScore * RRF_TOP_CONTRIBUTION * 3,
-            rerankReasons,
-          };
-        });
-        rerankedCandidates.sort((a, b) => b.combinedScore - a.combinedScore);
-
-        reranked = [
-          ...rerankedCandidates.map(({ chunkId, data, combinedScore, rerankReasons }) => {
-            data.finalScore = combinedScore;
-            data.rerankReasons = rerankReasons;
-            return [chunkId, data] as [string, typeof data];
-          }),
-          ...sorted.slice(candidates.length),
-        ];
-      } catch {
-        // Reranker failure is non-fatal — fall back to RRF ordering
-      }
-    }
-
-    // Build result objects with reasons
-    return reranked.map(([chunkId, data]) => {
-      const reasons: string[] = [];
-      const sources = [...data.sources] as RetrievalSource[];
-
-      reasons.push(...data.reasons);
-      reasons.push(...(data.rerankReasons ?? []));
-      reasons.push(...retrievalWarnings);
-      if (data.sources.has('dependency') && !data.reasons.some((reason) => reason.includes('reference'))) {
-        reasons.push('direct dependency/reference boost');
-      }
-
-      const sourceScores = buildSourceScores(data);
-      reasons.push(formatSourceScoreBreakdown(sourceScores));
-
-      return { chunkId, score: sourceScores.final, sources, sourceScores, reasons };
-    });
   }
 
   private multiHopExpand(

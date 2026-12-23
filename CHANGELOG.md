@@ -7,6 +7,10 @@ All notable changes to Spacefolding are documented here. This project adheres to
 
 ### Retrieval (2026-12-23)
 
+- Concurrent indexing could replace source after a query ranked it. A
+  [single retrieval](docs/concepts/retrieval-pipeline.md#concurrent-file-updates)
+  now captures the ranked text and dependency hints together. Embedding
+  and reranking run outside the database transaction.
 - The optional reranker now receives exact path and symbol matches even
   when the displayed explanations are full. The ordinary symbol bonus
   applies to direct identifier lookups. Reranking remains off by default.

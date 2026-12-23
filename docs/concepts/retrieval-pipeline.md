@@ -46,11 +46,22 @@ name in passing. Strong identifier matches have their own scoring rule.
 Missing or non-finite reranker scores leave the fused score unchanged.
 Reranking is off by default.
 
+### Concurrent file updates
+
+The search reads scores, shortlisted source and dependency counts from one
+SQLite snapshot. Query embedding finishes before those reads. Reranking,
+budget selection and compression use the captured text after the read
+transaction ends. A watcher can commit while a model is running. If a file
+changes during reranking, that answer still contains the text the reranker
+saw. A new query reads the updated index.
+
+This guarantee covers one retrieval. A follow-up search or a separate
+symbol lookup can observe a newer version. Before applying an edit, check
+that its target still matches the working file.
+
 ### Repeated deterministic queries
 
-The deterministic structural ranker reads one SQLite snapshot per search.
-If a watcher updates a file during ranking, the next search sees the new
-version. The scoring step can reuse prepared symbol names, signatures,
+The deterministic structural ranker can reuse prepared symbol names, signatures,
 references and their search terms while that connection's index is
 unchanged. It still computes each query's scores and reads current source.
 

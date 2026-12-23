@@ -116,10 +116,12 @@ export class PipelineOrchestrator {
     if (options.chunkIds !== undefined) {
       candidateChunks = this.getSelectedChunks(options.chunkIds);
     } else if (this.getChunkCount() > 50) {
-      // Resolve the shortlist after vector search so only candidates cross the SQLite boundary.
-      const retrieval = await this.retriever.retrieve(task.text, { topK: 50, strategy: 'vector', maxHops: 0 });
+      // Preserve the storage order used for scoring while pinning the shortlisted source.
+      const { retrieval, chunks } = await this.retriever.retrieveSnapshot(
+        task.text, { topK: 50, strategy: 'vector' }, 'sources',
+      );
       const candidateIds = new Set(retrieval.map(r => r.chunkId));
-      candidateChunks = this.getSelectedChunks([...candidateIds]);
+      candidateChunks = [...chunks.values()];
       for (const chunk of newChunks ?? []) {
         if (!candidateIds.has(chunk.id)) candidateChunks.push(chunk);
       }
@@ -826,19 +828,12 @@ export class PipelineOrchestrator {
     const plan = { ...planned, strategy: effectiveStrategy, maxHops: effectiveMaxHops };
     const hardBudget = maxTokens ?? Math.floor(200_000 * plan.tokenBudgetRatio);
     const requestedTopK = options?.topK ?? plan.recommendedTopK;
-    const retrieval = await this.retriever.retrieve(query, {
+    const { retrieval, chunks: chunkMap, hotIds } = await this.retriever.retrieveSnapshot(query, {
       ...options,
       topK: requestedTopK,
       maxHops: plan.maxHops,
       strategy: effectiveStrategy,
-    });
-
-    // Load chunks for retrieved IDs
-    const chunkMap = new Map<string, ContextChunk>();
-    for (const result of retrieval) {
-      const chunk = this.storage.getChunk(result.chunkId);
-      if (chunk) chunkMap.set(result.chunkId, chunk);
-    }
+    }, 'pack');
 
     const contextLimit = options?.returnLimit ?? requestedTopK;
     const basePolicy = createRetrievalSelectionPolicy({
@@ -856,10 +851,9 @@ export class PipelineOrchestrator {
       collapseSiblings: true,
     });
 
-    // Dependency count is a display hint. Let the retriever own the order
-    // and only fetch dependencies for chunks that actually fit.
+    // Apply the display hint after selection, without changing the order.
     for (const chunk of budgetResult.selected) {
-      if (this.storage.getDependencies(chunk.id).length >= 3) budgetResult.tiers.set(chunk.id, 'hot');
+      if (hotIds.has(chunk.id)) budgetResult.tiers.set(chunk.id, 'hot');
     }
 
     // The built-in deterministic compressor only names code files. Spend

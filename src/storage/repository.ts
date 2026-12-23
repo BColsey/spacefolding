@@ -60,14 +60,19 @@ export class SQLiteRepository {
       WHERE project_indexes.options IS NOT excluded.options`).run(root, JSON.stringify(options));
   }
 
+  /** @internal A rollback can undo both a vector mutation and a lazy vec0 table build. */
+  private clearVectorCache(): void {
+    this.vectorIndex = null;
+    this.vectorDataVersion = -1;
+    this.embeddingCompatCheck = null;
+  }
+
   private writeChunks<T>(write: () => T): T {
     try {
       return this.db.transaction(write).immediate();
     } catch (error) {
       // SQLite can roll back a deletion, but the in-memory vector cache cannot.
-      this.vectorIndex = null;
-      this.vectorDataVersion = -1;
-      this.embeddingCompatCheck = null;
+      this.clearVectorCache();
       throw error;
     }
   }
@@ -316,6 +321,14 @@ export class SQLiteRepository {
       .run(chunkId, chunkId);
   }
 
+  /** @internal The display tier needs only a third distinct incident edge.
+   * Stop there even for hubs, and count a self-link just once. */
+  hotChunkIds(ids: readonly string[]): Set<string> {
+    if (!ids.length) return new Set();
+    const rows = this.chunks.hotIds.all(JSON.stringify(ids)) as string[];
+    return new Set(rows);
+  }
+
   getDependencies(chunkId: string): DependencyLink[] {
     const rows = this.db
       .prepare(
@@ -544,21 +557,26 @@ export class SQLiteRepository {
     return targets;
   }
 
-  /** @internal Keep lexical, structural and sparse reads on the same snapshot.
+  /** @internal Keep candidate scores and their source rows on the same snapshot.
    * A caller's existing transaction may later roll back. Never reuse or publish
    * derived data from it. Version tokens are unique to this open connection. */
-  withStructuralSnapshot<T>(read: (revision?: object) => T): T {
+  withRetrievalSnapshot<T>(read: (revision?: object) => T): T {
     if (this.db.inTransaction) return read();
-    return this.db.transaction(() => {
-      // Read main to establish the snapshot before any search. data_version
-      // detects other connections, total_changes() detects this one's writes.
-      const next = this.db.prepare(`SELECT total_changes() AS writes, data_version AS version
-        FROM main.sqlite_schema, pragma_data_version LIMIT 1`).get() as { writes: number; version: number };
-      if (this.structuralRevision?.writes !== next.writes || this.structuralRevision.version !== next.version) {
-        this.structuralRevision = next;
-      }
-      return read(this.structuralRevision);
-    })();
+    try {
+      return this.db.transaction(() => {
+        // Read main to establish the snapshot before any search. data_version
+        // detects other connections, total_changes() detects this one's writes.
+        const next = this.db.prepare(`SELECT total_changes() AS writes, data_version AS version
+          FROM main.sqlite_schema, pragma_data_version LIMIT 1`).get() as { writes: number; version: number };
+        if (this.structuralRevision?.writes !== next.writes || this.structuralRevision.version !== next.version) {
+          this.structuralRevision = next;
+        }
+        return read(this.structuralRevision);
+      })();
+    } catch (error) {
+      this.clearVectorCache();
+      throw error;
+    }
   }
 
   hasCodeStructure(): boolean {
@@ -804,9 +822,7 @@ export class SQLiteRepository {
       })();
       this.embeddingCompatCheck = null;
     } catch (error) {
-      this.vectorIndex = null;
-      this.vectorDataVersion = -1;
-      this.embeddingCompatCheck = null;
+      this.clearVectorCache();
       throw error;
     }
   }
@@ -1103,6 +1119,13 @@ function prepareChunkStatements(db: Database.Database) {
     byIds: db.prepare(`SELECT * FROM chunks
       WHERE id IN (SELECT value FROM json_each(?) WHERE type = 'text')
       ORDER BY rowid`),
+    hotIds: db.prepare(`
+      SELECT ids.value FROM json_each(?) AS ids WHERE EXISTS (
+        SELECT 1 FROM dependencies
+        WHERE fromId = ids.value OR toId = ids.value
+        LIMIT 1 OFFSET 2
+      )
+    `).pluck(),
     byPath: db.prepare('SELECT * FROM chunks WHERE path = ?'),
     byHash: db.prepare(`SELECT * FROM chunks WHERE path IS ? AND parentId IS NULL
       AND json_valid(metadata) AND json_extract(metadata, '$.contentHash') = ?`),

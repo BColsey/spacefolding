@@ -12,7 +12,7 @@ import { DeterministicEmbeddingProvider } from '../src/providers/deterministic-e
 import { DeterministicCompressionProvider } from '../src/providers/deterministic-compression.js';
 import { SimpleDependencyAnalyzer } from '../src/providers/dependency-analyzer.js';
 import { SQLiteRepository } from '../src/storage/repository.js';
-import type { CodeSymbol, CompressionProvider, DependencyLink, EmbeddingProvider } from '../src/types/index.js';
+import type { CodeSymbol, CompressionProvider, DependencyLink, EmbeddingProvider, RerankerProvider } from '../src/types/index.js';
 
 let dbCounter = 0;
 const dbPaths: string[] = [];
@@ -23,6 +23,7 @@ function createTestPipeline(
   chunkingConfig?: ChunkingConfig,
   embeddingProvider?: EmbeddingProvider,
   compressor: CompressionProvider = new DeterministicCompressionProvider(),
+  reranker?: RerankerProvider,
 ): {
   pipeline: PipelineOrchestrator;
   dbPath: string;
@@ -46,7 +47,9 @@ function createTestPipeline(
       compressor,
       new SimpleDependencyAnalyzer(),
       new ContextIngester(tokenEstimator, chunkingConfig),
-      resolvedEmbeddingProvider
+      resolvedEmbeddingProvider,
+      undefined,
+      reranker,
     ),
   };
 }
@@ -95,6 +98,116 @@ afterAll(() => {
 });
 
 describe('PipelineOrchestrator', () => {
+  it('returns the source and tier from the snapshot used to score a deterministic match', async () => {
+    const { pipeline, dbPath, storage } = createTestPipeline();
+    const writer = new SQLiteRepository(dbPath);
+    try {
+      const chunk = await pipeline.ingest('file', 'export const SignalCounter = 1;', 'code', 'src/x.ts');
+      const link = { type: 'references' as const, weight: 1 };
+      storage.storeDependency({ fromId: chunk.id, toId: 'a', ...link });
+      storage.storeDependency({ fromId: 'b', toId: chunk.id, ...link });
+      storage.storeDependency({ fromId: chunk.id, toId: chunk.id, ...link });
+      const before = await pipeline.retrieve('SignalCounter', 1024, { strategy: 'structural' });
+      expect(before.chunks[0].text).toBe(chunk.text);
+      expect(before.tiers.get(chunk.id)).toBe('hot');
+
+      const lexical = storage.searchByLexical.bind(storage);
+      vi.spyOn(storage, 'searchByLexical').mockImplementationOnce((query, topK) => {
+        const hits = lexical(query, topK);
+        writer.storeChunk({ ...chunk, text: 'export const Other = 2;' });
+        writer.removeAllDependenciesForChunk(chunk.id);
+        return hits;
+      });
+
+      expect(await pipeline.retrieve('SignalCounter', 1024, { strategy: 'structural' })).toEqual(before);
+      const next = await pipeline.retrieve('Other', 1024, { strategy: 'structural' });
+      expect(next.chunks[0].text).toBe('export const Other = 2;');
+      expect(next.tiers.get(chunk.id)).toBe('warm');
+    } finally {
+      writer.close();
+      pipeline.close();
+    }
+  });
+
+  it('starts all search reads after an asynchronous query embedding finishes', async () => {
+    const embed = vi.fn(async () => [1, 0]);
+    const { pipeline, dbPath } = createTestPipeline(undefined, {
+      quality: 'local', embed, embedBatch: async texts => texts.map(() => [1, 0]),
+    });
+    const writer = new SQLiteRepository(dbPath);
+    try {
+      const old = await pipeline.ingest('file', 'export function SignalCounter() {}', 'code', 'src/x.ts');
+      const query = () => pipeline.retrieve('SignalCounter', 1024, { strategy: 'structural' });
+      expect((await query()).retrieval[0].sources).toContain('structural');
+      embed.mockClear().mockImplementationOnce(async () => {
+        await Promise.resolve();
+        writer.deleteChunk(old.id);
+        return [1, 0];
+      });
+      const changed = await query();
+      expect(embed).toHaveBeenCalledTimes(1);
+      expect(changed.chunks).toEqual([]);
+      expect(changed.retrieval).toEqual([]);
+    } finally {
+      writer.close();
+      pipeline.close();
+    }
+  });
+
+  it('returns the same documents the reranker saw even if a writer reuses the ID', async () => {
+    let replace: () => void;
+    const rerank = vi.fn(async (_query: string, _docs: string[]) => {
+      await Promise.resolve();
+      replace();
+      return [{ index: 0, score: 0.7, reason: 'match' }];
+    });
+    const { pipeline, dbPath, storage } = createTestPipeline(undefined, undefined, undefined, { rerank });
+    const writer = new SQLiteRepository(dbPath);
+    try {
+      const chunk = await pipeline.ingest('file', 'export const oldSetting = true;', 'code', 'src/x.ts');
+      const replacement = 'export const newSetting = false;';
+      replace = () => writer.storeChunk({ ...chunk, text: replacement });
+      const result = await pipeline.retrieve('oldSetting', 1024, { strategy: 'text' });
+      expect(rerank).toHaveBeenCalledWith('oldSetting', [`src/x.ts\n${chunk.text}`]);
+      expect(result.retrieval[0].reasons.join(' ')).toContain('reranker match');
+      expect(storage.getChunk(chunk.id)?.text).toBe(replacement);
+      expect(result.chunks[0].text).toBe(chunk.text);
+    } finally {
+      writer.close();
+      pipeline.close();
+    }
+  });
+
+  it('discards a lazily built vector cache after a later read aborts the snapshot', async () => {
+    const { pipeline, storage } = createTestPipeline(undefined, {
+      quality: 'local', embed: async () => [1, 0], embedBatch: async texts => texts.map(() => [1, 0]),
+    });
+    try {
+      const chunk = await pipeline.ingest('file', 'export const setting = true;', 'code', 'src/x.ts');
+      const load = vi.spyOn(storage, 'initVectorIndex');
+      vi.spyOn(storage, 'getSelectedChunks').mockImplementationOnce(() => { throw new Error('interrupted'); });
+      const search = () => pipeline.retrieve('setting', 1024, { strategy: 'vector' });
+      await expect(search()).rejects.toThrow('interrupted');
+      expect((await search()).chunks.map(c => c.id)).toEqual([chunk.id]);
+      expect(load).toHaveBeenCalledTimes(2);
+    } finally {
+      pipeline.close();
+    }
+  });
+
+  it('counts distinct incident links once when reading display tiers', () => {
+    const { pipeline, storage } = createTestPipeline();
+    try {
+      for (const [fromId, toId] of [['hub', 'hub'], ['x', 'hub'], ['mid', 'hub'], ['mid', 'mid']]) {
+        storage.storeDependency({ fromId, toId, type: 'references', weight: 1 });
+      }
+      expect(storage.hotChunkIds([])).toEqual(new Set());
+      expect(storage.hotChunkIds(['x', 'hub', 'hub', 'mid', 'none'])).toEqual(new Set(['hub']));
+    } finally {
+      pipeline.close();
+    }
+  });
+
   it('removeDependencies deletes links from storage', () => {
     const { pipeline } = createTestPipeline();
     const link: DependencyLink = {
@@ -716,7 +829,8 @@ describe('PipelineOrchestrator', () => {
       const reads = vi.spyOn(storage, 'getDependencies');
       const tight = await pipeline.retrieve('needle', first.tokensEstimate, { strategy: 'text' });
       expect(tight.chunks.map(c => c.id)).toEqual([first.id]);
-      expect(reads).toHaveBeenCalledExactlyOnceWith(first.id);
+      expect(tight.tiers.get(first.id)).toBe('warm');
+      expect(reads).not.toHaveBeenCalled(); // No full dependency lists for display hints.
       const ample = await pipeline.retrieve('needle', 100, { strategy: 'text' });
       expect(ample.chunks.map(c => c.id)).toEqual([first.id, linked.id]);
       expect(ample.tiers.get(linked.id)).toBe('hot');
