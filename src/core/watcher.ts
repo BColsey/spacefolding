@@ -84,8 +84,8 @@ export class FileWatcher {
     const key = this.storagePathFor(path);
     try {
       const stat = lstatSync(path);
-      if (stat.isSymbolicLink()) return true;
       if (stat.isDirectory()) return path !== this.watchPath && matchesDefaultIgnore(key);
+      if (!stat.isFile()) return true;
     } catch { /* deleted path */ }
     return matchesDefaultIgnore(key) || (basename(path) !== '.gitignore' && !isProjectFilePath(key, this.options));
   }

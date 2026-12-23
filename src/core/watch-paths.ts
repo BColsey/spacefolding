@@ -19,7 +19,7 @@ export function loadGitignorePatterns(root: string): string[] {
   const path = join(root, '.gitignore');
   if (!existsSync(path)) return [];
   try {
-    if (lstatSync(path).isSymbolicLink()) return [];
+    if (!lstatSync(path).isFile()) return [];
     return readFileSync(path, 'utf-8').split(/\r?\n/).map(line => line.trim())
       .filter(line => line.length > 0 && !line.startsWith('#'));
   } catch { return []; }
@@ -93,7 +93,7 @@ export function shouldIgnorePath(filePath: string, gitignorePatterns: readonly s
   let directory = false;
   try {
     const stat = lstatSync(filePath);
-    if (stat.isSymbolicLink()) return true;
+    if (!stat.isDirectory() && !stat.isFile()) return true;
     directory = stat.isDirectory();
   } catch { /* deleted path */ }
   const path = normalizeContextPath(filePath);
@@ -134,7 +134,7 @@ export function createProjectIgnore(root: string): (path: string) => boolean {
       let directory = i < parts.length - 1;
       try {
         const stat = lstatSync(current);
-        if (stat.isSymbolicLink()) return true;
+        if (!stat.isDirectory() && !stat.isFile()) return true;
         directory = stat.isDirectory();
       } catch { /* deleted path */ }
       if (!directory || !includedDirectories.has(current)) {

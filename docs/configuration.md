@@ -126,13 +126,21 @@ with the source tree: serialize writers for the same file/root rather than runni
 overlapping scans/hooks/watchers that update the same file. Conversation items
 remain append-only.
 
-Initial ingestion, watcher updates, and edit hooks share project selection:
-supported source and selected context files, nested `.gitignore` patterns,
-negation, and explicit `--include-tests`, `--include-benchmarks`, and `--no-docs`
-CLI overrides. The index persists each project's selection so edit hooks reuse
-its include/exclude options. Watcher overrides must match the initial ingest's overrides.
-An excluded parent directory cannot be re-included by a nested rule. Git's global
-excludes and `.git/info/exclude` are not consulted.
+Initial project ingestion, watcher updates and edit hooks apply file filters
+relative to the project root. A parent directory named `tests` or an
+unrelated symlink in the launch directory has no effect. Scans skip symlinks
+and special files such as named pipes. If a link replaces a file or its
+parent between enumeration and reading, rerun the scan after the tree settles.
+
+Project selection supports nested `.gitignore` files and negation. For
+example, `src/**.ts` matches TypeScript files directly under `src`, while
+`src/**/*.ts` also matches subdirectories. A nested rule cannot re-include
+an excluded parent. The scanner reads rules once per directory per walk.
+Git's global excludes and `.git/info/exclude` are not consulted.
+
+Use `--include-tests`, `--include-benchmarks` and `--no-docs` to control
+the file categories. The index persists each project's selection for edit
+hooks. Use the same overrides when starting the watcher.
 
 Old indexes may contain relative file paths without project ownership. They are
 not safe to assign automatically. Back up the database while Spacefolding is

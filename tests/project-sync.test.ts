@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import Database from 'better-sqlite3';
 import { FileWatcher } from '../src/core/watcher.js';
 import { execFileSync } from 'node:child_process';
-import { mkdtempSync, mkdirSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, renameSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { countProjectFiles, PipelineOrchestrator } from '../src/pipeline/orchestrator.js';
@@ -430,6 +430,37 @@ describe('project synchronization', () => {
     expect(chunks.some(c=>c.type==='constraint' && c.text.includes('Never commit secrets'))).toBe(true);
     expect(chunks.some(c=>c.text.includes('old command'))).toBe(false);
   });
+
+  it.each(['ingestDirectory', 'ingestProject'] as const)(
+    '%s skips a file if its parent becomes a link after enumeration',
+    async method => {
+      const {root, project, pipeline} = fixture();
+      const source = join(project, 'src');
+      const other = join(root, 'other');
+      mkdirSync(source);
+      mkdirSync(other);
+      for (const name of ['one.ts', 'two.ts']) {
+        writeFileSync(join(source, name), 'export const original = 1;');
+        writeFileSync(join(other, name), 'export const other = 2;');
+      }
+      // The first file has been read. Ingestion yields before reading the second.
+      const scan = pipeline[method](project);
+      renameSync(source, join(root, 'moved'));
+      symlinkSync(other, source, 'junction');
+      expect(await scan).toMatchObject({files: 2, skipped: 1});
+      expect(pipeline.getAllChunks().map(c => c.text)).toEqual(['export const original = 1;']);
+    },
+  );
+
+  it.skipIf(process.platform === 'win32')('never waits for a writer when a named pipe looks like source or ignore rules', () => {
+    const {project} = fixture();
+    execFileSync('mkfifo', [join(project, '.gitignore'), join(project, 'stream.ts')]);
+    writeFileSync(join(project, 'real.ts'), 'export const value = 1;');
+    // Bound this check outside the scanner so a blocking synchronous open cannot wedge the suite.
+    execFileSync(process.execPath, [
+      '--import', 'tsx', 'tests/fixtures/scan-pipes.mjs', project,
+    ], {timeout: 10_000, killSignal: 'SIGKILL'});
+  }, 12_000);
 
   it('applies test exclusions only inside the selected root', async () => {
     const {root, pipeline} = fixture();

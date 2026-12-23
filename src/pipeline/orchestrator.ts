@@ -1,5 +1,5 @@
 import { randomUUID, createHash } from 'node:crypto';
-import { lstatSync, readFileSync, readdirSync } from 'node:fs';
+import { closeSync, constants, fstatSync, lstatSync, openSync, readFileSync, readdirSync, realpathSync } from 'node:fs';
 import { basename, extname, join, relative } from 'node:path';
 import { createProjectIgnore, projectRootFor, storagePathFor } from '../core/watch-paths.js';
 import type {
@@ -1056,14 +1056,13 @@ function walkDir(dir: string, isRoot = true): WalkResult {
       skipped++;
       continue;
     }
-    if (stat.isSymbolicLink()) continue;
     if (stat.isDirectory()) {
       if (entry !== 'node_modules' && entry !== '.git' && entry !== 'dist' && entry !== '.next' && entry !== '.cache') {
         const childWalk = walkDir(fullPath, false);
         results.push(...childWalk.files);
         skipped += childWalk.skipped;
       }
-    } else {
+    } else if (stat.isFile()) {
       const ext = extname(entry);
       if (!BINARY_EXTENSIONS.has(ext)) {
         results.push(fullPath);
@@ -1074,8 +1073,20 @@ function walkDir(dir: string, isRoot = true): WalkResult {
 }
 
 function readTextFileForIngest(filePath: string): string | null {
+  // Walks start at a canonical root but yield between files. Reject a
+  // replaced parent or leaf before reading and pin the verified open file.
   try {
-    return readFileSync(filePath, 'utf-8');
+    const before = lstatSync(filePath, { bigint: true });
+    if (!before.isFile() || relative(filePath, realpathSync.native(filePath)) !== '') return null;
+    const flags = constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0) | (constants.O_NONBLOCK ?? 0);
+    const fd = openSync(filePath, flags);
+    try {
+      const opened = fstatSync(fd, { bigint: true });
+      if (!opened.isFile() || opened.dev !== before.dev || opened.ino !== before.ino) return null;
+      return readFileSync(fd, 'utf-8');
+    } finally {
+      closeSync(fd);
+    }
   } catch {
     return null;
   }
@@ -1107,7 +1118,7 @@ export function walkProjectFiles(
       skipped++;
       continue;
     }
-    if (stat.isSymbolicLink() || ignored(fullPath)) continue;
+    if ((!stat.isDirectory() && !stat.isFile()) || ignored(fullPath)) continue;
 
     if (stat.isDirectory()) {
       if (!options.includeBenchmarks && entry === 'benchmarks') continue;

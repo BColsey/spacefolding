@@ -13,6 +13,10 @@ All notable changes to Spacefolding are documented here. This project adheres to
 - Project scans read ownership metadata before loading source. Explicit
   legacy adoption assigns all files in one transaction and stops on a
   concurrent change. Unchanged scans preserve symbol and reference IDs.
+- Scans and watchers now apply selection rules relative to the chosen
+  project. A matching symlink in the launch directory no longer hides a
+  file. Scans reuse compiled ignore rules and distinguish `**.ts` from
+  `**/*.ts`. They skip special files and recheck paths before reading.
 - The optional [Tree-sitter extractor](docs/configuration.md) uses installed
   grammars without fetching them. Consecutive parses can share a Python
   interpreter. A missing grammar falls back for that language.
