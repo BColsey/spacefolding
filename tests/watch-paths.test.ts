@@ -1,9 +1,10 @@
 import { afterAll, describe, expect, it } from 'vitest';
-import { existsSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
   BINARY_EXTENSIONS,
+  createProjectIgnore,
   DEFAULT_IGNORES,
   loadGitignorePatterns,
   shouldIgnorePath,
@@ -27,6 +28,21 @@ describe('watch-paths constants', () => {
 
   it('BINARY_EXTENSIONS covers image/font assets', () => {
     expect(BINARY_EXTENSIONS).toEqual(expect.arrayContaining(['.png', '.jpg', '.woff2']));
+  });
+});
+
+describe('createProjectIgnore', () => {
+  it('excludes benchmark checkouts only when indexing Spacefolding from the root', () => {
+    const root = freshDir('sf-corpus-');
+    copyFileSync('.gitignore', join(root, '.gitignore'));
+    const project = join(root, 'corpora', 'example');
+    mkdirSync(project, { recursive: true });
+    const file = join(project, 'example.ts');
+    const ignored = createProjectIgnore(root);
+    expect(ignored(join(root, 'corpora'))).toBe(true);
+    expect(ignored(file)).toBe(true);
+    expect(ignored(join(root, 'src', 'corpora', 'example.ts'))).toBe(false);
+    expect(createProjectIgnore(project)(file)).toBe(false);
   });
 });
 
