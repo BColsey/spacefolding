@@ -9,6 +9,7 @@ import { evaluateTaskJudge } from '../benchmarks/task-success/judges.ts';
 import { buildRetainedQualification } from '../benchmarks/task-success/retained-qualification.ts';
 import { qualifyTaskSuccessDataset } from '../benchmarks/task-success/qualification-runner.ts';
 import { calibrationInputs, compareCalibration } from '../benchmarks/task-success/replay-calibration.ts';
+import { EDIT_PILOT_RUNTIME } from '../benchmarks/edit-pilot/isolation.ts';
 import { validateTaskSuccessDataset } from '../benchmarks/task-success/schema.ts';
 import { VITEST_POLICY_VERSION, VITEST_RUNTIME_VERSION } from '../benchmarks/task-success/vitest-policy.ts';
 import type { TaskPatch, TaskSuccessDataset, VitestJudge } from '../benchmarks/task-success/types.ts';
@@ -154,7 +155,7 @@ describe('versioned Vitest behavioral judge', () => {
     expect(report.tasks[0].repeatedGold.matched).toBe(true);
     const summary = report.tasks[0].controls[1].judge!.vitestSummary!;
     expect(summary).toMatchObject({ policyVersion: 'vitest-4.1.12-node-22.17.0-v1', nodeVersion: '22.17.0', vitestVersion: '4.1.12', classification: 'pass', counts: { executed: 1 } });
-    expect(summary.runtimeSha256).toMatch(/^[a-f0-9]{64}$/);
+    expect(summary.runtimeSha256, 'Requalify the editing pilot after changing the Vitest runtime or lockfile').toBe(EDIT_PILOT_RUNTIME);
     const retain = (input: typeof report) => buildRetainedQualification(data, input, {
       dataset: { path: join(f.repo, 'dataset.json'), rawBytes: JSON.stringify(data) },
       qualificationReport: { path: join(f.repo, 'report.json'), rawBytes: JSON.stringify(input) },

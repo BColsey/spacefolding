@@ -57,6 +57,12 @@ docker compose exec spacefolding node dist/main.js download-model
 
 ## Option B: Local Node.js
 
+Use Node 22.17.0 for development and the full test suite. The SQLite
+driver [added Node 26 binaries and retired Node 20 binaries](https://github.com/WiseLibs/better-sqlite3/releases/tag/v12.10.0).
+On Node 20.19 or a platform without a matching binary, install the
+[node-gyp prerequisites](https://github.com/nodejs/node-gyp#installation)
+before running npm. On Linux these include Python, Make and a C++ compiler.
+
 Install dependencies and build:
 
 ```bash

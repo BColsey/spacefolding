@@ -157,7 +157,9 @@ node dist/main.js retrieve --query "how does routing work" --mode focused
 node dist/main.js retrieve --query "fix auth timeout" --format pack
 ```
 
-Local Node usage requires Node.js 20.19 or newer.
+Use Node.js 22.17.0 to match the full test suite. The CLI and MCP server
+also passed clean-install checks on Linux x64 with Node 20.19, 24 and 26.
+Node 20 can require a [native SQLite build](docs/tutorials/quick-start.md#option-b-local-nodejs).
 
 For the full setup path, see the [quick-start tutorial](docs/tutorials/quick-start.md).
 

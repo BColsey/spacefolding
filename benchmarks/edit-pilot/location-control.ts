@@ -6,7 +6,7 @@ import { fileURLToPath } from 'node:url';
 import { sha256 } from '../input-identity.js';
 import { baseSources } from '../pack-coverage.js';
 import { calibrationInputs } from '../task-success/replay-calibration.js';
-import { qualify, trialRunner } from './isolation.js';
+import { EDIT_PILOT_RUNTIME as runtime, qualify, trialRunner } from './isolation.js';
 import { locationInputs } from './locations.js';
 import { root } from './prepare.js';
 import { verifyReceipts } from './receipts.js';
@@ -30,7 +30,6 @@ function score(dir: string, image: string) {
   const receipts = verifyReceipts(experiment, counts, answers);
   const { data, baseline } = calibrationInputs();
   const cache = new Map<string, string>();
-  const runtime = 'f62df7d76199dea02c0506c6a1fbf32369c9163607fd6ae1203fbb490a0d9b82';
   const tasks = data.tasks.map((task, i) => {
     const files = baseSources(task.repository.baseRevision, cache, root);
     const run = trialRunner(image, task, files);

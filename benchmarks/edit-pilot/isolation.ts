@@ -9,6 +9,9 @@ import type { TaskSuccessTask } from '../task-success/types.js';
 import { parseVitestSummary } from '../task-success/vitest-policy.js';
 import type { Trial } from './judge.js';
 
+// Includes the dependency lockfile. Requalify all 105 controls before changing it.
+export const EDIT_PILOT_RUNTIME = 'dece2dbb559126858958da3eff7db7c4ab5945df5a154ae25aa169bc77fe9cd6';
+
 export function isolationArgs(image: string, name: string) {
   assert.match(image, /^sha256:[0-9a-f]{64}$/);
   return ['run', '--name', name, '--rm', '-i', '--pull=never', '--network=none',

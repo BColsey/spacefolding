@@ -5,6 +5,23 @@ All notable changes to Spacefolding are documented here. This project adheres to
 
 ## [Unreleased]
 
+### Installation, project scans and inspection (2026-12-23)
+
+- Updated the existing SQLite driver to 12.11.1 for Node 26 compatibility.
+  Node 20 users may need [native build tools](docs/tutorials/quick-start.md#option-b-local-nodejs).
+  The database schema and JSON export format are unchanged by this update.
+- Project scans read ownership metadata before loading source. Explicit
+  legacy adoption assigns all files in one transaction and stops on a
+  concurrent change. Unchanged scans preserve symbol and reference IDs.
+- The optional [Tree-sitter extractor](docs/configuration.md) uses installed
+  grammars without fetching them. Consecutive parses can share a Python
+  interpreter. A missing grammar falls back for that language.
+- MCP scoring and compression load the requested chunks. Statistics no
+  longer pull every source body into memory.
+- The inspector and offline judge run as unprivileged users even when the
+  Docker build starts from a private checkout. Historical retrieval probes
+  now isolate and clean up their temporary databases.
+
 ### Local model reliability (2026-12-22)
 
 - Pipeline shutdown now releases embedding, generation and reranking models

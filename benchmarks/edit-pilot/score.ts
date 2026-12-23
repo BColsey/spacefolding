@@ -9,14 +9,13 @@ import { baseSources, coveredRegions, editRegions } from '../pack-coverage.js';
 import { calibrationInputs } from '../task-success/replay-calibration.js';
 import type { VitestJudgeSummary } from '../task-success/vitest-policy.js';
 import { parseEdits } from './edits.js';
-import { qualify, trialRunner } from './isolation.js';
+import { EDIT_PILOT_RUNTIME as runtime, qualify, trialRunner } from './isolation.js';
 import { materialize, root } from './prepare.js';
 import { verifyReceipts } from './receipts.js';
 import { arms } from './selection.js';
 
 type Run = ReturnType<typeof trialRunner>;
 type Answer = ReturnType<typeof verifyReceipts>['rows'][number];
-const runtime = 'f62df7d76199dea02c0506c6a1fbf32369c9163607fd6ae1203fbb490a0d9b82';
 
 export function grade(answer: Answer, files: Map<string, string>, reference: VitestJudgeSummary, run: Run) {
   const empty = { paths: [] as string[], edits: 0, changeSha256: null, judge: null, success: false };

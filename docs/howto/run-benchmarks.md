@@ -198,6 +198,14 @@ prints the path to a fresh directory under `/tmp` containing the input,
 report, ledger, qualified tasks and manifest. Keep these files private.
 They include the hidden tests and solutions.
 
+The [editing pilot](../../benchmarks/edit-pilot/README.md) checks this
+runtime fingerprint too. It covers the entire dependency lockfile, so even
+a SQLite driver update changes it. After a successful replay, compare the
+reported `runtime` with `EDIT_PILOT_RUNTIME` in
+[isolation.ts](../../benchmarks/edit-pilot/isolation.ts). Use the requalified
+fingerprint for new runs and rebuild the judge image. To score an earlier
+run, keep its original source revision, lockfile and image together.
+
 The old Vitest 4.1.9 records remain readable. Passing an archived or
 mixed-policy dataset directly to the current qualification runner exits
 with code 2 before it runs any tests. The archived policy sources and
