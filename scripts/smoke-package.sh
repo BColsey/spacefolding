@@ -47,16 +47,18 @@ for (const path of files) {
 ' "$PACK_JSON"
 
 cd "$APP_DIR"
-npm init -y >/dev/null
-npm install "$TARBALL_PATH" --cache "$CACHE_DIR" >/dev/null
+printf '%s\n' '{"name":"spacefolding-install-check","private":true}' > package.json
+npm install "$TARBALL_PATH" --cache "$CACHE_DIR" --no-audit --no-fund >/dev/null
 test -f node_modules/spacefolding/dist/main.js
 test -f node_modules/spacefolding/scripts/gpu-embedder.py
 test -f node_modules/spacefolding/scripts/llmlingua-compressor.py
 test -f node_modules/spacefolding/scripts/structural-indexer.py
 
-npx spacefolding --version >/dev/null
-npx spacefolding --help >/dev/null
-if npx spacefolding definitely-not-a-command >"$TMP_DIR/unknown.out" 2>&1; then
+# Require this tarball's executable. Never let npx fetch a missing binary.
+CLI="$APP_DIR/node_modules/.bin/spacefolding"
+"$CLI" --version >/dev/null
+"$CLI" --help >/dev/null
+if "$CLI" definitely-not-a-command >"$TMP_DIR/unknown.out" 2>&1; then
   cat "$TMP_DIR/unknown.out" >&2
   echo "unknown command unexpectedly succeeded" >&2
   exit 1
@@ -66,7 +68,7 @@ grep -qi "unknown command" "$TMP_DIR/unknown.out"
 mkdir -p project
 node -e 'process.stdout.write("// unrelated line\n".repeat(80))' > project/app.ts
 printf 'export function InstalledPackageSentinel() { return true; }\n' >> project/app.ts
-export EMBEDDING_PROVIDER=deterministic COMPRESSION_PROVIDER=deterministic SPACEFOLDING_DISABLE_AST_SUBPROCESS=1
+export EMBEDDING_PROVIDER=deterministic COMPRESSION_PROVIDER=deterministic RERANKER_PROVIDER='' SPACEFOLDING_DISABLE_AST_SUBPROCESS=1
 export DB_PATH="$APP_DIR/index.db" MODEL_PATH="$TMP_DIR/models"
 # Check usable native bindings and command teardown without a platform-specific timeout CLI.
 node --input-type=module - "$APP_DIR/project" <<'JS'

@@ -48,6 +48,11 @@ equivalent in your version manager. `npm test` checks this before running; do no
 relax the judge pin without versioning and requalifying its policy. Targeted
 product tests can run directly with `npx vitest run tests/orchestrator.test.ts`.
 
+CI also runs `npm run smoke:package` on Node 20.19.0 and 26.x. This builds
+and installs a fresh tarball, checks the bundled inspector assets, and opens
+the same SQLite index from the installed CLI and MCP server. Node 20 may
+require [native build tools](docs/tutorials/quick-start.md#option-b-local-nodejs).
+
 ```bash
 # Clone your fork
 git clone https://github.com/YOUR_USERNAME/spacefolding.git
