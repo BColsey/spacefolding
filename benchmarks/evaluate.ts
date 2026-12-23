@@ -11,7 +11,7 @@
 
 import { copyFileSync, existsSync, mkdirSync, readFileSync } from 'node:fs';
 import { computeTokenCost, scorePaths, type Metrics, type TokenCost } from './ranking-metrics.js';
-import { inspectIndexedCorpus } from './indexed-corpus.js';
+import { baselineInputs, inspectIndexedCorpus } from './indexed-corpus.js';
 import { isPermutation, rerankTrace, type RerankTrace } from './reranker-evidence.js';
 import { knownArtifactsUnchanged, readRuntimeArtifacts } from './runtime-artifacts.js';
 import { spawnSync } from 'node:child_process';
@@ -267,7 +267,7 @@ const RECALL_NONINFERIORITY_MARGIN = 0.05;
 const GREP_ROUNDS_DEFAULT = 3;
 const GREP_BUDGET_DEFAULT = 8000;
 
-type BenchmarkChunk = { id: string; text: string; path?: string; tokensEstimate?: number };
+type BaselineRows = Iterable<{ id: string; text: string; path?: string }>;
 
 interface BenchmarkSymbolRow {
   chunkId?: string;
@@ -288,6 +288,7 @@ export interface BenchmarkGrepContext {
 }
 
 interface BenchmarkRuntime {
+  baselines: ReturnType<typeof baselineInputs>;
   embeddingObservation: { attempts: number; successes: number; failures: number; dimensions: number[] };
   storage: any;
   pipeline: any;
@@ -518,7 +519,7 @@ function copyDbSet(srcBase: string, dstBase: string): void {
 /** Simple keyword search baseline — grep for task terms across all file paths and content */
 async function keywordBaseline(
   task: BenchmarkTask,
-  allChunks: { id: string; text: string; path?: string }[]
+  allChunks: BaselineRows
 ): Promise<string[]> {
   const queryWords = task.task
     .toLowerCase()
@@ -529,7 +530,9 @@ async function keywordBaseline(
   const stopWords = new Set(['that', 'this', 'with', 'from', 'does', 'have', 'been', 'were', 'will', 'would', 'could', 'should', 'than', 'then', 'into', 'when', 'where', 'which', 'their']);
   const terms = queryWords.filter((w) => !stopWords.has(w));
 
-  const scored = allChunks.map((chunk) => {
+  // Keep the best chunk per file without retaining all source bodies or scores.
+  const fileScore = new Map<string, number>();
+  for (const chunk of allChunks) {
     const content = (chunk.text + ' ' + (chunk.path ?? '')).toLowerCase();
     let score = 0;
     for (const term of terms) {
@@ -538,16 +541,7 @@ async function keywordBaseline(
       // Boost if term appears in file path
       if (chunk.path?.toLowerCase().includes(term)) score += 3;
     }
-    return { path: chunk.path ?? chunk.id, score };
-  });
-
-  // Aggregate to FILE level (max score per file) before returning, so a large file
-  // split into many chunks does not get many independent scoring shots — the same
-  // many-chunk inflation BM25F was fixed for. The later [...new Set] dedup would
-  // otherwise keep only the first (highest-chunk) occurrence but leave the ranking
-  // polluted by duplicate entries between score and dedup.
-  const fileScore = new Map<string, number>();
-  for (const { path, score } of scored) {
+    const path = chunk.path ?? chunk.id;
     if (score > 0) fileScore.set(path, Math.max(fileScore.get(path) ?? 0, score));
   }
   return [...fileScore.entries()]
@@ -620,34 +614,25 @@ function countTokens(tokens: string[]): Map<string, number> {
 }
 
 /**
- * Build the file-level BM25F corpus from chunk rows. Query-independent, so it is
- * memoized per `allChunks` array (the same array is reused across every task in
- * a strategy run) — the per-task cost is then just query scoring.
+ * Count tokens as each chunk arrives. The query-independent statistics are
+ * memoized per input iterable and shared by both BM25 variants.
  */
-export function buildBm25Corpus(allChunks: { id: string; text: string; path?: string }[]): Bm25Corpus {
-  const fileAgg = new Map<string, { path: string | null; bodyTokens: string[] }>();
+export function buildBm25Corpus(allChunks: BaselineRows): Bm25Corpus {
+  const byFile = new Map<string, Bm25FileDoc>();
   for (const chunk of allChunks) {
     const key = chunk.path ?? chunk.id;
-    let agg = fileAgg.get(key);
-    if (!agg) {
-      agg = { path: chunk.path ?? null, bodyTokens: [] };
-      fileAgg.set(key, agg);
+    let doc = byFile.get(key);
+    if (!doc) {
+      const pathTokens = chunk.path ? bm25Tokenize(chunk.path) : [];
+      doc = { path: key, bodyTf: new Map(), bodyLength: 0, pathTf: countTokens(pathTokens), pathLength: pathTokens.length };
+      byFile.set(key, doc);
     }
-    for (const token of bm25Tokenize(chunk.text)) agg.bodyTokens.push(token);
+    const tokens = bm25Tokenize(chunk.text);
+    doc.bodyLength += tokens.length;
+    for (const token of tokens) doc.bodyTf.set(token, (doc.bodyTf.get(token) ?? 0) + 1);
   }
 
-  const docs: Bm25FileDoc[] = [];
-  for (const [key, agg] of fileAgg) {
-    const pathTokens = agg.path ? bm25Tokenize(agg.path) : [];
-    docs.push({
-      path: key,
-      bodyTf: countTokens(agg.bodyTokens),
-      bodyLength: agg.bodyTokens.length,
-      pathTf: countTokens(pathTokens),
-      pathLength: pathTokens.length,
-    });
-  }
-
+  const docs = [...byFile.values()];
   const docFreq = new Map<string, number>();
   for (const doc of docs) {
     const terms = new Set<string>([...doc.bodyTf.keys(), ...doc.pathTf.keys()]);
@@ -663,7 +648,7 @@ export function buildBm25Corpus(allChunks: { id: string; text: string; path?: st
 
 const bm25CorpusCache = new WeakMap<object, Bm25Corpus>();
 
-function getBm25Corpus(allChunks: { id: string; text: string; path?: string }[]): Bm25Corpus {
+function getBm25Corpus(allChunks: BaselineRows): Bm25Corpus {
   const cached = bm25CorpusCache.get(allChunks);
   if (cached) return cached;
   const corpus = buildBm25Corpus(allChunks);
@@ -723,7 +708,7 @@ export function scoreBm25f(task: BenchmarkTask, corpus: Bm25Corpus, params: Bm25
 /** File-level BM25F baseline (body + length-normalized path field). */
 export async function bm25Baseline(
   task: BenchmarkTask,
-  allChunks: { id: string; text: string; path?: string }[]
+  allChunks: BaselineRows
 ): Promise<string[]> {
   return scoreBm25f(task, getBm25Corpus(allChunks), BM25F_PARAMS);
 }
@@ -735,7 +720,7 @@ export async function bm25Baseline(
  */
 export async function bm25BodyBaseline(
   task: BenchmarkTask,
-  allChunks: { id: string; text: string; path?: string }[]
+  allChunks: BaselineRows
 ): Promise<string[]> {
   return scoreBm25f(task, getBm25Corpus(allChunks), { ...BM25F_PARAMS, pathBoost: 0 });
 }
@@ -743,7 +728,7 @@ export async function bm25BodyBaseline(
 /** Random baseline — pick random chunks */
 async function randomBaseline(
   task: BenchmarkTask,
-  allChunks: { id: string; text: string; path?: string }[]
+  allChunks: { id: string; path: string }[]
 ): Promise<string[]> {
   const shuffled = [...allChunks].sort((a, b) =>
     seededScore(`${task.id}:${a.path ?? a.id}`) - seededScore(`${task.id}:${b.path ?? b.id}`)
@@ -754,7 +739,7 @@ async function randomBaseline(
 /** Path-matching baseline — match task terms against file paths only */
 async function pathMatchBaseline(
   task: BenchmarkTask,
-  allChunks: { id: string; text: string; path?: string }[]
+  allChunks: { id: string; path: string }[]
 ): Promise<string[]> {
   const queryWords = task.task.toLowerCase().split(/\s+/).filter((w) => w.length > 2);
   const paths = [...new Set(allChunks.map((c) => c.path).filter(Boolean))] as string[];
@@ -1790,6 +1775,7 @@ async function createEvaluationRuntime(dbPath: string): Promise<BenchmarkRuntime
   const benchmarkRerankers = new Map<string, RerankerProvider & { close?(): void }>();
 
   return {
+    baselines: baselineInputs(dbPath),
     storage,
     pipeline,
     plainPipeline,
@@ -1836,8 +1822,7 @@ async function createBenchmarkEmbeddingProvider(): Promise<EmbeddingProvider> {
 async function evaluateBenchmarkTask(
   task: BenchmarkTask,
   strategy: string,
-  runtime: BenchmarkRuntime,
-  allChunks: BenchmarkChunk[]
+  runtime: BenchmarkRuntime
 ): Promise<EvalResult> {
   const relevantSet = new Set(task.relevant_files);
   let retrievedPaths: string[];
@@ -1891,19 +1876,19 @@ async function evaluateBenchmarkTask(
       retrievedPaths = await symbolOnlyRetrieval(task, runtime.allSymbols, runtime.parseStructuralQuery);
       break;
     case 'keyword':
-      retrievedPaths = await keywordBaseline(task, allChunks);
+      retrievedPaths = await keywordBaseline(task, runtime.baselines.rows);
       break;
     case 'bm25':
-      retrievedPaths = await bm25Baseline(task, allChunks);
+      retrievedPaths = await bm25Baseline(task, runtime.baselines.rows);
       break;
     case 'bm25body':
-      retrievedPaths = await bm25BodyBaseline(task, allChunks);
+      retrievedPaths = await bm25BodyBaseline(task, runtime.baselines.rows);
       break;
     case 'path-match':
-      retrievedPaths = await pathMatchBaseline(task, allChunks);
+      retrievedPaths = await pathMatchBaseline(task, runtime.baselines.paths());
       break;
     case 'random':
-      retrievedPaths = await randomBaseline(task, allChunks);
+      retrievedPaths = await randomBaseline(task, runtime.baselines.paths());
       break;
     case 'grep': {
       // Agentic-grep baseline: real ripgrep over the byte-identical indexed corpus.
@@ -1954,12 +1939,11 @@ async function evaluateTasksSequential(
   tasks: BenchmarkTask[],
   strategy: string,
   runtime: BenchmarkRuntime,
-  allChunks: BenchmarkChunk[],
   onResult?: (result: EvalResult) => void
 ): Promise<EvalResult[]> {
   const results: EvalResult[] = [];
   for (const task of tasks) {
-    const result = await evaluateBenchmarkTask(task, strategy, runtime, allChunks);
+    const result = await evaluateBenchmarkTask(task, strategy, runtime);
     results.push(result);
     onResult?.(result);
   }
@@ -2081,9 +2065,8 @@ async function runBenchmarkWorker(): Promise<void> {
   const runtime = await createEvaluationRuntime(payload.dbPath);
   runtime.grep = payload.grep;
   try {
-    const allChunks = runtime.storage.getAllChunks() as BenchmarkChunk[];
     for (const { index, task } of payload.tasks) {
-      const result = await evaluateBenchmarkTask(task, payload.strategy, runtime, allChunks);
+      const result = await evaluateBenchmarkTask(task, payload.strategy, runtime);
       parentPort.postMessage({
         type: 'result',
         workerId: payload.workerId,
@@ -2279,7 +2262,6 @@ async function runEvaluation(options: CliOptions) {
     );
     log(`Ingested ${inventory.chunks} chunks\n`);
     profile(`chunks ready (${inventory.chunks})`);
-    const allChunks = runtime.storage.getAllChunks() as BenchmarkChunk[];
 
     // The grep arm runs real ripgrep over the byte-identical indexed corpus, so
     // materialize the exact file set the pipeline ingested to a temp dir + token sidecar.
@@ -2322,7 +2304,6 @@ async function runEvaluation(options: CliOptions) {
           effectiveTasks,
           strat,
           runtime,
-          allChunks,
           (result) => logTaskResult(result, log)
         );
 

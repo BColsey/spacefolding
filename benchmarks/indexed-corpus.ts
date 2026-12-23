@@ -1,5 +1,32 @@
 import Database from 'better-sqlite3';
 
+type BaselinePath = { id: string; path: string };
+
+/** Build no corpus copy for indexed strategies. Lexical baselines can stream
+ * the text in insertion order. The paths-only strategies never read it. */
+export function baselineInputs(dbPath: string) {
+  let paths: BaselinePath[] | undefined;
+  return {
+    rows: {
+      *[Symbol.iterator]() {
+        const db = new Database(dbPath, { readonly: true });
+        try {
+          yield* db.prepare('SELECT id, path, text FROM chunks ORDER BY rowid')
+            .iterate() as Iterable<BaselinePath & { text: string }>;
+        } finally { db.close(); }
+      },
+    },
+    paths() {
+      if (paths) return paths;
+      const db = new Database(dbPath, { readonly: true });
+      try {
+        paths = db.prepare('SELECT id, path FROM chunks ORDER BY rowid').all() as BaselinePath[];
+        return paths;
+      } finally { db.close(); }
+    },
+  };
+}
+
 type Row = {
   id: string; source: string; path: string | null; parentId: string | null;
   metadata: string; tokensEstimate: number;

@@ -1,6 +1,6 @@
 import Database from 'better-sqlite3';
 import { describe, expect, it } from 'vitest';
-import { inspectIndexedCorpus } from '../benchmarks/indexed-corpus.js';
+import { baselineInputs, inspectIndexedCorpus } from '../benchmarks/indexed-corpus.js';
 import { createBenchmarkSqliteArtifact } from '../benchmarks/temp-artifacts.js';
 import {
   CREATE_TABLE_CHUNKS, CREATE_TABLE_CODE_REFERENCES, CREATE_TABLE_CODE_SYMBOLS,
@@ -28,6 +28,23 @@ function fixture(check: (db: Database.Database, path: string) => void) {
 
 describe('benchmark corpus inventory', () => {
   const paths = ['a.ts', 'b.ts'];
+
+  it('reads only the requested fields and restarts an interrupted stream in insertion order', () => {
+    fixture((_, path) => {
+      const baseline = baselineInputs(path);
+      const expected = [
+        { id: 'b1', path: 'b.ts' }, { id: 'a', path: 'a.ts' },
+        { id: 'b0', path: 'b.ts' }, { id: 'b', path: 'b.ts' },
+      ];
+      expect(baseline.paths()).toEqual(expected);
+      for (const row of baseline.rows) {
+        expect(row).toEqual({ ...expected[0], text: 'contents' });
+        break;
+      }
+      expect([...baseline.rows]).toEqual(expected.map(row => ({ ...row, text: 'contents' })));
+      expect([...baseline.rows]).toHaveLength(4);
+    });
+  });
 
   it('counts every chunk but checks embeddings only for leaves in row order', () => {
     fixture((db, path) => {

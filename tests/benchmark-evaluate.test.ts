@@ -553,6 +553,25 @@ describe('file-level BM25F baseline', () => {
     expect(ranked).toHaveLength(3); // all three contain "common"
   });
 
+  it('streams interleaved files and shares their frequencies between BM25 variants', async () => {
+    const chunks = [
+      { id: 'a1', path: 'needle.ts', text: 'needle alpha' },
+      { id: 'b1', path: 'b.ts', text: 'needle beta' },
+      { id: 'a2', path: 'needle.ts', text: 'beta needle' },
+    ];
+    let reads = 0;
+    const rows = { *[Symbol.iterator]() { reads++; yield* chunks; } };
+    const task = bmTask('needle');
+    expect(await bm25Baseline(task, rows)).toEqual(await bm25Baseline(task, chunks));
+    expect(await bm25BodyBaseline(task, rows)).toEqual(await bm25BodyBaseline(task, chunks));
+    expect(reads).toBe(1);
+    const stats = buildBm25Corpus(rows);
+    expect(stats.docFreq.get('needle')).toBe(2);
+    expect(stats.docs[0].bodyLength).toBe(4);
+    expect(stats.docs[0].bodyTf.get('needle')).toBe(2);
+    expect(stats.docs[0].pathTf.get('needle')).toBe(1);
+  });
+
   it('exposes a memoizable, query-independent corpus with file-frequency stats', () => {
     const chunks: Chunk[] = [
       { id: 'a1', path: 'a.ts', text: 'needle alpha' },
