@@ -394,6 +394,12 @@ can score a file hit. It gives the editor no code to work with.
   ranking from the evidence that fits. We score the candidate pool before
   selection. The [released tasks and tools](https://github.com/eyuansu62/agent-retrieval-bench)
   can also test abstention when a repository has no useful local answer.
+- [CORE-Bench](https://arxiv.org/abs/2606.11864) separates locating a change
+  from finding supporting code. Its [data](https://huggingface.co/datasets/zhangfw123/CORE-Bench)
+  and [evaluation tools](https://github.com/zhangfw123/CORE-Bench-Eval) are
+  available. [RepoNav](https://arxiv.org/abs/2609.08355) explores comparing
+  multiple symbols in the same file. Keep direct lookups separate from
+  tasks where the agent must discover a name or choose among several matches.
 - [CodePromptZip](https://aclanthology.org/2026.findings-acl.1384/) and
   [RepoDistill](https://aclanthology.org/2026.findings-acl.217/) investigate
   code-aware compression and budget allocation. Test a simpler local design
@@ -422,6 +428,14 @@ repeated evidence across sibling chunks and accounts for clipping markers.
 The inspector shows both the result and the indexed source. The [coverage
 report](../benchmarks/PACK-COVERAGE.md) separates ranking misses from losses
 during packing and reports cases where a simpler control wins.
+
+For [direct name lookups](../benchmarks/PACK-COVERAGE.md#direct-name-lookups),
+the default packer keeps a unique function intact when space permits.
+At 1,024 estimated tokens it returned the complete definition on 798
+of 1,371 requests, up from 348. The 147 requests in the editing pilot
+remained byte-identical. Keep the change narrow. Before trying it on
+prose, measure whether the caller and helper code lost from shorter
+excerpts affects actual edits.
 
 In the [TypeScript timing check](../benchmarks/PACK-COVERAGE.md#retrieval-time-on-the-same-typescript-index),
 median local retrieval time fell from 601 to 301 ms on a shared index
@@ -469,8 +483,10 @@ Reservation displaced 42 full chunks and reduced complete regions from
    missed imports and supporting definitions separately. Only revisit ranking
    or allocation once those outcomes identify a specific failure to fix.
 
-Keep the diagnostic independent of release gates. If excerpts cause a
-regression, bypass the call to `codeExcerpt` in the orchestrator and use
+Keep the diagnostic independent of release gates. To roll back only
+direct name lookups, disable the optional range read in `retrieveSnapshot`
+and remove the `fitDefinition` call in the orchestrator. For a broader
+excerpt regression, bypass the call to `codeExcerpt` and use
 the existing provider fallback. Keep the accounting fixes, regenerate
 packs and rerun the frozen gate. No data migration is needed.
 

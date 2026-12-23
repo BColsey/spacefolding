@@ -1,7 +1,7 @@
 ---
 title: Run Benchmarks
 description: How to run Spacefolding quality gates, task qualification, context experiments, and claim protocols.
-last_updated: 2026-12-22
+last_updated: 2026-12-23
 review_schedule: quarterly
 owner: maintainers
 doc_type: howto
@@ -117,6 +117,49 @@ correct file and compares real and permuted queries with a prefix. It skips
 ranking and indexing. The root `.gitignore` and `.dockerignore` keep those
 checkouts out of Spacefolding's own index and build context. Neither
 diagnostic affects CI thresholds or promotes a research claim.
+
+### Replay direct name lookups
+
+The [definition benchmark](../../benchmarks/definition-coverage.ts) uses
+the installed TypeScript compiler to find reference bodies at Spacefolding
+commit `731f05a`. Only the name goes into retrieval. Run from the project
+root with dependencies installed and the Git history available.
+
+```sh
+npm run build
+work=$(mktemp -d)
+node_modules/.bin/tsx benchmarks/definition-coverage.ts > "$work/direct.json"
+node -e 'console.table(require(process.argv[1]).results.map(({rows, ...r}) =>
+  [r.project, r.prefix, r.offset || 0, r.queries, r.inPool, r.hits]))' "$work/direct.json"
+```
+
+Append `--all` to the benchmark command for the ten samples in the
+[comparison](../../benchmarks/PACK-COVERAGE.md#direct-name-lookups).
+This needs Python 3.8 or later and local histories in
+`corpora/{typescript,vscode,kibana,django,superset}` at the commits
+listed in the script. The benchmark reads the Git objects without
+fetching them or executing the source. It uses deterministic embeddings
+and requires no model files.
+
+To replay the earlier engine, export it to a temporary directory and use
+the same benchmark and dependencies. Keep the working directory at the
+project root when invoking both benchmarks so they see the same histories.
+
+```sh
+mkdir "$work/before"
+git archive 731f05a src scripts package.json package-lock.json tsconfig.json | tar -x -C "$work/before"
+git archive da569b5 benchmarks | tar -x -C "$work/before"
+ln -s "$PWD/node_modules" "$work/before/node_modules"
+npm --prefix "$work/before" run build
+node_modules/.bin/tsx "$work/before/benchmarks/definition-coverage.ts" --all > "$work/before.json"
+node_modules/.bin/tsx benchmarks/definition-coverage.ts --all > "$work/after.json"
+```
+
+Check `sha256` for the source files and `indexSha256` for ordered chunks
+before comparing each sample. Pair rows by path, line and name. A `rank`
+of zero means no candidate contained the entire definition. Each
+`selection` entry records a chunk index and either the full text hash
+or `null` for a compressed view. Count misses and losses as well as gains.
 
 ## Run The Task-Success Qualification Pipeline
 

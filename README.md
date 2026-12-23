@@ -78,8 +78,10 @@ codebase context on your machine.
 
 With a small budget, the default packer first keeps complete chunks that fit.
 It can spend the remaining space on matching source lines from oversized code.
-Try `node dist/main.js retrieve --query "where does fillBudget run" --max-tokens 1024 --format pack`
-after indexing. The [retrieval guide](docs/concepts/retrieval-pipeline.md#what-fits-in-a-pack)
+After indexing, try `node dist/main.js retrieve --query fillBudget --max-tokens 1024 --format pack`.
+For a single exact name, the packer tries to keep the whole function. Use a
+question such as `where does fillBudget run` to search for surrounding usage.
+The [retrieval guide](docs/concepts/retrieval-pipeline.md#what-fits-in-a-pack)
 explains how to trace clipped text to its source and what the estimate covers.
 
 The [benchmark results](#large-repository-benchmarks) distinguish ranking a

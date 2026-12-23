@@ -159,7 +159,10 @@ diagnostics, tool output and differences in the model's tokenizer.
    identifiers in code. It copies consecutive lines from the indexed chunk.
    A line containing `[…]` marks clipped text. A match can still fall outside
    the excerpt, and a chunk may already cover only part of a file.
-3. An excerpt uses the existing `compressed` tier. Detailed JSON records the
+3. A [direct name lookup](../PATTERN-compress-overflow.md#direct-name-lookups)
+   can shift a clipped window to show a complete function or method. It can
+   trim the edges of later code excerpts. All selected chunks stay in order.
+4. An excerpt uses the existing `compressed` tier. Detailed JSON records the
    original ID in `compressedFrom`. Markdown shows it as **Original chunk**.
    A file reference can appear when no matching lines fit. Other configured
    compressors produce their own summaries. The engine checks the final size

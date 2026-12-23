@@ -48,6 +48,36 @@ line may be too long to include. When there is no usable match, the
 default provider can supply a file reference if it fits and the file is
 not already represented by a sibling.
 
+## Direct name lookups
+
+Ask for `fillBudget` by itself to favor its implementation. The query must
+be one case-sensitive ASCII identifier, optionally enclosed in matching
+single quotes, double quotes or backticks. A question like `who calls
+fillBudget` keeps the ordinary matching window.
+
+The default packer reads the function or method range in the same database
+snapshot as the ranked source. It requires one matching definition across
+the index, even beyond the candidate limit. Two methods with the same
+name, or two indexed copies from overlapping chunks, disable this step.
+
+After ordinary packing, the engine can move an existing clipped excerpt
+to include the entire range. It keeps the lines that mention the name.
+If the body needs more room, it uses unspent capacity first, then trims
+outer lines from later clipped code excerpts in reverse order. Trimming
+protects the span between mentions and leaves at least 64 estimated tokens
+per shortened excerpt. With only partial identifier matches it protects
+the middle line, so some supporting detail can disappear. If the edits
+cannot fit together, the entire original pack stands.
+
+This works with existing indexes. A range can be incomplete, particularly
+at a chunk boundary or when the fallback parser misreads a signature.
+The engine skips an unconfirmed Python ending at a nonfinal split. It
+keeps adjacent Rust doc comments and simple attributes, and single-line
+Java annotations. A marker denotes a cut in the indexed source. Check the
+file for surrounding code or a definition split across multiple chunks.
+See the [direct lookup results](../benchmarks/PACK-COVERAGE.md#direct-name-lookups)
+for the measured gains and tradeoffs.
+
 ## Accounting and provenance
 
 The normal compression provider still handles non-code summaries. Choosing a

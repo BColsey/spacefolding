@@ -26,6 +26,11 @@ All notable changes to Spacefolding are documented here. This project adheres to
 
 ### Retrieval (2026-12-23)
 
+- For a [single function or method name](docs/PATTERN-compress-overflow.md#direct-name-lookups),
+  the default packer tries to include its complete indexed definition.
+  Full chunks and result order stay intact. New indexing also handles
+  multiline Python signatures and braces in JavaScript and TypeScript
+  parameters, strings and line comments more accurately.
 - Selecting the cross-encoder without naming a checkpoint now reads
   the legacy tokenizer and model from the local cache only. Set an
   [explicit model ID](docs/configuration.md#local-reranking) to allow

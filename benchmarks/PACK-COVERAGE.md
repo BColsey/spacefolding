@@ -21,6 +21,8 @@ They leave the existing acceptance thresholds unchanged.
   can lose relevant code.
 - **Selection and speed.** We [tested giving an excerpt priority](#should-an-oversized-result-get-space-first)
   and kept full chunks first. We also [timed retrieval on a shared index](#retrieval-time-on-the-same-typescript-index).
+- **Direct name lookups.** A [separate diagnostic](#direct-name-lookups)
+  checks whether a request for one function returns its entire definition.
 - **Replay.** Start with the [preparation commands](#reproduce-the-public-inputs)
   for the four public repositories.
 
@@ -70,6 +72,54 @@ identities. It verifies index completeness and re-counts the content of
 every pack. A task contributes zero when retrieval finds no relevant code.
 The two embedding runs must agree on every text result. We count those
 results once.
+
+## Direct name lookups
+
+The [offline replay](../docs/howto/run-benchmarks.md#replay-direct-name-lookups)
+compares `731f05a` with `da569b5`. A hit requires the whole reference
+declaration and body, verbatim in one result from the right path. The
+TypeScript compiler and Python's `ast` locate functions and methods
+independently of the index. Only the exact name goes to the engine.
+This simulates a reader who already knows which symbol they want.
+
+| Sample | Files | Names | In top ten | Earlier pack | New pack | Gains | Losses |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Initial | 473 | 681 | 609 | 170 | 406 | 236 | 0 |
+| Additional paths | 600 | 690 | 644 | 178 | 392 | 214 | 0 |
+| Total | 1,073 | 1,371 | 1,253 | 348 | 798 | 450 | 0 |
+
+Each row above the total combines five separate in-memory indexes.
+We used the deterministic embedding provider, fallback parser, structural
+ranking, focused mode and a limit of 1,024 estimated content tokens.
+The run used Node 22.17.0, TypeScript 5.9.3
+and Python 3.14.4. The [script](definition-coverage.ts) pins the commits
+and selection rule. It takes at most 120 source paths per project and
+directory in SHA-256 order, then indexes them in path order. We count
+names with one implementation in that index whose definition costs
+256–1,024 estimated tokens. The second group uses different paths in
+VS Code, Kibana and Django, TypeScript services instead of the compiler,
+and Superset. These groups can still share code and conventions.
+
+At this limit the [packing rule](../docs/PATTERN-compress-overflow.md#direct-name-lookups)
+kept the same candidate order, selected source chunks and complete text
+of every full result.
+Among 406 definitions larger than half the budget, complete results
+rose from 24 to 162. A separate line comparison found that the rule
+shortened 373 supporting excerpts. It preserved all 3,745 earlier lines
+containing the name, counting repeated occurrences per result without
+regard to case. Other lines can still matter to a caller. A replay at
+4,096 tokens returned the same packs and 1,250 hits on both builds.
+
+The 118 requests without a complete candidate cannot succeed by moving
+an excerpt alone. Another 455 still missed even with one in the pool.
+Examples include ambiguous indexed names, missing ranges for generic
+functions, and complete chunks leaving too little space. The additional
+paths are a check of the rule on different source files. They do not
+measure issue localization, editing success or inference costs.
+
+The 147 [editing pilot requests](edit-pilot/README.md#literal-edit-results)
+were byte-identical after regeneration with the cached local embedding
+model. None of those prompts required changing the pack.
 
 ## Spacefolding calibration
 
