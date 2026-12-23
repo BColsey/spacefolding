@@ -86,7 +86,9 @@ not re-checked by this boundary.
 Opening or importing a database upgrades it to SQLite schema version 7 in
 one transaction. The new index narrows duplicate checks by path and content
 hash. It leaves chunk IDs, stored text and the version 6 JSON export format
-unchanged. Allow space for the index on first open. Older versions of
+unchanged. On upgrade from versions 5 and 6, Spacefolding also checks the
+full-text index against the stored text and rebuilds it if a legacy import
+left stale entries. Allow time and disk space on first open. Older versions of
 Spacefolding can overwrite the schema version. Before rolling back, stop
 writers and restore a backup made with the earlier build.
 

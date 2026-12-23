@@ -272,6 +272,19 @@ export function initializeDatabase(db: Database.Database): void {
       if (migration.version <= lockedVersion) continue;
       for (const statement of migration.up) db.exec(statement);
     }
+    // Older imports used REPLACE. Its implicit deletes can bypass the FTS
+    // delete trigger and leave entries for rowids that no longer exist.
+    // Pre-v5 databases already rebuild FTS in migration 5.
+    if (lockedVersion >= 5 && lockedVersion < 7) {
+      const verify = "INSERT INTO chunks_fts(chunks_fts, rank) VALUES ('integrity-check', 1)";
+      try {
+        db.exec(verify);
+      } catch (error) {
+        if ((error as { code?: string }).code !== 'SQLITE_CORRUPT_VTAB' || !db.inTransaction) throw error;
+        db.exec(REBUILD_FTS_INDEX);
+        db.exec(verify);
+      }
+    }
     db.pragma(`user_version = ${CURRENT_VERSION}`);
   }).immediate();
 }

@@ -91,6 +91,34 @@ describe('storage schema migrations', () => {
     } finally { check.close(); }
   });
 
+  it('repairs stale full-text rows left by legacy JSON imports', () => {
+    const file = testDbPath();
+    const db = new Database(file);
+    for (const migration of MIGRATIONS.filter(m => m.version <= 6)) {
+      for (const statement of migration.up) db.exec(statement);
+    }
+    db.pragma('user_version = 6');
+    db.pragma('recursive_triggers = OFF');
+    const replace = db.prepare(`INSERT OR REPLACE INTO chunks (id, source, type, text, timestamp)
+      VALUES ('same-id', 'file', 'reference', ?, 1)`);
+    replace.run('removedterm');
+    replace.run('keptterm');
+    const integrity = "INSERT INTO chunks_fts(chunks_fts, rank) VALUES ('integrity-check', 1)";
+    expect(() => db.exec(integrity)).toThrow();
+    db.close();
+
+    const repo = new SQLiteRepository(file);
+    try {
+      expect(repo.searchByText('keptterm')).toHaveLength(1);
+      expect(repo.searchByText('removedterm')).toEqual([]);
+    } finally { repo.close(); }
+    const check = new Database(file);
+    try {
+      check.exec(integrity);
+      expect(check.prepare('SELECT text FROM chunks').pluck().all()).toEqual(['keptterm']);
+    } finally { check.close(); }
+  });
+
   it('backfills FTS rows when upgrading a database with existing chunks', () => {
     const dbPath = testDbPath();
     const db = new Database(dbPath);
