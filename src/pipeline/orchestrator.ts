@@ -569,37 +569,25 @@ export class PipelineOrchestrator {
     oldestTimestamp: number | null;
     newestTimestamp: number | null;
   } {
-    const allChunks = this.storage.getAllChunks();
-    if (allChunks.length === 0) {
-      return { totalChunks: 0, totalTokensEstimate: 0, files: [], oldestTimestamp: null, newestTimestamp: null };
-    }
-
-    const fileMap = new Map<string, { chunkCount: number; tokensEstimate: number }>();
-    let totalTokens = 0;
+    let totalChunks = 0;
+    let totalTokensEstimate = 0;
     let oldest = Infinity;
-    let newest = 0;
-
-    for (const chunk of allChunks) {
-      const key = chunk.path ?? chunk.source;
-      const entry = fileMap.get(key) ?? { chunkCount: 0, tokensEstimate: 0 };
-      entry.chunkCount++;
-      entry.tokensEstimate += chunk.tokensEstimate;
-      fileMap.set(key, entry);
-      totalTokens += chunk.tokensEstimate;
-      if (chunk.timestamp < oldest) oldest = chunk.timestamp;
-      if (chunk.timestamp > newest) newest = chunk.timestamp;
+    let newest = -Infinity;
+    const files = [];
+    for (const group of this.storage.chunkStatsByFile()) {
+      const { path, chunkCount, tokensEstimate } = group;
+      files.push({ path, chunkCount, tokensEstimate });
+      totalChunks += chunkCount;
+      totalTokensEstimate += tokensEstimate;
+      oldest = Math.min(oldest, group.oldest);
+      newest = Math.max(newest, group.newest);
     }
-
-    const files = Array.from(fileMap.entries())
-      .map(([path, { chunkCount, tokensEstimate }]) => ({ path, chunkCount, tokensEstimate }))
-      .sort((a, b) => b.tokensEstimate - a.tokensEstimate);
-
     return {
-      totalChunks: allChunks.length,
-      totalTokensEstimate: totalTokens,
+      totalChunks,
+      totalTokensEstimate,
       files,
-      oldestTimestamp: oldest === Infinity ? null : oldest,
-      newestTimestamp: newest === 0 ? null : newest,
+      oldestTimestamp: totalChunks ? oldest : null,
+      newestTimestamp: totalChunks ? newest : null,
     };
   }
 

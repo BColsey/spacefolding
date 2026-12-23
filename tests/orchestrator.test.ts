@@ -859,6 +859,44 @@ describe('PipelineOrchestrator', () => {
     pipeline.close();
   });
 
+  it('groups file stats by path or source with first-seen ties, without loading chunk bodies', () => {
+    const { storage, pipeline } = createTestPipeline();
+    try {
+      const save = (id: string, timestamp: number, tokensEstimate: number, path?: string) => storage.storeChunk({
+        id, timestamp, tokensEstimate, path, source: 'conversation', type: 'fact',
+        text: 'context ' + id, metadata: {}, childrenIds: [],
+      });
+      const scan = vi.spyOn(storage, 'getAllChunks');
+      save('first', 40, 5, 'z.ts');
+      save('second', 10, 1);
+      save('third', 90, 6, 'a.ts');
+      save('fourth', 70, 1, 'z.ts');
+      save('fifth', 60, 8, 'conversation');
+      save('sixth', 20, 0, '');
+      expect(pipeline.getStats()).toEqual({
+        totalChunks: 6, totalTokensEstimate: 21, oldestTimestamp: 10, newestTimestamp: 90,
+        files: [
+          { path: 'conversation', chunkCount: 2, tokensEstimate: 9 },
+          { path: 'z.ts', chunkCount: 2, tokensEstimate: 6 },
+          { path: 'a.ts', chunkCount: 1, tokensEstimate: 6 },
+          { path: '', chunkCount: 1, tokensEstimate: 0 },
+        ],
+      });
+      expect(scan).not.toHaveBeenCalled();
+    } finally { pipeline.close(); }
+  });
+
+  it('distinguishes an epoch timestamp from an empty index', () => {
+    const { storage, pipeline } = createTestPipeline();
+    try {
+      storage.storeChunk({ id: 'epoch', source: 'conversation', type: 'fact', text: 'start',
+        timestamp: 0, tokensEstimate: 2, metadata: {}, childrenIds: [] });
+      expect(pipeline.getStats()).toMatchObject({ oldestTimestamp: 0, newestTimestamp: 0 });
+      storage.deleteChunk('epoch');
+      expect(pipeline.getStats()).toMatchObject({ oldestTimestamp: null, newestTimestamp: null });
+    } finally { pipeline.close(); }
+  });
+
   it('reads a large ID set once in row order without coercing missing IDs', () => {
     const { storage, pipeline } = createTestPipeline();
     try {

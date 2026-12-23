@@ -353,6 +353,19 @@ export class SQLiteRepository {
     return row.count;
   }
 
+  /** @internal One snapshot with no body or metadata decoding. MIN(rowid)
+   * preserves the previous first-seen order for equal token totals. */
+  chunkStatsByFile() {
+    return this.db.prepare(`
+      SELECT COALESCE(path, source) AS path, COUNT(*) AS chunkCount,
+        TOTAL(tokensEstimate) AS tokensEstimate, MIN(timestamp) AS oldest, MAX(timestamp) AS newest
+      FROM chunks GROUP BY COALESCE(path, source)
+      ORDER BY tokensEstimate DESC, MIN(rowid)
+    `).iterate() as Iterable<{
+      path: string; chunkCount: number; tokensEstimate: number; oldest: number; newest: number;
+    }>;
+  }
+
   /** @internal Import one validated snapshot through the same update path as ingestion. */
   mergeState(chunks: ContextChunk[], dependencies: DependencyLink[], cache: CompressionCacheRow[]): void {
     this.writeChunks(() => {
