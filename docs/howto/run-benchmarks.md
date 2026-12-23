@@ -381,22 +381,20 @@ with the expected files.
 
 | Metric | Read it as |
 | --- | --- |
-| `recallAt10` | How often the expected file appears in the first 10 retrieved paths. |
+| `recallAt10` | Mean fraction of each task's expected files found among its first ten distinct paths. |
+| `hitsAt1`, `hitsAt5` | Fraction of tasks with any expected file first or in the first five, respectively. |
 | `ndcgAt10` | Whether expected files appear near the top of the first 10 results. |
 | `mrr` | How early the first expected file appears. `1.0` means rank 1. |
 | `avgResults` | How broad the strategy's candidate set is before the top-k cutoffs. |
 
-For code agents, high recall means the needed file is available. High NDCG,
-MRR, and Hits@1 mean the needed file appears early enough to influence the
-agent. The honest baseline is not a single keyword strawman: the composite gate
-compares structural retrieval against the strongest lexical arm available in the
-run (BM25F / FTS / keyword) on Recall@10, and separately requires a top-1
-localization win over FTS when that claim is in scope.
+The composite gate compares structural retrieval against the strongest
+lexical arm in the run (BM25F, FTS or keyword) on Recall@10. It separately
+requires a first-file win over FTS when that claim is in scope. A file
+can rank highly even when the context pack omits the needed lines.
 
-When presenting results, convert recall into task counts. For example, a
-`recallAt10` of `0.883` on a 60-task dataset means the strategy placed an
-expected file in the first 10 results for about 53 tasks. This is usually easier
-to understand than the decimal alone.
+Only convert recall into task counts when each task has one expected
+file. Finding one of two expected files earns 0.5 recall. To count tasks
+with any hit at ten, count the per-task `recallAt10` values above zero.
 
 For large corpora, shard task evaluation across worker threads after the corpus
 has been ingested:
@@ -410,6 +408,17 @@ npx tsx benchmarks/evaluate.ts \
   --max-chunks 1000000 \
   --json > /tmp/spacefolding-heldout-repo-structural.json
 ```
+
+Ranking, focused evaluation and profiling check that the index still
+contains every input path and every piece of each split file. Eviction
+can leave a vector for every remaining chunk while losing entire files.
+An incomplete index stops the run before scoring or cache publication.
+If that happens, check the chunk limit (10,000 by default) and available
+memory. Use `--max-chunks` for ranking or `MAX_CHUNKS` for all three
+commands. If a cached index fails validation, retry with
+`SF_BENCH_CACHE_DIR` unset or point it at a fresh directory. These
+checks cover file membership and split structure. Keep cache directories
+private and use only trusted inputs.
 
 ## Run Focused E2E Evaluation
 

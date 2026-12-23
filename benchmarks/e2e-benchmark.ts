@@ -22,6 +22,7 @@ import {
 } from './manifest.js';
 import { E2E_SETTINGS, freezeE2EInputs } from './e2e-inputs.js';
 import { meanRate } from './ranking-metrics.js';
+import { inspectIndexedCorpus } from './indexed-corpus.js';
 import { measureEmbeddingCompleteness, observeEmbeddingProvider, readBenchmarkInput } from './input-identity.js';
 import { benchmarkSqlitePath, createBenchmarkSqliteArtifact } from './temp-artifacts.js';
 
@@ -606,7 +607,7 @@ async function createE2ERuntime(dbPath: string, embedding: BenchmarkEmbeddingMan
       embeddingProvider,
       embedding.regime === 'local' ? embedding.modelId : 'deterministic',
     );
-    return { pipeline, storage, tokenEstimator: estimateTokens, embeddingObservation };
+    return { pipeline, storage, dbPath, tokenEstimator: estimateTokens, embeddingObservation };
   } catch (error) {
     storage.close();
     throw error;
@@ -615,36 +616,30 @@ async function createE2ERuntime(dbPath: string, embedding: BenchmarkEmbeddingMan
 
 async function compareE2E(
   options: CliOptions, tasks: E2ETask[], inputs: Awaited<ReturnType<typeof freezeE2EInputs>>,
-  { pipeline, storage, tokenEstimator, embeddingObservation }: Awaited<ReturnType<typeof createE2ERuntime>>,
+  { pipeline, storage, dbPath, tokenEstimator, embeddingObservation }: Awaited<ReturnType<typeof createE2ERuntime>>,
   log: (...args: unknown[]) => void,
 ) {
   const embedding = inputs.identity.indexing.embedding;
   log(`Ingesting ${inputs.sources.length} files with ${embedding.modelId}...`);
-  const fileContents = new Map<string, string>();
+  const fileTokens = new Map<string, number>();
   for (const source of inputs.sources) {
     const content = source.getContent();
-    fileContents.set(source.path, content);
+    fileTokens.set(source.path, tokenEstimator(content));
     await pipeline.ingest('file', content, undefined, source.path);
   }
 
-  const allChunks = storage.getAllChunks();
-  if (new Set(allChunks.map(chunk => chunk.path)).size !== fileContents.size) {
-    throw new Error('The index lost files during ingestion. Check MAX_CHUNKS.');
-  }
+  const inventory = inspectIndexedCorpus(dbPath, fileTokens.keys());
   const embeddingCompleteness = measureEmbeddingCompleteness(
-    allChunks, id => storage.getEmbedding(id), benchmarkEmbeddingStorageIdentity(embedding),
+    inventory.leaves, id => storage.getEmbedding(id), benchmarkEmbeddingStorageIdentity(embedding),
   );
   if (!embeddingCompleteness.complete) throw new Error('E2E requires complete, compatible embeddings for all source chunks.');
   const beforeQueries = embeddingObservation.attempts;
-  log(`Ingested ${allChunks.length} chunks\n`);
+  log(`Ingested ${inventory.chunks} chunks\n`);
 
   // Compute total codebase tokens for baseline comparison using the same
   // estimateTokens the retrieval pipeline uses.
-  const totalCodebaseTokens = [...fileContents.values()].reduce(
-    (sum, content) => sum + tokenEstimator(content),
-    0
-  );
-  const totalCodebaseFiles = fileContents.size;
+  const totalCodebaseTokens = [...fileTokens.values()].reduce((sum, tokens) => sum + tokens, 0);
+  const totalCodebaseFiles = fileTokens.size;
 
   // ── Run comparison ──────────────────────────────────────────────
 
@@ -665,10 +660,7 @@ async function compareE2E(
 
     let baselineTotalTokens = 0;
     for (const expectedPath of task.expectedFiles) {
-      const content = fileContents.get(expectedPath);
-      if (content) {
-        baselineTotalTokens += tokenEstimator(content);
-      }
+      baselineTotalTokens += fileTokens.get(expectedPath) ?? 0;
     }
 
     const baseline: BaselineResult = {

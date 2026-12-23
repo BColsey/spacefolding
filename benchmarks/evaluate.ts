@@ -11,6 +11,7 @@
 
 import { copyFileSync, existsSync, mkdirSync, readFileSync } from 'node:fs';
 import { computeTokenCost, scorePaths, type Metrics, type TokenCost } from './ranking-metrics.js';
+import { inspectIndexedCorpus } from './indexed-corpus.js';
 import { isPermutation, rerankTrace, type RerankTrace } from './reranker-evidence.js';
 import { knownArtifactsUnchanged, readRuntimeArtifacts } from './runtime-artifacts.js';
 import { spawnSync } from 'node:child_process';
@@ -2272,12 +2273,13 @@ async function runEvaluation(options: CliOptions) {
       await assertUnchanged();
     }
 
-    const allChunks = runtime.storage.getAllChunks() as BenchmarkChunk[];
+    const inventory = inspectIndexedCorpus(dbPath, frozen.sources.map(source => source.path));
     const embeddingCompleteness = measureEmbeddingCompleteness(
-      allChunks, (id) => runtime.storage.getEmbedding(id), benchmarkEmbeddingStorageIdentity(indexing.embedding)
+      inventory.leaves, (id) => runtime.storage.getEmbedding(id), benchmarkEmbeddingStorageIdentity(indexing.embedding)
     );
-    log(`Ingested ${allChunks.length} chunks\n`);
-    profile(`chunks ready (${allChunks.length})`);
+    log(`Ingested ${inventory.chunks} chunks\n`);
+    profile(`chunks ready (${inventory.chunks})`);
+    const allChunks = runtime.storage.getAllChunks() as BenchmarkChunk[];
 
     // The grep arm runs real ripgrep over the byte-identical indexed corpus, so
     // materialize the exact file set the pipeline ingested to a temp dir + token sidecar.

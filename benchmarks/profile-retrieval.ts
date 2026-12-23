@@ -23,6 +23,7 @@ import { RETRIEVAL_STRATEGIES } from '../src/types/index.js';
 import { errorMessage, isRecord, requireTaskString } from './dataset-loaders.js';
 import { projectRelativePath, walkBenchmarkSourceFiles } from './source-files.js';
 import { createBenchmarkSqliteArtifact } from './temp-artifacts.js';
+import { inspectIndexedCorpus } from './indexed-corpus.js';
 
 interface BenchmarkTask {
   id: string;
@@ -218,13 +219,7 @@ async function main(argv = process.argv.slice(2)): Promise<void> {
   }
   const ingestMs = performance.now() - ingestStart;
 
-  const chunks = storage.getAllChunks();
-  const stats = pipeline.getStats();
-  const symbols = storage.getAllCodeSymbols();
-  let referenceCount = 0;
-  for (const chunk of chunks) {
-    referenceCount += storage.getCodeReferences(chunk.id).length;
-  }
+  const stats = inspectIndexedCorpus(dbPath, files.map(file => projectRelativePath(projectRoot, file)));
 
   const profiles: QueryProfile[] = [];
   for (const task of dataset.tasks) {
@@ -257,10 +252,10 @@ async function main(argv = process.argv.slice(2)): Promise<void> {
     strategy: options.strategy,
     files: files.length,
     fileBytes,
-    chunks: chunks.length,
+    chunks: stats.chunks,
     totalTokensEstimate: stats.totalTokensEstimate,
-    symbols: symbols.length,
-    references: referenceCount,
+    symbols: stats.symbols,
+    references: stats.refs,
     dbBytes: dbBytes(dbPath),
     ingestMs,
     ingestFilesPerSecond: files.length / Math.max(0.001, ingestMs / 1000),
