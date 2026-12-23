@@ -19,6 +19,8 @@ COPY package*.json ./
 RUN npm ci --omit=dev && npm cache clean --force
 
 COPY --from=builder /app/dist ./dist
+COPY brand/fonts/ ./brand/fonts/
+COPY brand/logo/spacefolding-logo.js ./brand/logo/
 
 RUN groupadd -r appuser && useradd -r -g appuser -d /app -s /sbin/nologin appuser
 

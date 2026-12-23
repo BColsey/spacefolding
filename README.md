@@ -1,12 +1,12 @@
 <p align="center">
-  <img src="https://img.shields.io/badge/License-FSL--1.1--ALv2-blueviolet?style=flat-square" alt="Functional Source License (FSL-1.1-ALv2): free for non-competing use, converts to Apache-2.0 after 2 years" />
-  <img src="https://img.shields.io/github/issues/BColsey/spacefolding?style=flat-square&color=58a6ff" alt="GitHub issues" />
-  <img src="https://img.shields.io/badge/Docker-ready-2496ED?style=flat-square&logo=docker&logoColor=white" alt="Docker ready" />
-  <img src="https://img.shields.io/badge/MCP-compatible-6E40C9?style=flat-square" alt="MCP compatible" />
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="brand/wordmark/lockup-light.svg">
+    <img src="brand/wordmark/lockup-dark.svg" width="468" height="124" alt="space folding, a tool by nebnet">
+  </picture>
 </p>
 
 <p align="center">
-  <img width="600" src="docs/logo.svg" alt="Spacefolding" />
+  <img src="https://img.shields.io/badge/License-FSL--1.1--ALv2-blueviolet?style=flat-square" alt="Functional Source License (FSL-1.1-ALv2): free for non-competing use, converts to Apache-2.0 after 2 years" />
 </p>
 
 <p align="center">

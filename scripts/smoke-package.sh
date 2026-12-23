@@ -26,6 +26,9 @@ const files = new Set(report[0].files.map((f) => f.path));
 for (const path of [
   "dist/main.js",
   "dist/core/code-excerpt.js",
+  "brand/fonts/OFL.txt",
+  "brand/wordmark/lockup-light.svg",
+  "brand/wordmark/lockup-dark.svg",
   "scripts/gpu-embedder.py",
   "scripts/llmlingua-compressor.py",
   "scripts/structural-indexer.py",
@@ -72,6 +75,17 @@ import { execFileSync } from 'node:child_process';
 import { createRequire } from 'node:module';
 import { resolve } from 'node:path';
 const cli = 'node_modules/spacefolding/dist/main.js';
+// Check runtime assets in the installed tree without starting a listener.
+const { createWebRequestHandler } = await import('./node_modules/spacefolding/dist/web/server.js');
+const handler = createWebRequestHandler({}, { allowedHosts: ['inspector.test'] });
+let page, status;
+await handler({ method: 'GET', headers: { host: 'inspector.test' }, url: '/' }, {
+  writeHead(code) { status = code; },
+  end(body) { page = body; },
+});
+assert.equal(status, 200);
+assert.equal(page.match(/data:font\/woff2;base64,/g)?.length, 3);
+assert.ok(page.includes('SpaceFoldingLogo.mount') && page.includes('id="retrieve-budget"'));
 execFileSync(process.execPath, [cli, 'ingest-project', process.argv[2]], { timeout: 30_000, stdio: 'inherit' });
 const output = execFileSync(process.execPath, [cli, 'retrieve', '--query', 'InstalledPackageSentinel', '--strategy', 'structural'], {
   timeout: 30_000, encoding: 'utf8',

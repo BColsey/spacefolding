@@ -80,6 +80,16 @@ All notable changes to Spacefolding are documented here. This project adheres to
   silently breaking it, mirroring the exact Node pin in `.nvmrc`. Two moderate
   dev-only advisories in vitest 4.1.9's mock-server API therefore remain; fixing
   them requires requalifying the judge on a new version.
+
+### Brand (2026-12-02)
+
+- Space Folding joined the Nebnet brand system. The README header is now the
+  "space folding, a tool by nebnet" lockup (light and dark lettering via
+  `prefers-color-scheme`); the gradient badge logo and the decorative Docker,
+  MCP and issues badges are gone, and the FSL badge stays. The brand guide,
+  tokens, wordmarks, the living point-cloud mark and its rendered stills live
+  in `brand/`. The web inspector takes the Nebnet tokens and self-hosted fonts.
+
 ### Roadmap consolidation (2026-09-09)
 
 - Consolidated project priorities and evidence gates in [docs/ROADMAP.md](docs/ROADMAP.md).

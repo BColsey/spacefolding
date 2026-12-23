@@ -1,4 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
+import { execFileSync } from 'node:child_process';
+import { readFileSync } from 'node:fs';
 import { Script } from 'node:vm';
 import { createWebRequestHandler } from '../src/web/server.js';
 import type { PipelineOrchestrator } from '../src/pipeline/orchestrator.js';
@@ -78,12 +80,29 @@ describe('createWebRequestHandler', () => {
     expect(raw).toContain('<html');
     expect(raw).toContain('Spacefolding Inspector');
     // TypeScript does not parse the program inside the HTML template.
-    const script = raw!.match(/<script>([\s\S]+?)<\/script>/)?.[1];
-    expect(script).toBeTruthy();
-    expect(() => new Script(script!)).not.toThrow();
-    for (const [, id] of script!.matchAll(/byId\('([^']+)'\)/g)) {
-      expect(raw).toContain(`id="${id}"`);
+    const scripts = [...raw!.matchAll(/<script>([\s\S]+?)<\/script>/g)];
+    expect(scripts.length).toBeGreaterThan(0);
+    for (const [, script] of scripts) {
+      expect(() => new Script(script)).not.toThrow();
+      for (const [, id] of script.matchAll(/byId\('([^']+)'\)/g)) {
+        expect(raw).toContain(`id="${id}"`);
+      }
     }
+  });
+
+  it('keeps the branded inspector offline and the retrieval controls intact', async () => {
+    execFileSync(process.execPath, ['brand/inspector-page.mjs', '--check']);
+    const { raw } = await call(createWebRequestHandler(stubPipeline()), 'GET', '/');
+    expect(raw).toContain('space folding · a tool by nebnet');
+    expect(raw).toContain('id="retrieve-budget"');
+    expect(raw).toContain('Compare with indexed chunk');
+    expect(raw).toContain('prefers-reduced-motion: reduce');
+    expect(raw).toContain('SpaceFoldingLogo.mount');
+    expect(raw).not.toMatch(/<(?:script|link|img)\b[^>]*(?:src|href)="(?:https?:)?\/\//i);
+    const fonts = [...raw!.matchAll(/data:font\/woff2;base64,([^)]*)\)/g)].map(match => match[1]);
+    expect(fonts).toEqual(['figtree', 'fraunces-italic', 'martian-mono'].map(
+      name => readFileSync(`brand/fonts/${name}.woff2`, 'base64'),
+    ));
   });
 
   it('returns all chunks at /api/chunks', async () => {
