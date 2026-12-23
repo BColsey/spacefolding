@@ -15,6 +15,9 @@ All notable changes to Spacefolding are documented here. This project adheres to
 
 ### Retrieval (2026-12-23)
 
+- [Reranker comparisons](docs/reference/benchmark-provenance.md#reranker-comparisons)
+  now verify that both runs saw the same chunks and replay their scores.
+  Symbol ablations reject missing query variants before indexing.
 - Concurrent indexing could replace source after a query ranked it. A
   [single retrieval](docs/concepts/retrieval-pipeline.md#concurrent-file-updates)
   now captures the ranked text and dependency hints together. Embedding
@@ -28,6 +31,9 @@ All notable changes to Spacefolding are documented here. This project adheres to
 
 ### Installation, project scans and inspection (2026-12-23)
 
+- Help, health and deterministic commands now skip local inference setup
+  and work with an unavailable model cache. The CLI loads servers and the
+  watcher only when requested.
 - Updated the existing SQLite driver to 12.11.1 for Node 26 compatibility.
   Node 20 users may need [native build tools](docs/tutorials/quick-start.md#option-b-local-nodejs).
   The database schema and JSON export format are unchanged by this update.

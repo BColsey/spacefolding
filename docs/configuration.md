@@ -215,6 +215,13 @@ Local embeddings use Transformers.js and ONNX in the Node process. The default
 general English model. The first download needs network access. After that,
 the same cache can serve offline requests without Python.
 
+Spacefolding loads the inference runtime and creates the model cache when
+you request a local model or run `download-model`. Help, database health
+checks and deterministic retrieval work without a writable model cache.
+Use `node scripts/smoke-local-models.mjs` after building to verify that all
+three [tested local models](howto/run-benchmarks.md#run-the-standard-quality-gate)
+are available offline. A successful health check only verifies the index.
+
 ```bash
 export EMBEDDING_PROVIDER=local
 export EMBEDDING_MODEL=Xenova/bge-small-en-v1.5

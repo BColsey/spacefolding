@@ -85,6 +85,13 @@ release checks. These checks establish operability only.
 
 ### Performance and consistency checks
 
+- Loading services and models on demand reduced median CLI startup through
+  exit from 724 to 148 ms for help and 770 to 152 ms for health. We rotated
+  `04553a8`, `e245b33` and `4cf2e54` over five fresh processes per command
+  on one logical CPU. Standard output matched. With four development
+  processes sharing that CPU, median backfill time using the test sidecar
+  fell from 9.1 to 2.8 seconds. This measures startup and cleanup with a
+  fixed reply. Real model initialization still costs time on first use.
 - A [single search](concepts/retrieval-pipeline.md#concurrent-file-updates)
   reads scores, shortlisted source and dependency hints together. A second
   writer can update the index while embedding or reranking. Tests exercise
