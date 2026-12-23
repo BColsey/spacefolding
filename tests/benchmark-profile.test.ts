@@ -2,7 +2,19 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { describe, expect, it } from 'vitest';
-import { loadProfileDataset, parseArgs, parseProfileDataset } from '../benchmarks/profile-retrieval.ts';
+import { loadProfileDataset, parseArgs, parseProfileDataset, summarizeQueryTimes } from '../benchmarks/profile-retrieval.ts';
+
+describe('retrieval profiler timing', () => {
+  it('separates startup from later queries and preserves tail latency in a small sample', () => {
+    expect(summarizeQueryTimes([100, 1, 5])).toEqual({
+      firstQueryMs: 100,
+      queryMs: { min: 1, max: 100, mean: 106 / 3, p50: 5, p95: 100 },
+      subsequentQueryMs: { min: 1, max: 5, mean: 3, p50: 3, p95: 5 },
+    });
+    expect(summarizeQueryTimes([7])).toMatchObject({ firstQueryMs: 7, subsequentQueryMs: null });
+    expect(summarizeQueryTimes(Array.from({ length: 20 }, (_, i) => i + 1)).queryMs.p95).toBe(19);
+  });
+});
 
 describe('retrieval profiler CLI parsing', () => {
   it('parses profiler arguments without executing the benchmark on import', () => {

@@ -420,6 +420,36 @@ commands. If a cached index fails validation, retry with
 checks cover file membership and split structure. Keep cache directories
 private and use only trusted inputs.
 
+## Profile indexing and search
+
+Run the profiler against a fixed checkout and an ordered task list. It
+builds a disposable index with deterministic embeddings. The default
+corpus is `src` and the default dataset is `benchmarks/dataset.json`.
+
+```bash
+npm run build
+npx tsx benchmarks/profile-retrieval.ts --strategy structural \
+  --json > /tmp/spacefolding-profile.json
+```
+
+Use `--corpus` and `--dataset` together for a different project. Each
+entry in `tasks` needs an `id` and a `task` string. Keep the file set,
+task order, parser settings and token budget fixed between runs.
+
+- `ingestMs` covers reading and indexing the source files. `dbBytes`
+  includes the SQLite sidecar files present at measurement time.
+- `firstQueryMs` includes any cache setup after ingestion.
+  `subsequentQueryMs` summarizes the other searches and is `null` on
+  a single-task run. `queryMs` covers all searches. The median averages
+  the middle pair for even counts. The nearest-rank p95 is the maximum
+  for fewer than 20 samples.
+- `memory.peakRss` is the process high-water mark in bytes, including
+  indexing. `memory.rss` is the resident size after retrieval.
+
+Repeat runs with both versions in alternating order. Compare returned
+tokens and ranking results alongside latency. Faster searches can also
+come from retrieving less context.
+
 ## Run Focused E2E Evaluation
 
 ```bash

@@ -156,13 +156,22 @@ export function walkProfileCorpus(dir: string, includeTests: boolean): string[] 
 function summarize(values: number[]): { min: number; p50: number; p95: number; max: number; mean: number } {
   if (values.length === 0) return { min: 0, p50: 0, p95: 0, max: 0, mean: 0 };
   const sorted = [...values].sort((a, b) => a - b);
-  const percentile = (p: number) => sorted[Math.min(sorted.length - 1, Math.floor((sorted.length - 1) * p))];
+  const middle = Math.floor(sorted.length / 2);
   return {
     min: sorted[0],
-    p50: percentile(0.5),
-    p95: percentile(0.95),
+    p50: sorted.length % 2 ? sorted[middle] : (sorted[middle - 1] + sorted[middle]) / 2,
+    p95: sorted[Math.ceil(sorted.length * 0.95) - 1],
     max: sorted[sorted.length - 1],
     mean: values.reduce((sum, value) => sum + value, 0) / values.length,
+  };
+}
+
+/** The first search follows ingestion. It can build caches used by later tasks. */
+export function summarizeQueryTimes(times: number[]) {
+  return {
+    queryMs: summarize(times),
+    firstQueryMs: times[0] ?? null,
+    subsequentQueryMs: times.length > 1 ? summarize(times.slice(1)) : null,
   };
 }
 
@@ -182,6 +191,20 @@ async function main(argv = process.argv.slice(2)): Promise<void> {
     if (!options.json) console.log(...args);
   };
 
+  const db = createBenchmarkSqliteArtifact('profile');
+  try {
+    const pipeline = await createProfilePipeline(db.path);
+    try {
+      await profile(options, dataset, db.path, pipeline, log);
+    } finally {
+      pipeline.close();
+    }
+  } finally {
+    db.cleanup();
+  }
+}
+
+async function createProfilePipeline(dbPath: string) {
   const { SQLiteRepository } = await import('../dist/storage/repository.js');
   const { estimateTokens } = await import('../dist/providers/token-estimator.js');
   const { DeterministicEmbeddingProvider } = await import('../dist/providers/deterministic-embedding.js');
@@ -192,22 +215,28 @@ async function main(argv = process.argv.slice(2)): Promise<void> {
   const { ContextIngester } = await import('../dist/core/ingester.js');
   const { PipelineOrchestrator } = await import('../dist/pipeline/orchestrator.js');
 
-  const dbArtifact = createBenchmarkSqliteArtifact('profile');
-  const dbPath = dbArtifact.path;
-
   const storage = new SQLiteRepository(dbPath);
-  const tokenEstimator = estimateTokens;
-  const embeddingProvider = new DeterministicEmbeddingProvider();
-  const pipeline = new PipelineOrchestrator(
-    storage,
-    new ContextScorer(DEFAULT_ROUTING_CONFIG, embeddingProvider),
-    new ContextRouter(DEFAULT_ROUTING_CONFIG),
-    new DeterministicCompressionProvider(),
-    new SimpleDependencyAnalyzer(),
-    new ContextIngester(tokenEstimator),
-    embeddingProvider
-  );
+  try {
+    const embeddingProvider = new DeterministicEmbeddingProvider();
+    return new PipelineOrchestrator(
+      storage,
+      new ContextScorer(DEFAULT_ROUTING_CONFIG, embeddingProvider),
+      new ContextRouter(DEFAULT_ROUTING_CONFIG),
+      new DeterministicCompressionProvider(),
+      new SimpleDependencyAnalyzer(),
+      new ContextIngester(estimateTokens),
+      embeddingProvider
+    );
+  } catch (error) {
+    storage.close();
+    throw error;
+  }
+}
 
+async function profile(
+  options: CliOptions, dataset: BenchmarkDataset, dbPath: string,
+  pipeline: Awaited<ReturnType<typeof createProfilePipeline>>, log: (message: string) => void
+) {
   const files = walkProfileCorpus(options.corpus, options.includeTests);
   const fileBytes = files.reduce((sum, filePath) => sum + statSync(filePath).size, 0);
   log(`Profiling ${files.length} files from ${options.corpus}`);
@@ -241,7 +270,7 @@ async function main(argv = process.argv.slice(2)): Promise<void> {
     });
   }
 
-  const queryMs = summarize(profiles.map((profile) => profile.queryMs));
+  const { queryMs, firstQueryMs, subsequentQueryMs } = summarizeQueryTimes(profiles.map(p => p.queryMs));
   const tokensReturned = summarize(profiles.map((profile) => profile.tokensReturned));
   const chunksReturned = summarize(profiles.map((profile) => profile.chunksReturned));
   const memory = process.memoryUsage();
@@ -261,10 +290,13 @@ async function main(argv = process.argv.slice(2)): Promise<void> {
     ingestFilesPerSecond: files.length / Math.max(0.001, ingestMs / 1000),
     queryCount: profiles.length,
     queryMs,
+    firstQueryMs,
+    subsequentQueryMs,
     tokensReturned,
     chunksReturned,
     memory: {
       rss: memory.rss,
+      peakRss: process.resourceUsage().maxRSS * 1024,
       heapUsed: memory.heapUsed,
       heapTotal: memory.heapTotal,
     },
@@ -272,9 +304,6 @@ async function main(argv = process.argv.slice(2)): Promise<void> {
       .sort((a, b) => b.queryMs - a.queryMs)
       .slice(0, 5),
   };
-
-  pipeline.close();
-  dbArtifact.cleanup();
 
   if (options.json) {
     console.log(JSON.stringify(output, null, 2));
@@ -285,6 +314,9 @@ async function main(argv = process.argv.slice(2)): Promise<void> {
   log(`Ingest: ${output.ingestMs.toFixed(0)} ms (${output.ingestFilesPerSecond.toFixed(1)} files/sec)`);
   log(`DB size: ${(output.dbBytes / 1024 / 1024).toFixed(1)} MiB | Tokens: ${output.totalTokensEstimate.toLocaleString()}`);
   log(`Query latency ms: mean=${queryMs.mean.toFixed(1)} p50=${queryMs.p50.toFixed(1)} p95=${queryMs.p95.toFixed(1)} max=${queryMs.max.toFixed(1)}`);
+  if (firstQueryMs !== null) log(`First query: ${firstQueryMs.toFixed(1)} ms`);
+  if (subsequentQueryMs) log(`Later queries: p50=${subsequentQueryMs.p50.toFixed(1)} ms p95=${subsequentQueryMs.p95.toFixed(1)} ms`);
+  log(`Peak process memory: ${(output.memory.peakRss / 1024 / 1024).toFixed(1)} MiB`);
   log(`Returned tokens: mean=${tokensReturned.mean.toFixed(0)} p95=${tokensReturned.p95.toFixed(0)} max=${tokensReturned.max.toFixed(0)}`);
   log(`Returned chunks: mean=${chunksReturned.mean.toFixed(1)} p95=${chunksReturned.p95.toFixed(1)} max=${chunksReturned.max.toFixed(0)}`);
 }
