@@ -1,4 +1,4 @@
-import { afterAll, describe, expect, it } from 'vitest';
+import { afterAll, describe, expect, it, vi } from 'vitest';
 import { existsSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -36,6 +36,66 @@ function storeTestChunk(repo: SQLiteRepository, id: string): void {
 
 afterAll(() => {
   for (const path of dbPaths) cleanupDb(path);
+});
+
+describe('capacity eviction', () => {
+  it('keeps both link endpoints and breaks timestamp ties in insertion order without reading every chunk', () => {
+    const repo = new SQLiteRepository(':memory:');
+    try {
+      for (const id of ['from', 'to', 'z', 'a', 'recent']) {
+        storeTestChunk(repo, id);
+        repo.storeChunk({ ...repo.getChunk(id)!, timestamp: id === 'recent' ? 2 : 1 });
+      }
+      repo.storeDependency({ fromId: 'from', toId: 'to', type: 'references', weight: 1 });
+      const reads = vi.spyOn(repo, 'getAllChunks');
+      const links = vi.spyOn(repo, 'getDependencies');
+      repo.evictUnlinkedChunks(4);
+      expect(repo.getChunk('z')).toBeNull();
+      expect(repo.getChunk('a')).toBeTruthy();
+      repo.evictUnlinkedChunks(1);
+      expect(reads).not.toHaveBeenCalled();
+      expect(links).not.toHaveBeenCalled();
+      expect(repo.getAllChunks().map(c => c.id)).toEqual(['from', 'to']);
+    } finally { repo.close(); }
+  });
+
+  it('rechecks the excess and graph after another connection writes', () => {
+    const path = testDbPath();
+    const repo = new SQLiteRepository(path);
+    const writer = new SQLiteRepository(path);
+    try {
+      for (const id of ['a', 'b', 'c', 'd', 'e']) storeTestChunk(repo, id);
+      vi.spyOn(repo, 'getChunkCount').mockImplementationOnce(() => {
+        writer.deleteChunk('b');
+        writer.storeDependency({ fromId: 'd', toId: 'a', type: 'contains', weight: 1 });
+        return 5;
+      });
+      repo.evictUnlinkedChunks(3);
+      expect(repo.getAllChunks().map(c => c.id)).toEqual(['a', 'd', 'e']);
+    } finally { repo.close(); writer.close(); }
+  });
+
+  it('rolls back the whole batch and can search all vectors again after a failure', () => {
+    const repo = new SQLiteRepository(':memory:');
+    try {
+      for (const id of ['first', 'second', 'last']) {
+        storeTestChunk(repo, id);
+        repo.storeEmbedding(id, [1, 0, 0], 'test-3d');
+      }
+      repo.initVectorIndex(3);
+      const remove = repo.deleteChunk.bind(repo);
+      const fault = vi.spyOn(repo, 'deleteChunk').mockImplementationOnce(remove)
+        .mockImplementationOnce(() => { throw new Error('write failed'); });
+      expect(() => repo.evictUnlinkedChunks(1)).toThrow('write failed');
+      expect(repo.getChunkCount()).toBe(3);
+      expect(repo.searchByVector([1, 0, 0], 10)).toHaveLength(3);
+      expect(repo.searchByText('first', 10)).toHaveLength(1);
+      fault.mockRestore();
+      repo.evictUnlinkedChunks(1);
+      expect(repo.searchByVector([1, 0, 0], 10).map(r => r.chunkId)).toEqual(['last']);
+      expect(repo.searchByText('first', 10)).toEqual([]);
+    } finally { repo.close(); }
+  });
 });
 
 describe('SQLiteRepository vector index', () => {

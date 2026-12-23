@@ -123,6 +123,22 @@ describe('split snapshot identity', () => {
 describe('eviction guard', () => {
   afterEach(() => { vi.unstubAllEnvs(); });
 
+  it('never returns an already-evicted item when older chunks are linked', async () => {
+    const { project, pipeline, storage } = fixture();
+    vi.stubEnv('MAX_CHUNKS', '2');
+    const first = await pipeline.ingest('conversation', 'first memory');
+    const second = await pipeline.ingest('conversation', 'second memory');
+    storage.storeDependency({ fromId: first.id, toId: second.id, type: 'references', weight: 1 });
+    const next = await pipeline.ingest('conversation', 'must survive');
+    expect(storage.getChunk(next.id)?.text).toBe('must survive');
+    writeFileSync(join(project, 'notes.txt'), 'more recent');
+    const { chunks } = await pipeline.ingestDirectory(project);
+    expect(storage.getChunk(next.id)).toBeNull();
+    expect(storage.getChunk(chunks[0])?.text).toBe('more recent');
+    expect(storage.getDependencies(first.id)).toHaveLength(1);
+    expect(storage.getChunkCount()).toBe(3);
+  });
+
   it.each(['', '   ', 'no', '0', '-3', '1GB', '1.5', '1e2', '0x10', '9007199254740992'])(
     'rejects MAX_CHUNKS=%j before inserting, updating or pruning any rows', async value => {
       const { project, pipeline, storage } = fixture();

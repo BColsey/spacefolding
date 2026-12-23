@@ -52,7 +52,7 @@ Spacefolding is configured with environment variables. The default Docker setup 
 | `SSE_HOST` | `127.0.0.1` | SSE bind address. Non-loopback binding requires `SF_HTTP_TOKEN`. |
 | `SF_HTTP_TOKEN` | unset | Shared HTTP bearer token; also the inspector's Basic-auth password for username `spacefolding`. Required for non-loopback binds. Never put it in a URL. |
 | `SF_HTTP_ALLOWED_HOSTS` | unset | Comma-separated additional HTTP hostnames, without ports. Loopback IPs and `localhost` are always accepted. |
-| `MAX_CHUNKS` | `10000` | Positive decimal integer. Above this target, ingestion evicts the oldest chunks with no dependency links. Invalid values stop ingestion before writes. |
+| `MAX_CHUNKS` | `10000` | Positive decimal integer. Ingestion evicts the oldest unlinked chunks first. Linked chunks and the current insert can keep the count above this target. Invalid values stop ingestion before writes. |
 | `SF_INGEST_ROOTS` | unset | Colon-separated absolute paths the ingest tools may read from, in addition to the working directory. Security boundary — see [Security: ingest-root allowlist](#security-ingest-root-allowlist). |
 
 ## Security: ingest-root allowlist

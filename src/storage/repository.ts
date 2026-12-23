@@ -68,10 +68,22 @@ export class SQLiteRepository {
       .run(root, JSON.stringify(options));
   }
 
+  private writeChunks<T>(write: () => T): T {
+    try {
+      return this.db.transaction(write).immediate();
+    } catch (error) {
+      // SQLite can roll back a deletion, but the in-memory vector cache cannot.
+      this.vectorIndex = null;
+      this.vectorDataVersion = -1;
+      this.embeddingCompatCheck = null;
+      throw error;
+    }
+  }
+
   /** Delete only rows that still equal the pre-scan snapshot, atomically against other writers. */
   deleteUnchangedChunks(chunks: ContextChunk[]): number {
     if (chunks.length === 0) return 0;
-    return this.db.transaction(() => {
+    return this.writeChunks(() => {
       let deleted = 0;
       for (const chunk of chunks) {
         if (!isDeepStrictEqual(this.getChunk(chunk.id), chunk)) continue;
@@ -79,7 +91,28 @@ export class SQLiteRepository {
         deleted++;
       }
       return deleted;
-    }).immediate();
+    });
+  }
+
+  /** @internal Keep both endpoints of every link and the item being returned to the caller. */
+  evictUnlinkedChunks(limit: number, keepId?: string): void {
+    if (!Number.isSafeInteger(limit) || limit < 1) throw new RangeError('Invalid eviction limit');
+    if (this.getChunkCount() <= limit) return;
+    this.writeChunks(() => {
+      // Recheck after acquiring the write lock. A concurrent writer may have
+      // removed chunks or linked a candidate since the cheap size check.
+      const count = this.getChunkCount() - limit;
+      if (count <= 0) return;
+      const victims = this.db.prepare(`
+        SELECT c.id FROM chunks c
+        WHERE c.id IS NOT ?
+          AND NOT EXISTS (SELECT 1 FROM dependencies d WHERE d.fromId = c.id)
+          AND NOT EXISTS (SELECT 1 FROM dependencies d WHERE d.toId = c.id)
+        ORDER BY c.timestamp, c.rowid
+        LIMIT ?
+      `).pluck().all(keepId ?? null, count) as string[];
+      for (const id of victims) this.deleteChunk(id);
+    });
   }
 
   /** Read a connection-level PRAGMA value (e.g. 'busy_timeout'). Diagnostics/tests. */
@@ -320,29 +353,21 @@ export class SQLiteRepository {
 
   /** @internal Publish a complete split before awaiting any embedding or parser. */
   storeSnapshotTree(parent: ContextChunk, children: ContextChunk[], repair?: { parent: ContextChunk; children: ContextChunk[] }): void {
-    try {
-      this.db.transaction(() => {
-        if (repair) {
-          if (!isDeepStrictEqual(this.getChunk(parent.id), repair.parent)
-            || !isDeepStrictEqual(this.splitChildren(repair.parent), repair.children)) {
-            throw new Error('Snapshot changed during repair. Retry ingestion.');
-          }
-          const kept = new Set(children.map(c => c.id));
-          for (const child of repair.children) if (!kept.has(child.id)) this.deleteChunk(child.id);
+    this.writeChunks(() => {
+      if (repair) {
+        if (!isDeepStrictEqual(this.getChunk(parent.id), repair.parent)
+          || !isDeepStrictEqual(this.splitChildren(repair.parent), repair.children)) {
+          throw new Error('Snapshot changed during repair. Retry ingestion.');
         }
-        this.storeChunk(parent);
-        for (const child of children) {
-          this.storeChunk(child);
-          this.storeDependency({ fromId: parent.id, toId: child.id, type: 'contains', weight: 1 });
-        }
-      }).immediate();
-    } catch (error) {
-      // A failed repair may have removed entries from the in-memory vector cache.
-      this.vectorIndex = null;
-      this.vectorDataVersion = -1;
-      this.embeddingCompatCheck = null;
-      throw error;
-    }
+        const kept = new Set(children.map(c => c.id));
+        for (const child of repair.children) if (!kept.has(child.id)) this.deleteChunk(child.id);
+      }
+      this.storeChunk(parent);
+      for (const child of children) {
+        this.storeChunk(child);
+        this.storeDependency({ fromId: parent.id, toId: child.id, type: 'contains', weight: 1 });
+      }
+    });
   }
 
   // ── Structural Code Index ─────────────────────────────────────

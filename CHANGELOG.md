@@ -10,6 +10,9 @@ All notable changes to Spacefolding are documented here. This project adheres to
 - **Data-loss fix.** A malformed `MAX_CHUNKS` value could cause ingestion to
   delete every chunk without a dependency link. Ingestion now rejects invalid
   settings before writing. Unset the variable to use the default of 10,000.
+- At capacity, SQLite selects the oldest unlinked IDs in one query. A write
+  transaction rechecks the count and protects both ends of each link. When
+  all older entries are linked, the new item stays available to the caller.
 - Repeated ingestion now matches complete inputs and returns the original
   child IDs for split files and conversations. Reimporting a damaged split
   restores missing children and preserves surviving IDs. Refreshing a file

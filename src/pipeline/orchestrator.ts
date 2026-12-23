@@ -344,7 +344,7 @@ export class PipelineOrchestrator {
     }
 
     await this.storeChunkWithEmbedding(chunk);
-    this.enforceMaxChunks(maxChunks);
+    this.storage.evictUnlinkedChunks(maxChunks, chunk.id);
     return chunk;
   }
 
@@ -484,7 +484,7 @@ export class PipelineOrchestrator {
       .filter((chunk) => !keptIds.has(chunk.id))
       .map((chunk) => chunk.id);
     const deletedChunks = this.deleteChunks(staleIds);
-    this.enforceMaxChunks(maxChunks);
+    this.storage.evictUnlinkedChunks(maxChunks, result.primary.id);
 
     return {
       path: normalizedPath,
@@ -537,7 +537,7 @@ export class PipelineOrchestrator {
 
       const result = await this.reingestFile(storagePathFor(filePath, projectRoot), content, type, undefined, projectRoot);
       for (const chunk of result.chunks) chunks.push(chunk);
-      this.enforceMaxChunks(maxChunks);
+      this.storage.evictUnlinkedChunks(maxChunks, result.chunks[0]);
     }
 
     return { files: files.length, chunks, skipped };
@@ -675,7 +675,6 @@ export class PipelineOrchestrator {
   deleteChunks(chunkIds: string[]): number {
     let deleted = 0;
     for (const id of chunkIds) {
-      this.storage.removeAllDependenciesForChunk(id);
       this.storage.deleteChunk(id);
       deleted++;
     }
@@ -686,27 +685,6 @@ export class PipelineOrchestrator {
   deleteChunksForPath(path: string, projectRoot?: string): number {
     const chunks = this.fileChunks(normalizePath(path), projectRoot === undefined ? undefined : projectRootFor(projectRoot));
     return this.deleteChunks(chunks.map((chunk) => chunk.id));
-  }
-
-  /** Enforce max chunk count by evicting oldest non-hot chunks */
-  private enforceMaxChunks(maxChunks: number): void {
-    const current = this.storage.getChunkCount();
-    if (current <= maxChunks) return;
-
-    const toEvict = current - maxChunks;
-    const allChunks = this.storage.getAllChunks();
-    // Sort by timestamp ascending (oldest first), skip chunks with dependency links (likely important)
-    const candidates = allChunks
-      .filter(c => this.storage.getDependencies(c.id).length === 0)
-      .sort((a, b) => a.timestamp - b.timestamp);
-
-    let evicted = 0;
-    for (const chunk of candidates) {
-      if (evicted >= toEvict) break;
-      this.storage.removeAllDependenciesForChunk(chunk.id);
-      this.storage.deleteChunk(chunk.id);
-      evicted++;
-    }
   }
 
   async compressChunks(
