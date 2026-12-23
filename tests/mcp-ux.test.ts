@@ -1,6 +1,7 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
+import { CallToolResultSchema } from '@modelcontextprotocol/sdk/types.js';
 import { createMCPServer, TOOL_DEFINITIONS, validateArgs } from '../src/mcp/server.js';
 import { SQLiteRepository } from '../src/storage/repository.js';
 import { PipelineOrchestrator } from '../src/pipeline/orchestrator.js';
@@ -15,7 +16,7 @@ import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 
-function createEmptyPipeline(): { pipeline: PipelineOrchestrator; dbPath: string } {
+function createEmptyPipeline() {
   const dbPath = join(tmpdir(), `sf-mcpux-${Date.now()}-${Math.random().toString(36).slice(2)}.db`);
   const storage = new SQLiteRepository(dbPath);
   const tokenEstimator = estimateTokens;
@@ -29,7 +30,7 @@ function createEmptyPipeline(): { pipeline: PipelineOrchestrator; dbPath: string
     new ContextIngester(tokenEstimator),
     embeddingProvider
   );
-  return { pipeline, dbPath };
+  return { pipeline, dbPath, storage };
 }
 
 async function callTool(
@@ -43,13 +44,13 @@ async function callTool(
   await server.connect(serverTransport);
   await client.connect(clientTransport);
   try {
-    const response = await client.callTool({ name, arguments: args });
-    const textItem = response.content.find((item) => (item as { type?: string }).type === 'text');
+    const response = CallToolResultSchema.parse(await client.callTool({ name, arguments: args }));
+    const textItem = response.content.find(item => item.type === 'text');
     return {
       isError: response.isError,
-      text: (textItem as { text?: string })?.text ?? '',
-      structuredContent: response.structuredContent as Record<string, unknown> | undefined,
-      content: response.content as Array<Record<string, unknown>>,
+      text: textItem?.text ?? '',
+      structuredContent: response.structuredContent,
+      content: response.content,
     };
   } finally {
     await client.close();
@@ -102,6 +103,45 @@ describe('MCP tool annotations (readOnlyHint / destructiveHint)', () => {
       const tool = TOOL_DEFINITIONS.find((def) => def.name === name);
       expect(tool?.annotations?.readOnlyHint).not.toBe(true);
     }
+  });
+});
+
+describe('MCP indexed reads', () => {
+  it('scores and compresses only existing selected rows, once, in storage order', async () => {
+    const { pipeline, storage, dbPath } = createEmptyPipeline();
+    try {
+      const a = await pipeline.ingest('conversation', 'first sample', 'fact');
+      await pipeline.ingest('conversation', 'unrequested sample', 'fact');
+      const b = await pipeline.ingest('conversation', 'second sample', 'fact');
+      const scan = vi.spyOn(storage, 'getAllChunks');
+      const task = { text: 'sample' };
+      const args = { task, chunkIds: [b.id, 'unknown', a.id, b.id] };
+      const scored = JSON.parse((await callTool(pipeline, 'score_context', args)).text);
+      const compressed = JSON.parse((await callTool(pipeline, 'compress_context', args)).text);
+      expect(Object.keys(scored.scores)).toEqual([a.id, b.id]);
+      expect(compressed.sourceChunkIds).toEqual([a.id, b.id]);
+      for (const chunkIds of [[], ['missing']]) {
+        const empty = await callTool(pipeline, 'score_context', { task, chunkIds });
+        expect(JSON.parse(empty.text)).toEqual({ hot: [], warm: [], cold: [], scores: {}, reasons: {} });
+      }
+      expect(scan).not.toHaveBeenCalled();
+    } finally { pipeline.close(); rmSync(dbPath, { force: true }); }
+  });
+
+  it('checks for an empty index without building per-file statistics or loading every row', async () => {
+    const { pipeline, storage, dbPath } = createEmptyPipeline();
+    try {
+      const stats = vi.spyOn(pipeline, 'getStats');
+      const scan = vi.spyOn(storage, 'getAllChunks');
+      const query = 'lookupmarker';
+      const empty = await callTool(pipeline, 'retrieve_context', { query });
+      expect(JSON.parse(empty.text).empty).toBe(true);
+      const item = await pipeline.ingest('conversation', 'lookupmarker reference', 'fact');
+      const found = await callTool(pipeline, 'retrieve_context', { query, strategy: 'text' });
+      expect(JSON.parse(found.text).chunks[0].id).toBe(item.id);
+      expect(stats).not.toHaveBeenCalled();
+      expect(scan).not.toHaveBeenCalled();
+    } finally { pipeline.close(); rmSync(dbPath, { force: true }); }
   });
 });
 
@@ -612,20 +652,14 @@ describe('Q3 structuredContent capability advertisement', () => {
       const server = createMCPServer(pipeline);
       const client = new Client({ name: 'sf-cap-test', version: '0.0.0' });
       const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
+      const sent = vi.spyOn(serverTransport, 'send');
       await server.connect(serverTransport);
       await client.connect(clientTransport);
       try {
-        // The server is constructed with tools.structuredContent=true (MCP
-        // 2025-06-18 surface). NOTE: @modelcontextprotocol/sdk 1.29.0 parses
-        // InitializeResult with ServerCapabilitiesSchema whose `tools` object
-        // uses zod `$strip`, silently removing the unknown `structuredContent`
-        // key on the wire — so the CLIENT sees {} even though the SERVER
-        // advertises it. Assert against the server's own capabilities (the
-        // authoritative source) so the advertisement is genuinely verified
-        // rather than masked by the SDK's schema stripping. See plan Q3.1
-        // deviation note.
-        const caps = server.getCapabilities();
-        expect(caps?.tools?.structuredContent).toBe(true);
+        // Inspect the actual initialization response before the SDK client
+        // strips extension fields while parsing its capabilities.
+        const init = sent.mock.calls.find(([message]) => 'result' in message && 'capabilities' in message.result);
+        expect(init?.[0]).toMatchObject({ result: { capabilities: { tools: { structuredContent: true } } } });
       } finally {
         await client.close();
         await server.close();
@@ -724,7 +758,7 @@ describe('Q3 structuredContent + resource_link surface', () => {
       for (const link of links) {
         expect(String(link.uri)).toMatch(/^sf:\/\/chunk\//);
         expect(typeof link.name).toBe('string');
-        expect(link.name.length).toBeGreaterThan(0);
+        expect(link.name).not.toBe('');
       }
       const parsed = JSON.parse(result.text) as Record<string, unknown>;
       expect(Array.isArray(parsed.chunks)).toBe(true);

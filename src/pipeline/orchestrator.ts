@@ -110,35 +110,19 @@ export class PipelineOrchestrator {
       await this.storeIncomingChunks(newChunks);
     }
 
-    const allChunks = this.storage.getAllChunks();
-    if (allChunks.length === 0) {
-      return { hot: [], warm: [], cold: [], scores: {}, reasons: {} };
-    }
-
-    // For explicit chunkIds scoring, only evaluate the selected chunks.
-    const selectedChunkIds = options.chunkIds;
-    let candidateChunks = allChunks;
-    if (selectedChunkIds !== undefined) {
-      const selected = new Set(selectedChunkIds);
-      candidateChunks = allChunks.filter((chunk) => selected.has(chunk.id));
-    } else {
-      // For large chunk counts, use vector search as a first-pass filter
-      // instead of brute-force scoring everything
-      if (allChunks.length > 50) {
-        const retrieval = await this.retriever.retrieve(task.text, {
-          topK: Math.min(allChunks.length, 50),
-          strategy: 'vector',
-          maxHops: 0,
-        });
-        const candidateIds = new Set(retrieval.map((r) => r.chunkId));
-        candidateChunks = allChunks.filter((chunk) => candidateIds.has(chunk.id));
-        // Always include newly ingested chunks
-        if (newChunks) {
-          for (const nc of newChunks) {
-            if (!candidateIds.has(nc.id)) candidateChunks.push(nc);
-          }
-        }
+    let candidateChunks: ContextChunk[];
+    if (options.chunkIds !== undefined) {
+      candidateChunks = this.getSelectedChunks(options.chunkIds);
+    } else if (this.getChunkCount() > 50) {
+      // Resolve the shortlist after vector search so only candidates cross the SQLite boundary.
+      const retrieval = await this.retriever.retrieve(task.text, { topK: 50, strategy: 'vector', maxHops: 0 });
+      const candidateIds = new Set(retrieval.map(r => r.chunkId));
+      candidateChunks = this.getSelectedChunks([...candidateIds]);
+      for (const chunk of newChunks ?? []) {
+        if (!candidateIds.has(chunk.id)) candidateChunks.push(chunk);
       }
+    } else {
+      candidateChunks = this.storage.getAllChunks();
     }
 
     if (candidateChunks.length === 0) {
@@ -428,6 +412,16 @@ export class PipelineOrchestrator {
 
   getAllChunks(): ContextChunk[] {
     return this.storage.getAllChunks();
+  }
+
+  /** @internal */
+  getChunkCount(): number {
+    return this.storage.getChunkCount();
+  }
+
+  /** @internal */
+  getSelectedChunks(ids: readonly string[]): ContextChunk[] {
+    return this.storage.getSelectedChunks(ids);
   }
 
   /**

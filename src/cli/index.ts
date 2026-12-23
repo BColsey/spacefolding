@@ -730,7 +730,7 @@ export function buildCLI(): Command {
       try {
         const pipeline = createPipeline(dbPath);
         try {
-          console.log(JSON.stringify({ status: 'ok', chunks: pipeline.getAllChunks().length }));
+          console.log(JSON.stringify({ status: 'ok', chunks: pipeline.getChunkCount() }));
         } finally {
           pipeline.close();
         }

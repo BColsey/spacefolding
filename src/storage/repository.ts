@@ -250,6 +250,14 @@ export class SQLiteRepository {
     return rows.map(rowToChunk);
   }
 
+  /** @internal Match a set of IDs in the same order as filtering a table scan.
+   * A single bound array avoids a variable limit and gives all rows one snapshot. */
+  getSelectedChunks(ids: readonly string[]): ContextChunk[] {
+    if (!ids.length) return [];
+    const rows = this.chunks.byIds.all(JSON.stringify(ids)) as Row[];
+    return rows.map(rowToChunk);
+  }
+
   deleteChunk(id: string): void {
     this.deleteCodeStructure(id);
     this.deleteEmbedding(id);
@@ -1014,6 +1022,9 @@ export class SQLiteRepository {
 function prepareChunkStatements(db: Database.Database) {
   return {
     byId: db.prepare('SELECT * FROM chunks WHERE id = ?'),
+    byIds: db.prepare(`SELECT * FROM chunks
+      WHERE id IN (SELECT value FROM json_each(?) WHERE type = 'text')
+      ORDER BY rowid`),
     byPath: db.prepare('SELECT * FROM chunks WHERE path = ?'),
     byHash: db.prepare(`SELECT * FROM chunks WHERE path IS ? AND parentId IS NULL
       AND json_valid(metadata) AND json_extract(metadata, '$.contentHash') = ?`),

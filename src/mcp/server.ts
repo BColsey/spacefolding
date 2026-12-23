@@ -524,11 +524,9 @@ export function createMCPServer(pipeline: PipelineOrchestrator): Server {
     // NOTE: @modelcontextprotocol/sdk 1.29.0 types ServerCapabilities.tools as
     // { listChanged?: boolean } (zod $strip), so `structuredContent` is an
     // intentional extension field the SDK schema does not yet recognize. The
-    // cast keeps the advertisement in the server's capabilities object; the SDK
-    // silently strips it on the wire (client sees tools:{}), but the server
-    // retains and reports it via getCapabilities(). Per-tool structuredContent
-    // in CallToolResult IS fully supported by the SDK and is the load-bearing
-    // mechanism for Q3.4.
+    // server sends it in the initialization response. The SDK client strips
+    // this extension when parsing the response. Per-tool structuredContent
+    // in CallToolResult is supported directly.
     {
       capabilities: {
         tools: { structuredContent: true },
@@ -587,16 +585,15 @@ export function createMCPServer(pipeline: PipelineOrchestrator): Server {
 
         case 'compress_context': {
           const chunkIds = ((args!.chunkIds as string[]) ?? []).slice(0, MAX_CHUNK_IDS);
-          const chunkIdSet = new Set(chunkIds);
           const compression = await pipeline.compressChunks(
             args!.task as { text: string; type?: string; priority?: string },
-            pipeline.getAllChunks().filter((chunk) => chunkIdSet.has(chunk.id))
+            pipeline.getSelectedChunks(chunkIds)
           );
           return jsonResponse(compression);
         }
 
         case 'get_relevant_memory': {
-          if (pipeline.getStats().totalChunks === 0) {
+          if (pipeline.getChunkCount() === 0) {
             return jsonResponse(emptyIndexHint());
           }
           const filters = args!.filters as Record<string, string> | undefined;
@@ -658,7 +655,7 @@ export function createMCPServer(pipeline: PipelineOrchestrator): Server {
 
         case 'retrieve_context': {
           const query = args!.query as string;
-          if (pipeline.getStats().totalChunks === 0) {
+          if (pipeline.getChunkCount() === 0) {
             return jsonResponse(emptyIndexHint());
           }
           const maxTokens = args!.maxTokens as number | undefined;
@@ -710,7 +707,7 @@ export function createMCPServer(pipeline: PipelineOrchestrator): Server {
 
         case 'iterative_retrieve': {
           const query = args!.query as string;
-          if (pipeline.getStats().totalChunks === 0) {
+          if (pipeline.getChunkCount() === 0) {
             return jsonResponse(emptyIndexHint());
           }
           const maxTokens = (args!.maxTokens as number | undefined) ?? 100_000;
@@ -847,7 +844,7 @@ export function createMCPServer(pipeline: PipelineOrchestrator): Server {
           // Self-heal: if the index is empty, ingest first (only if a rootPath is
           // supplied AND it is within the allowed ingest roots). Never ingest
           // outside allowed roots.
-          if (pipeline.getStats().totalChunks === 0) {
+          if (pipeline.getChunkCount() === 0) {
             if (typeof rootPath === 'string' && rootPath.length > 0) {
               const ingestDenied = ingestPolicy.assertAllowed(rootPath);
               if (ingestDenied) {
@@ -856,7 +853,7 @@ export function createMCPServer(pipeline: PipelineOrchestrator): Server {
               await pipeline.ingestProject(rootPath, {});
               // If ingest still left the index empty (e.g. empty dir), fall
               // through to the hint below rather than retrieving against 0.
-              if (pipeline.getStats().totalChunks === 0) {
+              if (pipeline.getChunkCount() === 0) {
                 return jsonResponse(emptyIndexHint());
               }
             } else {

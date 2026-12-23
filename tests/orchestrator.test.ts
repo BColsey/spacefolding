@@ -859,6 +859,39 @@ describe('PipelineOrchestrator', () => {
     pipeline.close();
   });
 
+  it('reads a large ID set once in row order without coercing missing IDs', () => {
+    const { storage, pipeline } = createTestPipeline();
+    try {
+      const ids = ['last-by-name', 'quoted"\n\\id', 'λ', '01', '1', 'a'];
+      for (const id of ids) storage.storeChunk({
+        id, text: id, timestamp: 1234, type: 'fact', source: 'conversation',
+        childrenIds: [], metadata: {}, tokensEstimate: 2,
+      });
+      const wanted = [...ids].reverse().filter(id => id !== '1');
+      const large = [...wanted, ...Array.from({ length: 40_000 }, (_, i) => 'missing-' + i), ...wanted];
+      expect(storage.getSelectedChunks(large)).toEqual(storage.getAllChunks().filter(c => wanted.includes(c.id)));
+      expect(storage.getSelectedChunks([])).toEqual([]);
+    } finally { pipeline.close(); }
+  });
+
+  it('hydrates only the vector shortlist and includes newly submitted chunks', async () => {
+    const { storage, pipeline } = createTestPipeline();
+    try {
+      const chunks = Array.from({ length: 53 }, (_, i) => ({
+        id: 'id-' + i, text: 'note ' + i, timestamp: 1234, type: 'fact' as const, source: 'conversation',
+        childrenIds: [], metadata: {}, tokensEstimate: 2,
+      }));
+      for (const chunk of chunks.slice(0, -1)) storage.storeChunk(chunk);
+      const scan = vi.spyOn(storage, 'getAllChunks');
+      vi.spyOn(storage, 'searchByVector').mockReturnValue([
+        { chunkId: chunks[11].id, score: 1 }, { chunkId: chunks[5].id, score: 0.9 },
+      ]);
+      const result = await pipeline.processContext({ text: 'note' }, [chunks[52]]);
+      expect(Object.keys(result.scores)).toEqual(['id-5', 'id-11', 'id-52']);
+      expect(scan).not.toHaveBeenCalled();
+    } finally { pipeline.close(); }
+  });
+
   it('processContext returns empty tiers when storage has no chunks', async () => {
     const { pipeline } = createTestPipeline();
 
