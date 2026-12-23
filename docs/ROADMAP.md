@@ -117,13 +117,12 @@ non-file memories.
 rejected; tests distinguish supported product runtimes from the exact benchmark
 policy. Changing the judge policy requires versioning and requalification.
 
-Two advisories affect the mock server in the pinned Vitest 4.1.9
-development runner. They cover [file access](https://github.com/advisories/GHSA-82fw-gwwq-j7x9)
+Vitest 4.1.12 includes fixes for [file access](https://github.com/advisories/GHSA-82fw-gwwq-j7x9)
 and [mock registration](https://github.com/advisories/GHSA-qxg6-89mg-rqv8).
-Keep the judge on its existing non-interactive test command. Qualify a
-patched runner under a separate policy before changing the pin. Replay
-all five controls on the 21 tasks and retain the old policy for historical
-results.
+The [calibration replay](howto/run-benchmarks.md#3-qualify-every-curated-task)
+matched all 105 control outcomes and test event digests on the patched
+runtime. Keep older policies readable for historical evidence and use
+only the current policy for new executions.
 
 ### Claims and measurement labels
 
@@ -193,8 +192,9 @@ first run accepted 18 and rejected three incomplete judge fixtures; the correcte
 version qualified all 21 with every gold/wrong patch unchanged. All 105 controls
 matched, repeated gold agreed and source checkouts were preserved.
 
-The separately versioned `vitest-4.1.9-node-22.17.0-v1` policy leaves the original
-Node-test judge unchanged. These are AI-assisted, bounded behavioral witnesses
+The current `vitest-4.1.12-node-22.17.0-v1` policy leaves the original
+Node-test judge unchanged. The retained v1 and v2 runs used Vitest 4.1.9.
+These are AI-assisted, bounded behavioral witnesses
 from one repository, including two API implementation tasks. They are not unseen
 holdout evidence or a powered agent comparison. Accessible fix history and
 calibration artifacts must still be excluded from future agent workspaces.

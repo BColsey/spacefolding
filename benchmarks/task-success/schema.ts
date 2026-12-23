@@ -358,8 +358,9 @@ function validateJudge(
     return [];
   }
   if (value.kind === 'vitest') {
-    if (!validateVitestJudge(value)) errors.push(`${label} must be a bounded, hash-bound ${'vitest-4.1.9-node-22.17.0-v1'} judge`);
-    return validateVitestJudge(value) ? value.tests.map(test => test.path) : [];
+    if (validateVitestJudge(value)) return value.tests.map(test => test.path);
+    errors.push(`${label} must be a bounded, hash-bound Vitest judge with a known policy`);
+    return [];
   }
   if (value.kind === 'scoped-command') {
     return validateCommandJudge(errors, value, label, patchPaths);

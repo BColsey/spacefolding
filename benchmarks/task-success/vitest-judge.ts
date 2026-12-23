@@ -39,8 +39,14 @@ function runtimeIdentity(): string {
         hash.update(JSON.stringify([relative(RUNNER_ROOT, path), createHash('sha256').update(readFileSync(path)).digest('hex')]));
     }
   };
-  for (const path of ['node_modules/vitest/dist', 'node_modules/vite/dist', 'node_modules/@vitest/runner/dist'])
-    walk(join(RUNNER_ROOT, path));
+  for (const name of ['vitest', '@vitest/runner', '@vitest/mocker', 'vite']) {
+    const dir = join(RUNNER_ROOT, 'node_modules', name);
+    const metadata = readFileSync(join(dir, 'package.json'), 'utf8');
+    if (name !== 'vite' && JSON.parse(metadata).version !== VITEST_RUNTIME_VERSION)
+      throw new Error('Unexpected Vitest package version');
+    hash.update(metadata);
+    walk(join(dir, 'dist'));
+  }
   for (const path of ['package-lock.json', 'benchmarks/task-success/vitest-policy.ts', 'benchmarks/task-success/vitest-judge.ts', 'benchmarks/task-success/process-runner.ts', 'benchmarks/task-success/judges.ts', 'benchmarks/task-success/schema.ts', 'benchmarks/task-success/qualification-runner.ts', 'benchmarks/task-success/git-worktree.ts', 'benchmarks/task-success/checkout-snapshot.ts']) {
     hash.update(JSON.stringify([path, createHash('sha256').update(readFileSync(join(RUNNER_ROOT, path))).digest('hex')]));
   }
@@ -154,14 +160,12 @@ function invalidReason(summary: VitestJudgeSummary): JudgeReasonCode {
   }
 }
 export async function evaluateVitestJudge(judge: VitestJudge, root: string, execution: TaskExecutionLimits, startedAt: number): Promise<JudgeResult> {
-  if (!validateVitestJudge(judge))
+  if (!validateVitestJudge(judge) || judge.policyId !== VITEST_POLICY_VERSION)
     return result(startedAt, 'invalid', 'judge_configuration_invalid');
   if (process.versions.node !== VITEST_NODE_VERSION || process.platform === 'win32')
     return result(startedAt, 'invalid', 'judge_runtime_unsupported');
   let runtimeSha256: string;
   try {
-    if (JSON.parse(readFileSync(join(RUNNER_ROOT, 'node_modules/vitest/package.json'), 'utf8')).version !== VITEST_RUNTIME_VERSION)
-      return result(startedAt, 'invalid', 'judge_runtime_unsupported');
     runtimeSha256 = runtimeIdentity();
   }
   catch {

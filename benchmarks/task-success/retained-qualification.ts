@@ -17,7 +17,7 @@ import {
 } from './qualification-runner.js';
 import { CHECKOUT_SNAPSHOT_POLICY_VERSION } from './checkout-snapshot.js';
 import { NODE_TEST_POLICY_VERSION, NODE_TEST_RUNTIME_VERSION } from './judges.js';
-import { parseVitestSummary, VITEST_POLICY_VERSION, VITEST_RUNTIME_VERSION } from './vitest-policy.js';
+import { isVitestPolicy, parseVitestSummary, VITEST_RUNTIMES } from './vitest-policy.js';
 import { parseTaskSuccessDataset } from './schema.js';
 import {
   TASK_SUCCESS_CONTROL_EXPECTATIONS,
@@ -357,9 +357,10 @@ function expectedControl(task: TaskSuccessTask, name: TaskSuccessControlName): {
   };
 }
 
-function validateRuntime(value: unknown, requiresVitest: boolean): void {
+function validateRuntime(value: unknown, dataset: TaskSuccessDataset): void {
   const runtime = record(value, 'qualification report.runtime');
-  const vitest = requiresVitest || Object.hasOwn(runtime, 'vitestPolicyVersion') || Object.hasOwn(runtime, 'requiredVitestRuntime');
+  const vitest = dataset.tasks.some(({ judge }) => judge.kind === 'vitest')
+    || Object.hasOwn(runtime, 'vitestPolicyVersion') || Object.hasOwn(runtime, 'requiredVitestRuntime');
   exactKeys(runtime, [
     'nodeVersion', 'requiredNodeTestRuntime', 'gitVersion', 'platform', 'architecture',
     'nodeTestPolicyVersion', 'fileAssertionPolicyVersion', 'checkoutSnapshotPolicyVersion',
@@ -367,7 +368,9 @@ function validateRuntime(value: unknown, requiresVitest: boolean): void {
     'processIsolationPolicyVersion', 'trustedRepositoryOnly', 'hostileCodeSandbox',
     ...(vitest ? ['vitestPolicyVersion', 'requiredVitestRuntime'] : []),
   ], 'qualification report.runtime');
-  if (vitest && (runtime.vitestPolicyVersion !== VITEST_POLICY_VERSION || runtime.requiredVitestRuntime !== VITEST_RUNTIME_VERSION)) {
+  if (vitest && (!isVitestPolicy(runtime.vitestPolicyVersion)
+    || runtime.requiredVitestRuntime !== VITEST_RUNTIMES[runtime.vitestPolicyVersion]
+    || dataset.tasks.some(({ judge }) => judge.kind === 'vitest' && judge.policyId !== runtime.vitestPolicyVersion))) {
     fail('qualification_report_invalid', 'qualification report Vitest policy identity is invalid');
   }
   if (typeof runtime.nodeVersion !== 'string' || runtime.nodeVersion.length === 0) {
@@ -481,7 +484,7 @@ function validateJudge(value: unknown, task: TaskSuccessTask, expected: 'pass' |
   digest(process.stderrSha256, `${label}.process.stderrSha256`);
 
   if (declaredJudge.kind === 'vitest') {
-    const summary = parseVitestSummary(judge.vitestSummary, declaredJudge.tests.map(test => test.path));
+    const summary = parseVitestSummary(judge.vitestSummary, declaredJudge.tests.map(test => test.path), declaredJudge.policyId);
     if (judge.nodeTestSummary !== null || !summary || summary.classification !== expected || summary.invalidReason !== null
       || judge.reasonCode !== (expected === 'pass' ? 'judge_passed' : 'judge_tests_failed')) {
       fail('qualification_report_invalid', `${label} does not derive the versioned Vitest outcome`);
@@ -958,7 +961,7 @@ function validateQualificationReport(
     || report.stoppedEarly !== (completed < declared)) {
     fail('qualification_report_invalid', 'qualification report task counts are inconsistent');
   }
-  validateRuntime(report.runtime, dataset.tasks.some(task => task.judge.kind === 'vitest'));
+  validateRuntime(report.runtime, dataset);
   finiteDuration(report.durationMs, 'qualification report.durationMs');
   const taskClassifications = report.tasks.map((taskResult, index) => validateTaskResult(
     taskResult,

@@ -127,9 +127,16 @@ structured event digest. See
 
 ### Hidden Vitest Tests
 
-The separate policy `vitest-4.1.9-node-22.17.0-v1` requires exact Vitest `4.1.9`
-and Node `22.17.0` on a supported non-Windows platform. It does not alter
-`node-test-22.17.0-v1`.
+The active policy `vitest-4.1.12-node-22.17.0-v1` requires exact Vitest
+`4.1.12` and Node `22.17.0` on a supported non-Windows platform. The
+runner also checks the versions and fingerprints of the installed Vitest
+runner and mocker packages. The Node-test policy remains unchanged.
+
+Both recorded Vitest 4.1.9 curation runs can still be parsed and checked
+against their original ledgers. Qualification accepts only the current
+policy. Retention requires agreement between the dataset, report and
+individual observations on which policy ran. To run the reviewed tests
+on the new framework, use the [calibration replay](../howto/run-benchmarks.md#3-qualify-every-curated-task).
 
 A judge has `kind: "vitest"`, that exact `policyId`, and `tests`: safe unique
 `.test`/`.spec` labels ending in `.ts`, `.js`, `.mjs`, or `.cjs`, each with its

@@ -76,7 +76,7 @@ export type TaskJudge = ScopedCommandJudge | FileAssertionJudge | VitestJudge;
 /** Hidden evaluator-owned tests, executed only by the separately versioned Vitest policy. */
 export interface VitestJudge {
   kind: 'vitest';
-  policyId: 'vitest-4.1.9-node-22.17.0-v1';
+  policyId: import('./vitest-policy.js').VitestPolicy;
   tests: Array<{ path: string; content: string; sha256: string }>;
 }
 

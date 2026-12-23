@@ -5,6 +5,16 @@ All notable changes to Spacefolding are documented here. This project adheres to
 
 ## [Unreleased]
 
+### Test runner and replay (2026-12-22)
+
+- Updated the development runner to Vitest 4.1.12 after all 105 calibration
+  controls reproduced the previous outcomes and test event digests.
+  The archived Vitest 4.1.9 results remain verifiable. Run
+  [the calibration replay](docs/howto/run-benchmarks.md#3-qualify-every-curated-task)
+  to check the new policy without changing the original evidence.
+- Commit mining tests now create their own Git history so they also run
+  in a shallow checkout.
+
 ### Source coverage under tight retrieval budgets (2026-12-22)
 
 - The default packer can return query-focused excerpts of oversized code

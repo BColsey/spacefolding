@@ -26,7 +26,7 @@ import {
   type JudgeResult,
 } from './judges.js';
 import { parseTaskSuccessDataset } from './schema.js';
-import { VITEST_POLICY_VERSION, VITEST_RUNTIME_VERSION } from './vitest-policy.js';
+import { VITEST_POLICY_VERSION, VITEST_RUNTIME_VERSION, type VitestPolicy, type VitestRuntime } from './vitest-policy.js';
 import {
   TASK_SUCCESS_CONTROL_EXPECTATIONS,
   type TaskPatch,
@@ -105,8 +105,8 @@ export interface QualificationRuntimeMetadata {
   platform: NodeJS.Platform;
   architecture: string;
   nodeTestPolicyVersion: typeof NODE_TEST_POLICY_VERSION;
-  vitestPolicyVersion?: typeof VITEST_POLICY_VERSION;
-  requiredVitestRuntime?: typeof VITEST_RUNTIME_VERSION;
+  vitestPolicyVersion?: VitestPolicy;
+  requiredVitestRuntime?: VitestRuntime;
   fileAssertionPolicyVersion: typeof FILE_ASSERTION_POLICY_VERSION;
   checkoutSnapshotPolicyVersion: typeof CHECKOUT_SNAPSHOT_POLICY_VERSION;
   disposableClonePolicyVersion: typeof DISPOSABLE_CLONE_POLICY_VERSION;
@@ -673,6 +673,10 @@ export async function qualifyTaskSuccessDataset(input: unknown): Promise<TaskSuc
     dataset = parseTaskSuccessDataset(input, 'qualification dataset');
   } catch {
     return emptyReport(startedAt, 'input-invalid', 'dataset_invalid', 0, null);
+  }
+  // Do not silently run an archived or mixed-policy dataset on another runtime.
+  if (dataset.tasks.some(({ judge }) => judge.kind === 'vitest' && judge.policyId !== VITEST_POLICY_VERSION)) {
+    return emptyReport(startedAt, 'input-invalid', 'dataset_invalid', dataset.tasks.length, null);
   }
 
   let gitVersion: string;

@@ -8,7 +8,9 @@ import { inspectRepository, resolveGitExecutable, withDisposableWorktree } from 
 import { evaluateTaskJudge } from '../benchmarks/task-success/judges.ts';
 import { buildRetainedQualification } from '../benchmarks/task-success/retained-qualification.ts';
 import { qualifyTaskSuccessDataset } from '../benchmarks/task-success/qualification-runner.ts';
+import { calibrationInputs, compareCalibration } from '../benchmarks/task-success/replay-calibration.ts';
 import { validateTaskSuccessDataset } from '../benchmarks/task-success/schema.ts';
+import { VITEST_POLICY_VERSION, VITEST_RUNTIME_VERSION } from '../benchmarks/task-success/vitest-policy.ts';
 import type { TaskPatch, TaskSuccessDataset, VitestJudge } from '../benchmarks/task-success/types.ts';
 const roots: string[] = [];
 const sha = (text: string) => createHash('sha256').update(text).digest('hex');
@@ -35,7 +37,7 @@ function fixture() {
   return { repo, revision: git(repo, ['rev-parse', 'HEAD']) };
 }
 function judge(content: string): VitestJudge {
-  return { kind: 'vitest', policyId: 'vitest-4.1.9-node-22.17.0-v1', tests: [{ path: 'regression.test.ts', content, sha256: sha(content) }] };
+  return { kind: 'vitest', policyId: VITEST_POLICY_VERSION, tests: [{ path: 'regression.test.ts', content, sha256: sha(content) }] };
 }
 function patch(expression: string): TaskPatch {
   const content = ['diff --git a/src/arithmetic.ts b/src/arithmetic.ts', '--- a/src/arithmetic.ts', '+++ b/src/arithmetic.ts',
@@ -65,6 +67,65 @@ afterEach(() => {
     rmSync(root, { recursive: true, force: true });
 });
 describe('versioned Vitest behavioral judge', () => {
+  it('limits replay changes to the checkout path and the active policy', () => {
+    const { data, baseline } = calibrationInputs();
+    const original = JSON.parse(readFileSync('benchmarks/task-success/calibration/spacefolding-curated-v2.json', 'utf8'));
+    for (const task of original.tasks) {
+      task.judge.policyId = VITEST_POLICY_VERSION;
+      task.repository.path = process.cwd();
+    }
+    expect(data).toEqual(original);
+    const replay = structuredClone(baseline);
+    replay.runtime.requiredVitestRuntime = VITEST_RUNTIME_VERSION;
+    replay.runtime.vitestPolicyVersion = VITEST_POLICY_VERSION;
+    for (const { controls } of replay.tasks) {
+      for (const { judge } of controls) {
+        judge!.vitestSummary!.policyVersion = VITEST_POLICY_VERSION;
+        judge!.vitestSummary!.vitestVersion = VITEST_RUNTIME_VERSION;
+      }
+    }
+    expect(compareCalibration(baseline, replay)).toMatch(/^[a-f0-9]{64}$/);
+    const summary = replay.tasks[3].controls[0].judge!.vitestSummary!;
+    const priorDigest = summary.eventDigest;
+    summary.eventDigest = '0'.repeat(64);
+    expect(() => compareCalibration(baseline, replay)).toThrow();
+    summary.eventDigest = priorDigest;
+    summary.runtimeSha256 = '1'.repeat(64);
+    expect(() => compareCalibration(baseline, replay)).toThrow(/same runner/);
+  });
+
+  it.each(['v1', 'v2'])('revalidates the archived %s ledger without executing its old policy', async version => {
+    const base = join(process.cwd(), 'benchmarks/task-success/calibration');
+    const source = (name: string) => {
+      const path = join(base, name);
+      return { path, rawBytes: readFileSync(path, 'utf8') };
+    };
+    const inputs = {
+      dataset: source(`spacefolding-curated-${version}.json`),
+      qualificationReport: source(`qualification-${version}/report.json`),
+    };
+    const data = JSON.parse(inputs.dataset.rawBytes);
+    const report = JSON.parse(inputs.qualificationReport.rawBytes);
+    const retained = buildRetainedQualification(data, report, inputs);
+    expect(retained.ledger).toEqual(JSON.parse(source(`qualification-${version}/ledger.json`).rawBytes));
+    expect(retained.qualifiedDataset).toEqual(JSON.parse(source(`qualification-${version}/qualified.json`).rawBytes));
+    expect(await qualifyTaskSuccessDataset(data)).toMatchObject({ classification: 'input-invalid', completedTasks: 0 });
+
+    data.tasks[0].judge.policyId = VITEST_POLICY_VERSION;
+    inputs.dataset.rawBytes = JSON.stringify(data);
+    expect(() => buildRetainedQualification(data, report, inputs)).toThrow(/policy identity/);
+    expect(await qualifyTaskSuccessDataset(data)).toMatchObject({ classification: 'input-invalid', completedTasks: 0 });
+  });
+
+  it('rejects an archived judge even when called directly with an active clone', async () => {
+    const f = fixture();
+    const repository = await inspectRepository(f.repo, f.revision);
+    const old = judge("throw new Error('must not run')");
+    old.policyId = 'vitest-4.1.9-node-22.17.0-v1';
+    const outcome = await withDisposableWorktree(repository, root => evaluateTaskJudge(old, root, limits));
+    expect(outcome).toMatchObject({ outcome: 'invalid', reasonCode: 'judge_configuration_invalid', process: null });
+  });
+
   it('accepts bounded hidden tests but rejects extra authority, unsafe paths, duplicates and changed bytes', () => {
     const f = fixture();
     const value = dataset(f.repo, f.revision);
@@ -92,7 +153,7 @@ describe('versioned Vitest behavioral judge', () => {
     expect(report.tasks[0].controls.map(c => c.actual)).toEqual(['fail', 'pass', 'fail', 'fail', 'pass']);
     expect(report.tasks[0].repeatedGold.matched).toBe(true);
     const summary = report.tasks[0].controls[1].judge!.vitestSummary!;
-    expect(summary).toMatchObject({ policyVersion: 'vitest-4.1.9-node-22.17.0-v1', nodeVersion: '22.17.0', vitestVersion: '4.1.9', classification: 'pass', counts: { executed: 1 } });
+    expect(summary).toMatchObject({ policyVersion: 'vitest-4.1.12-node-22.17.0-v1', nodeVersion: '22.17.0', vitestVersion: '4.1.12', classification: 'pass', counts: { executed: 1 } });
     expect(summary.runtimeSha256).toMatch(/^[a-f0-9]{64}$/);
     const retain = (input: typeof report) => buildRetainedQualification(data, input, {
       dataset: { path: join(f.repo, 'dataset.json'), rawBytes: JSON.stringify(data) },
@@ -102,6 +163,15 @@ describe('versioned Vitest behavioral judge', () => {
     const forged = structuredClone(report);
     forged.tasks[0].controls[1].judge!.vitestSummary!.eventDigest = '0'.repeat(64);
     expect(() => retain(forged)).toThrow();
+    const mislabeled = structuredClone(report);
+    mislabeled.runtime.requiredVitestRuntime = '4.1.9';
+    expect(() => retain(mislabeled)).toThrow(/policy identity/);
+    mislabeled.runtime.requiredVitestRuntime = VITEST_RUNTIME_VERSION;
+    const observation = mislabeled.tasks[0].controls[0].judge!.vitestSummary!;
+    observation.vitestVersion = '4.1.9';
+    expect(() => retain(mislabeled)).toThrow(/versioned Vitest outcome/);
+    observation.policyVersion = 'vitest-4.1.9-node-22.17.0-v1';
+    expect(() => retain(mislabeled)).toThrow(/versioned Vitest outcome/);
     expect(readFileSync(join(f.repo, 'src/arithmetic.ts'), 'utf8')).toBe(before);
   }, 60000);
   it('imports runner-owned native dependencies and does not inherit secrets', async () => {

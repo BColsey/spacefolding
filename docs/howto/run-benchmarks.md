@@ -168,33 +168,33 @@ npm run --silent benchmark:qualify-task-success -- \
 The command emits one JSON report. Exit `0` is accepted, `1` rejected, `2`
 input-invalid, `3` indeterminate, and `4` a safety violation. Invalid judge runs
 remain in the report and are never scored as success. Scoped Node-test judges
-require exact Node `22.17.0`; the separate Vitest policy also pins Vitest `4.1.9`.
+require exact Node `22.17.0`. The current Vitest policy also pins Vitest `4.1.12`.
 Deterministic file assertions use the same five-control qualification pipeline.
 
 The local runner is for operator-trusted repositories and judges, not hostile code.
 
-To replay the retained calibration from a full-history Spacefolding checkout,
-use a new output directory and rebind its absolute trusted repository path in a
-copy. Do not rewrite the frozen evidence:
+To compare the installed judge with the reviewed v2 calibration, use a
+full-history Spacefolding checkout with the locked dependencies installed.
+Keep the checkout unchanged until the command finishes.
 
 ```bash
-REPLAY_DIR="$(mktemp -d)"
-node --input-type=module - "$REPLAY_DIR" <<'JS'
-import { readFileSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
-const dataset = JSON.parse(readFileSync(
-  'benchmarks/task-success/calibration/spacefolding-curated-v2.json', 'utf8'));
-for (const task of dataset.tasks) task.repository.path = process.cwd();
-writeFileSync(join(process.argv[2], 'curated.json'), JSON.stringify(dataset), { flag: 'wx' });
-JS
-npm run --silent benchmark:qualify-task-success -- \
-  --dataset "$REPLAY_DIR/curated.json" --pretty > "$REPLAY_DIR/report.json"
+node_modules/.bin/tsx benchmarks/task-success/replay-calibration.ts
 ```
 
-This executes every control again. It requires the pinned Node/Vitest runtime,
-installed runner dependencies and every declared historical Git object. The tests
-and package scripts from the historical checkout are not executed. Source-only
-agent workspace export and hostile-code isolation remain separate downstream gates.
+The [replay](../../benchmarks/task-success/replay-calibration.ts) checks
+the archived input and report digests, then copies the 21 tasks with the
+current checkout path and Vitest policy. It runs the same 105 controls,
+checks source preservation, and compares the ledger, patch identities,
+test events and counts. Runtime fingerprints change with the runner.
+All controls in the new run must share one fingerprint. The command
+prints the path to a fresh directory under `/tmp` containing the input,
+report, ledger, qualified tasks and manifest. Keep these files private.
+They include the hidden tests and solutions.
+
+The old Vitest 4.1.9 records remain readable. Passing an archived or
+mixed-policy dataset directly to the current qualification runner exits
+with code 2 before it runs any tests. The archived policy sources and
+original reports remain in the calibration folder.
 
 ### 4. Retain the full qualification funnel
 

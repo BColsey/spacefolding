@@ -2,9 +2,20 @@ import { createHash } from 'node:crypto';
 import { isSafeRepoRelativePath } from './paths.js';
 import type { VitestJudge } from './types.js';
 import type { NodeTestFileDiagnostic, NodeTestJudgeCounts } from './judges.js';
-export const VITEST_POLICY_VERSION = 'vitest-4.1.9-node-22.17.0-v1' as const;
-export const VITEST_RUNTIME_VERSION = '4.1.9' as const;
+export const VITEST_POLICY_VERSION = 'vitest-4.1.12-node-22.17.0-v1' as const;
+export const VITEST_RUNTIME_VERSION = '4.1.12' as const;
 export const VITEST_NODE_VERSION = '22.17.0' as const;
+// Recorded policies can be read and attested. Only the current one may run.
+export const VITEST_RUNTIMES = Object.freeze({
+  'vitest-4.1.9-node-22.17.0-v1': '4.1.9',
+  [VITEST_POLICY_VERSION]: VITEST_RUNTIME_VERSION,
+} as const);
+export type VitestPolicy = keyof typeof VITEST_RUNTIMES;
+export type VitestRuntime = typeof VITEST_RUNTIMES[VitestPolicy];
+export function isVitestPolicy(value: unknown): value is VitestPolicy {
+  return typeof value === 'string' && Object.hasOwn(VITEST_RUNTIMES, value);
+}
+
 export const VITEST_LIMITS = { maxFiles: 16, maxFileBytes: 64 * 1024, maxTotalBytes: 256 * 1024, maxSummaryBytes: 64 * 1024 } as const;
 const SHA256 = /^[a-f0-9]{64}$/;
 const COUNT_KEYS = ['actual', 'executed', 'passed', 'failed', 'skipped', 'todo', 'suites', 'failedSuites', 'cancelled'] as const;
@@ -12,9 +23,9 @@ const INVALID_REASONS = ['zero-tests', 'all-skipped', 'only-todo', 'load-failure
 export type VitestInvalidReason = typeof INVALID_REASONS[number];
 export interface VitestJudgeSummary {
   schemaVersion: 1;
-  policyVersion: typeof VITEST_POLICY_VERSION;
+  policyVersion: VitestPolicy;
   nodeVersion: typeof VITEST_NODE_VERSION;
-  vitestVersion: typeof VITEST_RUNTIME_VERSION;
+  vitestVersion: VitestRuntime;
   runtimeSha256: string;
   classification: 'pass' | 'fail' | 'invalid';
   invalidReason: VitestInvalidReason | null;
@@ -32,7 +43,7 @@ function exact(value: Record<string, unknown>, keys: readonly string[]): boolean
 /** Only hidden test bytes and safe labels are task-controlled, never process/configuration authority. */
 export function validateVitestJudge(value: unknown): value is VitestJudge {
   if (!record(value) || !exact(value, ['kind', 'policyId', 'tests']) || value.kind !== 'vitest'
-    || value.policyId !== VITEST_POLICY_VERSION || !Array.isArray(value.tests)
+    || !isVitestPolicy(value.policyId) || !Array.isArray(value.tests)
     || value.tests.length < 1 || value.tests.length > VITEST_LIMITS.maxFiles)
     return false;
   const paths = new Set<string>();
@@ -60,10 +71,12 @@ function validCounts(value: unknown, aggregate: boolean): value is NodeTestJudge
     && value.executed === Number(value.passed) + Number(value.failed) && Number(value.failedSuites) <= Number(value.suites);
 }
 /** Shared by execution and retention; stdout and exit status alone are not a test result. */
-export function parseVitestSummary(value: unknown, paths: readonly string[]): VitestJudgeSummary | undefined {
+export function parseVitestSummary(
+  value: unknown, paths: readonly string[], policy: VitestPolicy = VITEST_POLICY_VERSION,
+): VitestJudgeSummary | undefined {
   if (!record(value) || !exact(value, ['schemaVersion', 'policyVersion', 'nodeVersion', 'vitestVersion', 'runtimeSha256', 'classification', 'invalidReason', 'counts', 'files', 'eventDigest', 'runnerSuccess'])
-    || value.schemaVersion !== 1 || value.policyVersion !== VITEST_POLICY_VERSION || value.nodeVersion !== VITEST_NODE_VERSION
-    || value.vitestVersion !== VITEST_RUNTIME_VERSION || typeof value.runtimeSha256 !== 'string' || !SHA256.test(value.runtimeSha256)
+    || value.schemaVersion !== 1 || value.policyVersion !== policy || value.nodeVersion !== VITEST_NODE_VERSION
+    || value.vitestVersion !== VITEST_RUNTIMES[policy] || typeof value.runtimeSha256 !== 'string' || !SHA256.test(value.runtimeSha256)
     || typeof value.eventDigest !== 'string' || !SHA256.test(value.eventDigest) || typeof value.runnerSuccess !== 'boolean'
     || !['pass', 'fail', 'invalid'].includes(String(value.classification)) || !validCounts(value.counts, true)
     || !Array.isArray(value.files) || value.files.length !== paths.length)
