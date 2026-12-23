@@ -516,37 +516,37 @@ function copyDbSet(srcBase: string, dstBase: string): void {
 
 // ── Baseline Strategies ──────────────────────────────────────
 
-/** Simple keyword search baseline — grep for task terms across all file paths and content */
-async function keywordBaseline(
-  task: BenchmarkTask,
-  allChunks: BaselineRows
-): Promise<string[]> {
-  const queryWords = task.task
-    .toLowerCase()
-    .replace(/[^\w\s]/g, ' ')
-    .split(/\s+/)
-    .filter((w) => w.length > 3);
-
+/** Keep a bounded number of per-file score maps. One read and lowercase
+ * pass serves several tasks, even when the corpus is larger than memory. */
+export function* keywordRankings(queries: readonly string[], rows: BaselineRows): Generator<string[]> {
+  const batchSize = 8;
   const stopWords = new Set(['that', 'this', 'with', 'from', 'does', 'have', 'been', 'were', 'will', 'would', 'could', 'should', 'than', 'then', 'into', 'when', 'where', 'which', 'their']);
-  const terms = queryWords.filter((w) => !stopWords.has(w));
-
-  // Keep the best chunk per file without retaining all source bodies or scores.
-  const fileScore = new Map<string, number>();
-  for (const chunk of allChunks) {
-    const content = (chunk.text + ' ' + (chunk.path ?? '')).toLowerCase();
-    let score = 0;
-    for (const term of terms) {
-      const idx = content.indexOf(term);
-      if (idx >= 0) score += 2;
-      // Boost if term appears in file path
-      if (chunk.path?.toLowerCase().includes(term)) score += 3;
+  for (let start = 0; start < queries.length; start += batchSize) {
+    const batch = queries.slice(start, start + batchSize).map(query => ({
+      // Repeated query words contribute repeatedly in this baseline.
+      terms: query.toLowerCase().replace(/[^\w\s]/g, ' ').split(/\s+/)
+        .filter(term => term.length > 3 && !stopWords.has(term)),
+      scores: new Map<string, number>(),
+    }));
+    for (const chunk of rows) {
+      const path = (chunk.path ?? '').toLowerCase();
+      const text = chunk.text.toLowerCase();
+      const key = chunk.path ?? chunk.id;
+      for (const { terms, scores } of batch) {
+        let score = 0;
+        for (const term of terms) {
+          if (path.includes(term)) score += 5;
+          else if (text.includes(term)) score += 2;
+        }
+        if (score > (scores.get(key) ?? 0)) scores.set(key, score);
+      }
     }
-    const path = chunk.path ?? chunk.id;
-    if (score > 0) fileScore.set(path, Math.max(fileScore.get(path) ?? 0, score));
+    for (const { scores } of batch) {
+      yield [...scores.entries()]
+        .sort((a, b) => b[1] - a[1] || (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0))
+        .map(([path]) => path);
+    }
   }
-  return [...fileScore.entries()]
-    .sort((a, b) => b[1] - a[1] || (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0))
-    .map(([path]) => path);
 }
 
 /**
@@ -1875,9 +1875,6 @@ async function evaluateBenchmarkTask(
       runtime.allSymbols ??= runtime.storage.getAllCodeSymbols() as BenchmarkSymbolRow[];
       retrievedPaths = await symbolOnlyRetrieval(task, runtime.allSymbols, runtime.parseStructuralQuery);
       break;
-    case 'keyword':
-      retrievedPaths = await keywordBaseline(task, runtime.baselines.rows);
-      break;
     case 'bm25':
       retrievedPaths = await bm25Baseline(task, runtime.baselines.rows);
       break;
@@ -1909,18 +1906,19 @@ async function evaluateBenchmarkTask(
       retrievedPaths = [];
   }
 
-  const { metrics, details } = scorePaths(retrievedPaths, task.relevant_files, relevantSet);
+  const result = scoredTask(task, retrievedPaths, relevantSet);
+  if (tokenCost) result.details.tokenCost = tokenCost;
+  if (vectorExecution) result.details.vectorExecution = vectorExecution;
+  if (trace) result.details.rerankTrace = trace;
+  return result;
+}
+
+function scoredTask(task: BenchmarkTask, paths: string[], relevantSet?: Set<string>): EvalResult {
   return {
     taskId: task.id,
     task: task.task,
     intent: task.intent,
-    metrics,
-    details: {
-      ...details,
-      ...(tokenCost ? { tokenCost } : {}),
-      ...(vectorExecution ? { vectorExecution } : {}),
-      ...(trace ? { rerankTrace: trace } : {}),
-    },
+    ...scorePaths(paths, task.relevant_files, relevantSet),
   };
 }
 
@@ -1935,6 +1933,21 @@ function logTaskResult(result: EvalResult, log: (...args: unknown[]) => void): v
   );
 }
 
+async function* evaluateTaskResults(
+  tasks: BenchmarkTask[],
+  strategy: string,
+  runtime: BenchmarkRuntime
+): AsyncGenerator<EvalResult> {
+  if (strategy === 'keyword') {
+    let index = 0;
+    for (const paths of keywordRankings(tasks.map(task => task.task), runtime.baselines.rows)) {
+      yield scoredTask(tasks[index++], paths);
+    }
+    return;
+  }
+  for (const task of tasks) yield await evaluateBenchmarkTask(task, strategy, runtime);
+}
+
 async function evaluateTasksSequential(
   tasks: BenchmarkTask[],
   strategy: string,
@@ -1942,8 +1955,7 @@ async function evaluateTasksSequential(
   onResult?: (result: EvalResult) => void
 ): Promise<EvalResult[]> {
   const results: EvalResult[] = [];
-  for (const task of tasks) {
-    const result = await evaluateBenchmarkTask(task, strategy, runtime);
+  for await (const result of evaluateTaskResults(tasks, strategy, runtime)) {
     results.push(result);
     onResult?.(result);
   }
@@ -2065,8 +2077,10 @@ async function runBenchmarkWorker(): Promise<void> {
   const runtime = await createEvaluationRuntime(payload.dbPath);
   runtime.grep = payload.grep;
   try {
-    for (const { index, task } of payload.tasks) {
-      const result = await evaluateBenchmarkTask(task, payload.strategy, runtime);
+    const tasks = payload.tasks.map(row => row.task);
+    let offset = 0;
+    for await (const result of evaluateTaskResults(tasks, payload.strategy, runtime)) {
+      const { index } = payload.tasks[offset++];
       parentPort.postMessage({
         type: 'result',
         workerId: payload.workerId,

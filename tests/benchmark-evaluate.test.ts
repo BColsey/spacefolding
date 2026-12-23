@@ -16,6 +16,7 @@ import {
   extractGrepRounds,
   grepBaseline,
   grepProseTerms,
+  keywordRankings,
   loadBenchmarkDataset,
   mergeStrategyMetadata,
   parseBenchmarkDataset,
@@ -492,6 +493,32 @@ describe('retrieval benchmark report', () => {
       );
       expect(report.successGate).not.toHaveProperty('structuralMeetsGate');
     }
+  });
+});
+
+describe('keyword baseline', () => {
+  it('streams bounded batches in order and preserves repeated terms, path boosts and per-file maxima', () => {
+    const chunks = [
+      { id: 'b1', path: 'b.ts', text: 'Apple' },
+      { id: 'a', path: 'a.ts', text: 'APPLE' },
+      { id: 'b2', path: 'b.ts', text: 'pear' },
+      { id: 'pear.ts', path: 'PEAR.ts', text: 'pear' },
+      { id: 'no-path', text: 'apple pear' },
+    ];
+    let passes = 0;
+    const rows = { *[Symbol.iterator]() { passes++; yield* chunks; } };
+    const queries = ['apple apple pear', 'when with cat', 'PEAR', ...Array(6).fill('apple')];
+    const results = keywordRankings(queries, rows);
+    // Two apple mentions earn four points. A path match earns five
+    // including the body-or-path points, even if the body also matches.
+    expect(results.next().value).toEqual(['no-path', 'PEAR.ts', 'a.ts', 'b.ts']);
+    expect(passes).toBe(1);
+    expect([...results]).toEqual([
+      [], ['PEAR.ts', 'b.ts', 'no-path'], ...Array(6).fill(['a.ts', 'b.ts', 'no-path']),
+    ]);
+    expect(passes).toBe(2);
+    expect([...keywordRankings([], rows)]).toEqual([]);
+    expect(passes).toBe(2);
   });
 });
 
