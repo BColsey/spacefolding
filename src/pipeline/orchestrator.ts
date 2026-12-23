@@ -286,18 +286,8 @@ export class PipelineOrchestrator {
     const resolvedLanguage = normalizedPath !== undefined
       ? explicitLanguage ?? inferLanguageFromPath(normalizedPath)
       : explicitLanguage;
-    const existing = this.storage.findChunkByContentHash(contentHash, normalizedPath, projectRoot);
-    let repair: { parent: ContextChunk; children: ContextChunk[] } | undefined;
-    if (existing) {
-      if (!existing.metadata.split) return this.refreshStoredChunk(existing, resolvedLanguage);
-      const children = this.storage.splitChildren(existing);
-      if (children.length === existing.metadata.childCount && children.every((c, i) => c.metadata.splitIndex === i)) {
-        existing.childrenIds = children.map(c => c.id);
-        for (const child of children) await this.refreshStoredChunk(child, resolvedLanguage);
-        return this.refreshStoredChunk(existing, resolvedLanguage);
-      }
-      repair = { parent: existing, children };
-    }
+    const existing = this.storage.findSnapshot(contentHash, normalizedPath, projectRoot);
+    if (existing?.complete) return this.refreshSnapshot(existing, resolvedLanguage);
 
     const result: IngestResult =
       normalizedPath !== undefined
@@ -314,37 +304,46 @@ export class PipelineOrchestrator {
     }
     chunk.metadata.contentHash = contentHash;
 
-    if (result.split || repair) {
-      const children = result.split?.children ?? [];
-      if (repair) {
-        // Restore the same logical snapshot. Other snapshots of this path and
-        // graph edges to surviving children must retain their identities.
-        chunk.id = repair.parent.id;
-        chunk.timestamp = repair.parent.timestamp;
-        const prior = new Map(repair.children.map(c => [c.metadata.splitIndex, c]));
-        for (const child of children) {
-          child.parentId = chunk.id;
-          const saved = prior.get(child.metadata.splitIndex);
-          if (saved && saved.text === child.text) {
-            child.id = saved.id;
-            child.timestamp = saved.timestamp;
-          }
+    const children = result.split?.children ?? [];
+    if (existing) {
+      // Restore the same logical snapshot. Other snapshots of this path and
+      // graph edges to surviving children must retain their identities.
+      chunk.id = existing.parent.id;
+      chunk.timestamp = existing.parent.timestamp;
+      const prior = new Map(existing.children.map(c => [c.metadata.splitIndex, c]));
+      for (const child of children) {
+        child.parentId = chunk.id;
+        const saved = prior.get(child.metadata.splitIndex);
+        if (saved && saved.text === child.text) {
+          child.id = saved.id;
+          child.timestamp = saved.timestamp;
         }
-        chunk.childrenIds = children.map(c => c.id);
       }
-      this.storage.storeSnapshotTree(chunk, children, repair);
-      if (result.split) {
-        await this.storeChunkStructure(chunk);
-        for (const child of children) await this.indexStoredChunk(child);
-      } else {
-        await this.indexStoredChunk(chunk);
-      }
-      return chunk;
+      chunk.childrenIds = children.map(c => c.id);
     }
 
-    await this.storeChunkWithEmbedding(chunk);
-    this.storage.evictUnlinkedChunks(maxChunks, chunk.id);
+    const concurrent = this.storage.storeSnapshotTree(chunk, children, existing ?? undefined);
+    if (concurrent) {
+      if (!concurrent.complete) throw new Error('Snapshot changed during ingestion. Retry ingestion.');
+      return this.refreshSnapshot(concurrent, resolvedLanguage);
+    }
+    if (result.split) {
+      await this.storeChunkStructure(chunk);
+      for (const child of children) await this.indexStoredChunk(child);
+    } else {
+      await this.indexStoredChunk(chunk);
+      if (!existing) this.storage.evictUnlinkedChunks(maxChunks, chunk.id);
+    }
     return chunk;
+  }
+
+  private async refreshSnapshot(
+    { parent, children }: { parent: ContextChunk; children: ContextChunk[] },
+    language?: string
+  ): Promise<ContextChunk> {
+    parent.childrenIds = children.map(c => c.id);
+    for (const child of children) await this.refreshStoredChunk(child, language);
+    return this.refreshStoredChunk(parent, language);
   }
 
   /**

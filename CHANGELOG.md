@@ -19,6 +19,9 @@ All notable changes to Spacefolding are documented here. This project adheres to
 - SQLite schema version 7 indexes duplicate lookups by path and content hash.
   Opening and importing now apply migrations atomically and reject databases
   from newer builds. JSON exports remain at version 6.
+- Simultaneous submissions of the same file or message recheck identity
+  under the SQLite write lock. Concurrent callers receive the same IDs
+  without duplicating chunks or embedding work.
 - **Data-loss fix.** A malformed `MAX_CHUNKS` value could cause ingestion to
   delete every chunk without a dependency link. Ingestion now rejects invalid
   settings before writing. Unset the variable to use the default of 10,000.

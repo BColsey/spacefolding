@@ -339,9 +339,21 @@ export class SQLiteRepository {
       .sort((a, b) => Number(a.metadata.splitIndex) - Number(b.metadata.splitIndex));
   }
 
-  /** @internal Publish a complete split before awaiting any embedding or parser. */
-  storeSnapshotTree(parent: ContextChunk, children: ContextChunk[], repair?: { parent: ContextChunk; children: ContextChunk[] }): void {
-    this.writeChunks(() => {
+  /** @internal Read the root and its actual children from one SQLite snapshot. */
+  findSnapshot(contentHash: string, path?: string, projectRoot?: string) {
+    return this.db.transaction(() => {
+      const parent = this.findChunkByContentHash(contentHash, path, projectRoot);
+      if (!parent) return null;
+      const children = parent.metadata.split ? this.splitChildren(parent) : [];
+      const complete = !parent.metadata.split || (children.length === parent.metadata.childCount
+        && children.every((c, i) => c.metadata.splitIndex === i));
+      return { parent, children, complete };
+    })();
+  }
+
+  /** @internal Publish one complete input, or return the snapshot another writer published first. */
+  storeSnapshotTree(parent: ContextChunk, children: ContextChunk[], repair?: { parent: ContextChunk; children: ContextChunk[] }) {
+    return this.writeChunks(() => {
       if (repair) {
         if (!isDeepStrictEqual(this.getChunk(parent.id), repair.parent)
           || !isDeepStrictEqual(this.splitChildren(repair.parent), repair.children)) {
@@ -349,12 +361,19 @@ export class SQLiteRepository {
         }
         const kept = new Set(children.map(c => c.id));
         for (const child of repair.children) if (!kept.has(child.id)) this.deleteChunk(child.id);
+      } else {
+        // Splitting ran outside the write lock. Check again before inserting.
+        const { contentHash, projectRoot } = parent.metadata;
+        if (typeof contentHash !== 'string') throw new Error('Missing snapshot content hash');
+        const existing = this.findSnapshot(contentHash, parent.path, typeof projectRoot === 'string' ? projectRoot : undefined);
+        if (existing) return existing;
       }
       this.storeChunk(parent);
       for (const child of children) {
         this.storeChunk(child);
         this.storeDependency({ fromId: parent.id, toId: child.id, type: 'contains', weight: 1 });
       }
+      return null;
     });
   }
 

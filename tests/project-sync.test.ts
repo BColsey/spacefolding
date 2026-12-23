@@ -14,23 +14,67 @@ import { DeterministicCompressionProvider } from '../src/providers/deterministic
 import { SimpleDependencyAnalyzer } from '../src/providers/dependency-analyzer.js';
 
 const fixtures: Array<{ root: string; pipeline: PipelineOrchestrator }> = [];
-function fixture() {
-  const root = mkdtempSync(join(tmpdir(), 'sf-project-sync-'));
+function connect(root: string) {
   const storage = new SQLiteRepository(join(root, 'index.db'));
   const embedding = new DeterministicEmbeddingProvider();
   const pipeline = new PipelineOrchestrator(storage, new ContextScorer(DEFAULT_ROUTING_CONFIG, embedding),
     new ContextRouter(DEFAULT_ROUTING_CONFIG), new DeterministicCompressionProvider(), new SimpleDependencyAnalyzer(),
     new ContextIngester(estimateTokens), embedding);
+  return { pipeline, storage, embedding };
+}
+function fixture() {
+  const root = mkdtempSync(join(tmpdir(), 'sf-project-sync-'));
+  const { pipeline, storage, embedding } = connect(root);
   const project = join(root, 'project');
   mkdirSync(project);
   fixtures.push({root, pipeline});
-  return {root, project, pipeline, storage};
+  return {root, project, pipeline, storage, embedding};
 }
 afterEach(() => { for (const {root,pipeline} of fixtures.splice(0)) { pipeline.close(); rmSync(root,{recursive:true,force:true}); } });
 
 describe('split snapshot identity', () => {
   const path = 'notes.txt';
   const text = Array.from({ length: 800 }, (_, i) => 'Section ' + i + ' contains a distinct project note.').join('\n');
+
+  it.each([
+    { kind: 'conversation', content: 'Some notes.', filename: undefined },
+    { kind: 'small file', content: 'A small file.', filename: path },
+    { kind: 'split file', content: text, filename: path },
+  ])('publishes a concurrent $kind once across two connections', async ({ content, filename }) => {
+    const a = fixture();
+    const b = connect(a.root);
+    try {
+      const calls = [a, b].map(conn => vi.spyOn(conn.embedding, 'embed'));
+      const items = await Promise.all([a, b, b, a].map(conn => conn.pipeline.ingest(
+        filename ? 'file' : 'conversation', content, 'reference', filename,
+      )));
+      const first = items[0];
+      for (const item of items) {
+        expect(item.id).toBe(first.id);
+        expect(item.childrenIds).toEqual(first.childrenIds);
+      }
+      expect(items[1]).not.toBe(first);
+      expect(items[1].metadata).not.toBe(first.metadata);
+      const size = first.childrenIds.length;
+      if (content === text) expect(size).toBeGreaterThan(1);
+      expect(a.storage.getChunkCount()).toBe(size + 1);
+      expect(calls.reduce((n, spy) => n + spy.mock.calls.length, 0)).toBe(size || 1);
+      expect(b.storage.getDependencies(first.id)).toHaveLength(size);
+    } finally { b.pipeline.close(); }
+  });
+
+  it('keeps concurrent submissions separate across project, path and content', async () => {
+    const { pipeline, project, storage } = fixture();
+    const items = await Promise.all([
+      pipeline.ingest('file', 'A', 'reference', path),
+      pipeline.ingest('file', 'A', 'reference', path, undefined, project),
+      pipeline.ingest('file', 'B', 'reference', path),
+      pipeline.ingest('file', 'A', 'reference', 'other.txt'),
+      pipeline.ingest('conversation', 'A', 'reference'),
+    ]);
+    expect(new Set(items.map(item => item.id)).size).toBe(items.length);
+    expect(storage.getChunkCount()).toBe(items.length);
+  });
 
   it('stores a whole file separately when its bytes equal a child of an older snapshot', async () => {
     const { pipeline, storage } = fixture();
