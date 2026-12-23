@@ -21,6 +21,7 @@ import {
   type BenchmarkReportManifest,
 } from './manifest.js';
 import { E2E_SETTINGS, freezeE2EInputs } from './e2e-inputs.js';
+import { meanRate } from './ranking-metrics.js';
 import { measureEmbeddingCompleteness, observeEmbeddingProvider, readBenchmarkInput } from './input-identity.js';
 import { benchmarkSqlitePath, createBenchmarkSqliteArtifact } from './temp-artifacts.js';
 
@@ -422,23 +423,15 @@ export function buildE2EReport(input: {
     (sum, c) => sum + c.spacefold.tokensUsed,
     0
   );
-  const averageRecall =
-    input.comparisons.reduce((sum, c) => sum + c.spacefold.recall, 0) /
-    input.comparisons.length;
-  const averagePrecision =
-    input.comparisons.reduce((sum, c) => sum + c.spacefold.precision, 0) /
-    input.comparisons.length;
+  const averageRecall = meanRate(input.comparisons.map(c => c.spacefold.recall), FOCUSED_RECALL_THRESHOLD);
+  const averagePrecision = meanRate(input.comparisons.map(c => c.spacefold.precision), FOCUSED_PRECISION_THRESHOLD);
   const averageTokens = totalTokens / input.comparisons.length;
   const totalCodebaseTokens = input.comparisons[0].baseline.totalTokensCodebase;
   const averageTokensVsCurrent =
     input.comparisons.reduce((sum, c) => sum + c.spacefold.tokensVsCurrent, 0) /
     input.comparisons.length;
-  const averageRecallVsCurrent =
-    input.comparisons.reduce((sum, c) => sum + c.spacefold.recallVsCurrent, 0) /
-    input.comparisons.length;
-  const averagePrecisionVsCurrent =
-    input.comparisons.reduce((sum, c) => sum + c.spacefold.precisionVsCurrent, 0) /
-    input.comparisons.length;
+  const averageRecallVsCurrent = meanRate(input.comparisons.map(c => c.spacefold.recallVsCurrent), 0);
+  const averagePrecisionVsCurrent = meanRate(input.comparisons.map(c => c.spacefold.precisionVsCurrent), 0);
   const tasksReturningMoreThanCodebase = input.comparisons
     .filter((c) => c.spacefold.returnedMoreThanCodebase)
     .map((c) => c.task.id);

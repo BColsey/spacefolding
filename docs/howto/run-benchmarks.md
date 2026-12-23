@@ -458,6 +458,12 @@ npx tsx benchmarks/check-acceptance.ts \
 
 The checker verifies structural ranking against BM25F / FTS / keyword baselines
 and focused retrieval against recall, precision, and token thresholds.
+The focused report sums rates with compensation. A recall or precision
+within four times `Number.EPSILON` of a cutoff counts as equal to it,
+including in the standalone checker. Meeting the 70% recall and 25%
+precision floors is sufficient for those checks. Matching the current
+hybrid on either rate fails the separate improvement check. Token
+comparisons use the original counts.
 
 The retrieval half of the full composite gate is informational unless you are
 running the GPU/code-embedding regime named by the claim. For local deterministic

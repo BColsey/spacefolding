@@ -192,6 +192,41 @@ describe('E2E benchmark report', () => {
     expect(report.successGate.focusedRetrievalPasses).toBe(true);
   });
 
+  it.each([1, -1])('treats cancelling thirds as a tie in either direction (%i)', sign => {
+    const selected = sign === 1 ? [1, 1 / 3, 1] : [2 / 3, 2 / 3, 1];
+    const comparisons = [1 - 2 / 3, 1 / 3 - 2 / 3, 0].map((delta, i) =>
+      comparison(String(i), { recall: selected[i], recallVsCurrent: sign * delta })
+    );
+    const report = buildE2EReport({ strategy: 'structural', comparisons });
+    expect(report.summary.averageRecallVsCurrent).toBe(0);
+    expect(report.summary.selectedVsCurrentDeltas.averageRecall).toBe(0);
+    expect(report.successGate.focusedRetrievalPasses).toBe(false);
+  });
+
+  it('accepts exact equality at the inclusive recall and precision thresholds', () => {
+    const comparisons = Array.from({ length: 20 }, (_, i) => comparison(String(i), {
+      recall: 0.7, precision: i < 15 ? 1 / 3 : 0, precisionVsCurrent: i < 15 ? 0.1 : 0,
+    }));
+    const report = buildE2EReport({ strategy: 'structural', comparisons });
+    expect(report.summary.averageRecall).toBe(0.7);
+    expect(report.summary.averagePrecision).toBe(0.25);
+    expect(report.successGate.focusedRetrievalPasses).toBe(true);
+  });
+
+  it('keeps a precision tie across long runs of gains and losses without hiding a small improvement', () => {
+    const comparisons = Array.from({ length: 800 }, (_, i) => comparison(String(i), {
+      precision: i < 600 ? 1 / 3 : 0, precisionVsCurrent: i < 600 ? 1 / 3 : -1,
+    }));
+    const report = buildE2EReport({ strategy: 'structural', comparisons });
+    expect(report.summary.averagePrecisionVsCurrent).toBe(0);
+    expect(report.successGate.focusedRetrievalPasses).toBe(false);
+    const improved = buildE2EReport({
+      strategy: 'structural', comparisons: [comparison('a', { precisionVsCurrent: 1e-8 })],
+    });
+    expect(improved.summary.averagePrecisionVsCurrent).toBe(1e-8);
+    expect(improved.successGate.focusedRetrievalPasses).toBe(true);
+  });
+
   it('passes benchmark manifest metadata through E2E reports', () => {
     const tempDir = mkdtempSync(join(tmpdir(), 'spacefolding-e2e-manifest-'));
     const manifest = buildBenchmarkReportManifest({

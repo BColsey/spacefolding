@@ -1,4 +1,22 @@
 /** Ranking and cost arithmetic shared by evaluation and replay. */
+// Rates and their deltas have magnitude at most one. Account only for roundoff
+// from division, subtraction and averaging at the decision boundary.
+export function rateAtBoundary(value: number, boundary: number): number {
+  return Math.abs(value - boundary) <= 4 * Number.EPSILON ? boundary : value;
+}
+
+export function meanRate(values: number[], boundary: number): number {
+  // Neumaier summation keeps long runs of gains followed by losses from
+  // accumulating enough error to turn an exact tie into a win.
+  let sum = 0, correction = 0;
+  for (const value of values) {
+    const next = sum + value;
+    correction += Math.abs(sum) >= Math.abs(value) ? (sum - next) + value : (value - next) + sum;
+    sum = next;
+  }
+  return rateAtBoundary((sum + correction) / values.length, boundary);
+}
+
 export interface Metrics {
   recallAt5: number;
   recallAt10: number;

@@ -11,6 +11,7 @@ import { readFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { errorMessage, isRecord } from './dataset-loaders.js';
+import { rateAtBoundary } from './ranking-metrics.js';
 
 export interface CliOptions {
   retrievalJson?: string;
@@ -148,8 +149,10 @@ function describeContrast(contrast: unknown): string {
   return `structural−${String(contrast.comparator)} ${sign}${mean.toFixed(3)} [${low.toFixed(3)}, ${high.toFixed(3)}]`;
 }
 
-function rounded(value: number): number {
-  return Number(value.toFixed(6));
+function rounded(value: number, boundary?: number): number {
+  // Do not print a small gain or miss as equality at the cutoff.
+  const display = Number(value.toFixed(6));
+  return display === boundary ? value : display;
 }
 
 function addNumericSummaryCheck(
@@ -158,13 +161,15 @@ function addNumericSummaryCheck(
   name: string,
   field: string,
   predicate: (value: number) => boolean,
-  expected: string
+  expected: string,
+  rateBoundary?: number
 ): void {
-  const value = numericField(summary, field);
+  const raw = numericField(summary, field);
+  const value = raw === undefined || rateBoundary === undefined ? raw : rateAtBoundary(raw, rateBoundary);
   checks.push({
     name,
     passed: value !== undefined && predicate(value),
-    actual: value === undefined ? `missing/invalid: summary.${field}` : rounded(value),
+    actual: value === undefined ? `missing/invalid: summary.${field}` : rounded(value, rateBoundary),
     expected,
   });
 }
@@ -435,7 +440,8 @@ export function addE2EChecks(checks: GateCheck[], data: unknown): void {
       'e2e.recall_vs_current',
       'averageRecallVsCurrent',
       (value) => value > 0,
-      'summary.averageRecallVsCurrent > 0'
+      'summary.averageRecallVsCurrent > 0',
+      0
     );
     addNumericSummaryCheck(
       checks,
@@ -443,7 +449,8 @@ export function addE2EChecks(checks: GateCheck[], data: unknown): void {
       'e2e.precision_vs_current',
       'averagePrecisionVsCurrent',
       (value) => value > 0,
-      'summary.averagePrecisionVsCurrent > 0'
+      'summary.averagePrecisionVsCurrent > 0',
+      0
     );
     addNumericSummaryCheck(
       checks,
@@ -470,7 +477,8 @@ export function addE2EChecks(checks: GateCheck[], data: unknown): void {
       'e2e.focused_average_recall',
       'averageRecall',
       (value) => value >= 0.70,
-      'summary.averageRecall >= 0.70'
+      'summary.averageRecall >= 0.70',
+      0.70
     );
     addNumericSummaryCheck(
       checks,
@@ -478,7 +486,8 @@ export function addE2EChecks(checks: GateCheck[], data: unknown): void {
       'e2e.focused_average_precision',
       'averagePrecision',
       (value) => value >= 0.25,
-      'summary.averagePrecision >= 0.25'
+      'summary.averagePrecision >= 0.25',
+      0.25
     );
     addNumericSummaryCheck(
       checks,

@@ -48,6 +48,30 @@ function e2eReport() {
 }
 
 describe('acceptance checker report', () => {
+  it.each(['averageRecallVsCurrent', 'averagePrecisionVsCurrent'] as const)(
+    'rejects roundoff in an older report but preserves a small positive %s', field => {
+      const e2e = e2eReport();
+      const check = () => buildAcceptanceReport({ retrieval: retrievalReport(), e2e });
+      e2e.summary[field] = Number.EPSILON / 4;
+      expect(check().passed).toBe(false);
+      e2e.summary[field] = 1e-8;
+      expect(check().passed).toBe(true);
+      expect(check().checks.find(c => c.expected === `summary.${field} > 0`)?.actual).toBe(1e-8);
+    }
+  );
+
+  it.each([['averageRecall', 0.7], ['averagePrecision', 0.25]] as const)(
+    'uses the inclusive %s floor only within roundoff', (field, floor) => {
+      const e2e = e2eReport();
+      e2e.summary[field] = floor - Number.EPSILON;
+      expect(buildAcceptanceReport({ retrieval: retrievalReport(), e2e }).passed).toBe(true);
+      e2e.summary[field] = floor - 1e-8;
+      const report = buildAcceptanceReport({ retrieval: retrievalReport(), e2e });
+      expect(report.passed).toBe(false);
+      expect(report.checks.find(c => !c.passed)?.actual).toBe(floor - 1e-8);
+    }
+  );
+
   it('lists every check with pass/fail, actual, and expected values', () => {
     const report = buildAcceptanceReport({
       retrieval: retrievalReport(),
@@ -393,8 +417,7 @@ describe('blocking subset (regime-robust, deterministic non-regression)', () => 
   });
 
   it('fails when the composite-gate contrasts are not computed (wiring guard)', () => {
-    const data = reportWith();
-    data.successGate = {};
+    const data = { ...reportWith(), successGate: {} };
     const report = buildBlockingReport({ retrieval: data }, baseline);
     expect(report.passed).toBe(false);
     expect(report.checks).toContainEqual(
