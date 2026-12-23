@@ -1,10 +1,11 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import Database from 'better-sqlite3';
 import { FileWatcher } from '../src/core/watcher.js';
-import { mkdtempSync, mkdirSync, rmSync, unlinkSync, writeFileSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import { mkdtempSync, mkdirSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
-import { PipelineOrchestrator } from '../src/pipeline/orchestrator.js';
+import { countProjectFiles, PipelineOrchestrator } from '../src/pipeline/orchestrator.js';
 import { SQLiteRepository } from '../src/storage/repository.js';
 import { ContextScorer } from '../src/core/scorer.js';
 import { ContextRouter, DEFAULT_ROUTING_CONFIG } from '../src/core/router.js';
@@ -429,6 +430,39 @@ describe('project synchronization', () => {
     expect(chunks.some(c=>c.type==='constraint' && c.text.includes('Never commit secrets'))).toBe(true);
     expect(chunks.some(c=>c.text.includes('old command'))).toBe(false);
   });
+
+  it('applies test exclusions only inside the selected root', async () => {
+    const {root, pipeline} = fixture();
+    const project = join(root, 'tests', 'example');
+    mkdirSync(join(project, 'fixtures'), {recursive:true});
+    for (const path of ['main.ts', 'main.spec.ts', 'fixtures/example.ts']) {
+      writeFileSync(join(project, path), 'export const example = 1;');
+    }
+    expect(countProjectFiles(project)).toBe(1);
+    expect(countProjectFiles(project, {includeTests:true})).toBe(3);
+    await pipeline.ingestProject(project);
+    expect(pipeline.getAllChunks().map(c => c.path)).toEqual(['main.ts']);
+  });
+
+  it('keeps watching and indexing project files shadowed by a link in the launch directory', async () => {
+    const {root, project, pipeline, storage} = fixture();
+    const launch = join(root, 'launch');
+    mkdirSync(launch);
+    mkdirSync(join(project, 'src'));
+    symlinkSync(project, join(launch, 'src'), 'junction');
+    const file = join(project, 'src/service.ts');
+    writeFileSync(file, 'export const value = 1;');
+    await pipeline.ingestProject(project);
+    const before = storage.getAllChunks();
+    expect(before).toHaveLength(1);
+
+    // Run the watcher in a separate process so the test runner never changes directory.
+    execFileSync(process.execPath, [
+      '--import', 'tsx', 'tests/fixtures/launch-watcher.mjs', launch, project, join(root, 'index.db'), before[0].id,
+    ], {timeout: 12_000, env: {...process.env, EMBEDDING_PROVIDER: 'deterministic', COMPRESSION_PROVIDER: 'deterministic',
+      RERANKER_PROVIDER: '', SPACEFOLDING_DISABLE_AST_SUBPROCESS: '1'}});
+    expect(storage.getAllChunks().map(c => c.text)).toEqual(['export const value = 2;']);
+  }, 15_000);
 
   it('uses nested gitignore rules, negation and anchored path matching', async () => {
     const {project,pipeline}=fixture();

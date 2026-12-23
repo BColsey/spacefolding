@@ -1118,12 +1118,9 @@ export function walkProjectFiles(
       continue;
     }
 
-    const normalized = normalizePath(fullPath);
     const relativePath = normalizePath(relative(rootDir, fullPath));
     const ext = extname(entry).toLowerCase();
     if (BINARY_EXTENSIONS.has(ext)) continue;
-    if (!options.includeTests && isTestPath(normalized)) continue;
-    if (!options.includeBenchmarks && relativePath.split('/').includes('benchmarks')) continue;
 
     if (isProjectFilePath(relativePath, options)) {
       results.push(fullPath);

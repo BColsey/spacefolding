@@ -7,6 +7,7 @@ import {
   createProjectIgnore,
   DEFAULT_IGNORES,
   loadGitignorePatterns,
+  owningProjectRoot,
   shouldIgnorePath,
   storagePathFor,
 } from '../src/core/watch-paths.js';
@@ -32,6 +33,20 @@ describe('watch-paths constants', () => {
 });
 
 describe('createProjectIgnore', () => {
+  it('keeps siblings outside the project and honors the most specific root', () => {
+    const dir = freshDir('sf-ownership-');
+    const root = join(dir, 'app');
+    const nested = join(root, 'sub');
+    const inside = join(nested, 'index.ts');
+    const sibling = join(dir, 'app2', 'index.ts');
+    const ignored = createProjectIgnore(root);
+    expect(ignored(sibling)).toBe(true);
+    expect(ignored(inside)).toBe(false);
+    expect(owningProjectRoot(sibling, [root, nested])).toBeUndefined();
+    expect(owningProjectRoot(inside, [root, nested])).toBe(nested);
+    expect(storagePathFor(sibling, root)).toBe(sibling.replaceAll('\\', '/'));
+  });
+
   it('excludes benchmark checkouts only when indexing Spacefolding from the root', () => {
     const root = freshDir('sf-corpus-');
     copyFileSync('.gitignore', join(root, '.gitignore'));

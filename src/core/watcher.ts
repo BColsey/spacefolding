@@ -2,7 +2,7 @@ import chokidar, { type FSWatcher } from 'chokidar';
 import { existsSync, lstatSync, readFileSync } from 'node:fs';
 import { basename } from 'node:path';
 import { isProjectFilePath, type PipelineOrchestrator, type ProjectIngestOptions } from '../pipeline/orchestrator.js';
-import { createProjectIgnore, projectRootFor, shouldIgnorePath, storagePathFor } from './watch-paths.js';
+import { createProjectIgnore, matchesDefaultIgnore, projectRootFor, storagePathFor } from './watch-paths.js';
 export { DEFAULT_IGNORES } from './watch-paths.js';
 
 export class FileWatcher {
@@ -85,9 +85,9 @@ export class FileWatcher {
     try {
       const stat = lstatSync(path);
       if (stat.isSymbolicLink()) return true;
-      if (stat.isDirectory()) return path === this.watchPath ? false : shouldIgnorePath(key);
+      if (stat.isDirectory()) return path !== this.watchPath && matchesDefaultIgnore(key);
     } catch { /* deleted path */ }
-    return shouldIgnorePath(key) || (basename(path) !== '.gitignore' && !isProjectFilePath(key, this.options));
+    return matchesDefaultIgnore(key) || (basename(path) !== '.gitignore' && !isProjectFilePath(key, this.options));
   }
 
   private shouldIgnore(filePath: string): boolean {

@@ -1,5 +1,5 @@
 import { existsSync, lstatSync, readFileSync, realpathSync } from 'node:fs';
-import { isAbsolute, join, relative, resolve } from 'node:path';
+import { isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { normalizeContextPath } from './ingester.js';
 
 export const DEFAULT_IGNORES = [
@@ -62,11 +62,22 @@ function applyPatterns(path: string, patterns: readonly string[], isDirectory: b
   return ignored;
 }
 
+/** @internal Match normalized keys without resolving them against the process working directory. */
+export function matchesDefaultIgnore(path: string): boolean {
+  if (path.split('/').some(part => DEFAULT_IGNORES.includes(part))) return true;
+  const lower = path.toLowerCase();
+  return BINARY_EXTENSIONS.some(ext => lower.endsWith(ext));
+}
+
+function outsideRoot(rel: string): boolean {
+  return rel === '..' || rel.startsWith('..' + sep) || isAbsolute(rel);
+}
+
 export function shouldIgnorePath(filePath: string, gitignorePatterns: readonly string[] = []): boolean {
   try { if (lstatSync(filePath).isSymbolicLink()) return true; } catch { /* deleted path */ }
   const path = normalizeContextPath(filePath);
-  if (path.split('/').some(part => DEFAULT_IGNORES.includes(part))) return true;
-  if (BINARY_EXTENSIONS.some(ext => path.toLowerCase().endsWith(ext))) return true;
+  if (matchesDefaultIgnore(path)) return true;
+  if (!gitignorePatterns.length) return false;
   const parts = path.split('/');
   for (let i = 0; i < parts.length; i++) {
     let directory = i < parts.length - 1;
@@ -88,8 +99,9 @@ export function createProjectIgnore(root: string): (path: string) => boolean {
     const path = resolve(filePath);
     const rel = relative(root, path);
     if (rel === '') return false;
-    if (rel === '..' || rel.startsWith('../') || isAbsolute(rel)) return true;
+    if (outsideRoot(rel)) return true;
     const parts = rel.split(/[\\/]/);
+    if (parts.includes('..')) return true;
     let dir = root;
     const rules: Array<{ dir: string; patterns: string[] }> = [];
     for (let i = 0; i < parts.length; i++) {
@@ -101,7 +113,7 @@ export function createProjectIgnore(root: string): (path: string) => boolean {
         if (stat.isSymbolicLink()) return true;
         directory = stat.isDirectory();
       } catch { /* deleted path */ }
-      if (shouldIgnorePath(relative(root, current))) return true;
+      if (matchesDefaultIgnore(parts[i])) return true;
       let ignored = false;
       for (const rule of rules) ignored = applyPatterns(normalizeContextPath(relative(rule.dir, current)), rule.patterns, directory, ignored);
       // An excluded parent cannot be rescued by a nested .gitignore.
@@ -117,13 +129,13 @@ export function owningProjectRoot(filePath: string, roots: readonly string[]): s
   const path = projectRootFor(filePath);
   return roots.filter(root => {
     const rel = relative(root, path);
-    return rel === '' || (rel !== '..' && !rel.startsWith('../') && !isAbsolute(rel));
+    return !outsideRoot(rel);
   }).sort((a, b) => b.length - a.length)[0];
 }
 
 export function storagePathFor(filePath: string, root: string): string {
   const relativePath = relative(resolve(root), resolve(filePath));
-  if (relativePath && relativePath !== '..' && !relativePath.startsWith('../') && !isAbsolute(relativePath)) {
+  if (relativePath && !outsideRoot(relativePath)) {
     return normalizeContextPath(relativePath);
   }
   return normalizeContextPath(filePath);
