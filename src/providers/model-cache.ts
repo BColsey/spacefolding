@@ -49,3 +49,10 @@ export function configureModelCache(env: {
   env.useBrowserCache = false;
   return dir;
 }
+
+/** @internal Load the native inference runtime and create its cache only on first use. */
+export async function loadLocalTransformers() {
+  const runtime = await import('@huggingface/transformers');
+  configureModelCache(runtime.env);
+  return runtime;
+}

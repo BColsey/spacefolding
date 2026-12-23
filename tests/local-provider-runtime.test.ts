@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { setImmediate } from 'node:timers/promises';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { existsSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -142,13 +142,28 @@ describe('local model lifecycle', () => {
 });
 
 describe('local provider cache configuration and finite download cleanup', () => {
-  it.each(['local-embedding', 'local-compression'])('%s configures lookup and download directories together', async (name) => {
-    if (name === 'local-embedding') await import('../src/providers/local-embedding.js');
-    else await import('../src/providers/local-compression.js');
+  it.each(['embedding', 'compression'])('configures both cache directories on first %s use', async (name) => {
+    vi.stubEnv('COMPRESSION_PROVIDER', 'local');
+    const { LocalEmbeddingProvider } = await import('../src/providers/local-embedding.js');
+    const { LocalCompressionProvider } = await import('../src/providers/local-compression.js');
+    const embedder = new LocalEmbeddingProvider();
+    const compressor = new LocalCompressionProvider('fixture/generator');
+    expect(existsSync(join(dir, 'models'))).toBe(false);
+    if (name === 'embedding') await embedder.embed('test');
+    else {
+      transformers.pipe.mockResolvedValueOnce([{ generated_text: 'A summary.' }] as never);
+      await compressor.compress({ text: 'summarize' }, [{
+        id: 'one', text: 'A fact.', type: 'fact', source: 'test', timestamp: 1,
+        tokensEstimate: 3, childrenIds: [], metadata: {},
+      }]);
+    }
+    embedder.close();
+    compressor.close();
     expect(transformers.env).toMatchObject({
       localModelPath: join(dir, 'models'), cacheDir: join(dir, 'models'),
       allowLocalModels: true, useBrowserCache: false,
     });
+    expect(existsSync(join(dir, 'models'))).toBe(true);
   });
 
   it.each([false, true])('downloadModel disposes its verification pipeline (failure=%s)', async (fails) => {
@@ -157,6 +172,7 @@ describe('local provider cache configuration and finite download cleanup', () =>
     const result = downloadModel('fixture/model');
     if (fails) await expect(result).rejects.toThrow('verification failed');
     else await result;
+    expect(transformers.env).toMatchObject({ localModelPath: join(dir, 'models'), cacheDir: join(dir, 'models') });
     expect(transformers.dispose).toHaveBeenCalledTimes(1);
     expect(transformers.pipe).toHaveBeenCalledWith('test', { pooling: 'mean', normalize: true });
   });

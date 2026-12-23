@@ -1,5 +1,6 @@
 import type { RerankerProvider } from '../types/index.js';
 import { DeterministicRerankerProvider } from './deterministic-reranker.js';
+import { loadLocalTransformers } from './model-cache.js';
 import { ModelSession } from './model-session.js';
 
 type CrossEncoder = {
@@ -93,9 +94,7 @@ export class CrossEncoderRerankerProvider implements RerankerProvider {
   }
 
   private async loadEncoder(): Promise<CrossEncoder> {
-    const { AutoTokenizer, AutoModelForSequenceClassification, env } = await import('@huggingface/transformers');
-    const { configureModelCache } = await import('./model-cache.js');
-    configureModelCache(env);
+    const { AutoTokenizer, AutoModelForSequenceClassification } = await loadLocalTransformers();
     const tokenizer = await AutoTokenizer.from_pretrained(this.modelId);
     const model = await AutoModelForSequenceClassification.from_pretrained(this.modelId, {
       dtype: 'fp32',

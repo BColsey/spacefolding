@@ -4,12 +4,8 @@ import type {
   ContextChunk,
   TaskDescription,
 } from '../types/index.js';
-import { env, pipeline } from '@huggingface/transformers';
-import { configureModelCache } from './model-cache.js';
+import { loadLocalTransformers } from './model-cache.js';
 import { ModelSession } from './model-session.js';
-
-// Shared global model cache (see model-cache.ts). Downloads once per machine.
-configureModelCache(env);
 
 const STOP_WORDS = new Set([
   'about', 'after', 'again', 'against', 'along', 'also', 'because', 'before', 'being', 'between',
@@ -56,7 +52,10 @@ export class LocalCompressionProvider implements CompressionProvider {
   private useLocalModel = process.env.COMPRESSION_PROVIDER === 'local';
   private warned = false;
   private readonly session = new ModelSession(
-    () => pipeline('text2text-generation', this.modelId, { dtype: 'fp32' }),
+    async () => {
+      const { pipeline } = await loadLocalTransformers();
+      return pipeline('text2text-generation', this.modelId, { dtype: 'fp32' });
+    },
     pipe => pipe.dispose(),
   );
 

@@ -223,7 +223,8 @@ describe('real finite backfill process', () => {
       '--import', 'tsx', main, '--db', db, 'backfill-embeddings',
     ], {
       timeout: 3_000,
-      env: { ...process.env, PYTHON_PATH: sidecar, COMPRESSION_PROVIDER: 'deterministic' },
+      // This provider never needs a local model cache. A directory below the DB file is unusable.
+      env: { ...process.env, PYTHON_PATH: sidecar, COMPRESSION_PROVIDER: 'deterministic', MODEL_PATH: join(db, 'unused') },
     });
     expect(stdout).toContain('Done: 1 chunks embedded');
   });
