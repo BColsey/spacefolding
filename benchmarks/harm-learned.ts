@@ -31,11 +31,10 @@
  */
 import { readFileSync } from 'node:fs';
 import type { RetrievalStrategy } from '../src/types/index.js';
-import { publishedReranker } from './published-config.js';
+import { runPublishedExperiment } from './published-pipeline.js';
 
 const CORPUS = 'benchmarks/fixtures/self-corpus.json';
 const TASKS = 'benchmarks/dataset-large.json';
-const DB = '/tmp/harm-learned.db';
 const DEPTH = 200;
 const STRATEGIES = ['structural', 'hybrid'] as const;
 // Focus on the confuser types that ACTUALLY move the needle in E1:
@@ -45,27 +44,7 @@ const STRATEGIES = ['structural', 'hybrid'] as const;
 const TYPES = ['structural-only', 'fts-only', 'structural+fts'] as const;
 const TRAIN_FRAC = 0.6;
 
-async function main() {
-  const { SQLiteRepository } = await import('../dist/storage/repository.js');
-  const { estimateTokens } = await import('../dist/providers/token-estimator.js');
-  const { DeterministicCompressionProvider } = await import('../dist/providers/deterministic-compression.js');
-  const { DeterministicEmbeddingProvider } = await import('../dist/providers/deterministic-embedding.js');
-  const { SimpleDependencyAnalyzer } = await import('../dist/providers/dependency-analyzer.js');
-  const { ContextScorer } = await import('../dist/core/scorer.js');
-  const { ContextRouter, DEFAULT_ROUTING_CONFIG } = await import('../dist/core/router.js');
-  const { ContextIngester } = await import('../dist/core/ingester.js');
-  const { PipelineOrchestrator } = await import('../dist/pipeline/orchestrator.js');
-
-  const storage = new SQLiteRepository(DB);
-  const tok = estimateTokens;
-  const emb = new DeterministicEmbeddingProvider();
-  const comp = new DeterministicCompressionProvider();
-  const dep = new SimpleDependencyAnalyzer();
-  const scorer = new ContextScorer(DEFAULT_ROUTING_CONFIG, emb);
-  const router = new ContextRouter(DEFAULT_ROUTING_CONFIG);
-  const ing = new ContextIngester(tok);
-  const pipeline = new PipelineOrchestrator(storage, scorer, router, comp, dep, ing, emb, undefined, publishedReranker());
-
+runPublishedExperiment('harm-learned', async (pipeline, storage) => {
   const corpus: { path: string; content: string }[] =
     (JSON.parse(readFileSync(CORPUS, 'utf8')) as { files: { path: string; content: string }[] }).files;
   for (const f of corpus) await pipeline.ingest('file', f.content, undefined, f.path, undefined);
@@ -585,7 +564,4 @@ async function main() {
       return 'POSITIVE (with a generalization caveat). A learned HP predictor + relevance-lambda*HP rerank DOES beat the relevance-only baseline on held-out TASKS: the hand-designed legitimacy-weighted demotion (penalize candidates whose symbols have zero inbound graph references) is the most robust, working on BOTH strategies. Logistic regression (test AUC 0.78 structural / 0.70 hybrid) confirms a real multi-feature signal. CAVEAT: the train/test split is by TASK, but the confuser GENERATORS (structural-only/fts-only/structural+fts) are identical in train and test, so generalization to NOVEL realistic failure modes is unproven — the constructive policy is promising but still needs validation against realistic-failure labels, not synthetic injection flips.';
     })(),
   }, null, 2));
-  pipeline.close();
-}
-
-main().catch((e) => { console.error('HARM-LEARNED FAILED:', e); process.exit(1); });
+}).catch((e) => { console.error('HARM-LEARNED FAILED:', e); process.exit(1); });

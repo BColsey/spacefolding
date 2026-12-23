@@ -6,8 +6,8 @@
  * existing deterministic harness?
  *
  * Protocol (causal injection, deterministic, offline):
- *  - Ingest the frozen self-corpus (47 files) into a temp DB with the deterministic provider.
- *  - For each of the 250 dataset-large localization tasks, run the structural strategy.
+ *  - Ingest the frozen self-corpus into a private DB with the deterministic provider.
+ *  - For each dataset-large localization task, run the structural strategy.
  *  - On tasks where gold is currently top-1 (CORRECT baseline), inject a CONFUSER chunk
  *    (a .txt chunk stuffed with the task's own query + keywords -> maximally FTS-relevant,
  *     filed under a wrong path, no code structure) and a CONTROL chunk (no keyword overlap).
@@ -18,35 +18,14 @@
  * Run:  npx tsx benchmarks/harm-gate.ts   (deterministic; no GPU/network)
  */
 import { readFileSync } from 'node:fs';
-import { publishedReranker } from './published-config.js';
+import { runPublishedExperiment } from './published-pipeline.js';
 
 const CORPUS = 'benchmarks/fixtures/self-corpus.json';
 const TASKS = 'benchmarks/dataset-large.json';
-const DB = '/tmp/harm-gate.db';
 const STRATEGY = 'structural';
 const DEPTH = 200;
 
-async function main() {
-  const { SQLiteRepository } = await import('../dist/storage/repository.js');
-  const { estimateTokens } = await import('../dist/providers/token-estimator.js');
-  const { DeterministicCompressionProvider } = await import('../dist/providers/deterministic-compression.js');
-  const { DeterministicEmbeddingProvider } = await import('../dist/providers/deterministic-embedding.js');
-  const { SimpleDependencyAnalyzer } = await import('../dist/providers/dependency-analyzer.js');
-  const { ContextScorer } = await import('../dist/core/scorer.js');
-  const { ContextRouter, DEFAULT_ROUTING_CONFIG } = await import('../dist/core/router.js');
-  const { ContextIngester } = await import('../dist/core/ingester.js');
-  const { PipelineOrchestrator } = await import('../dist/pipeline/orchestrator.js');
-
-  const storage = new SQLiteRepository(DB);
-  const tok = estimateTokens;
-  const emb = new DeterministicEmbeddingProvider();
-  const comp = new DeterministicCompressionProvider();
-  const dep = new SimpleDependencyAnalyzer();
-  const scorer = new ContextScorer(DEFAULT_ROUTING_CONFIG, emb);
-  const router = new ContextRouter(DEFAULT_ROUTING_CONFIG);
-  const ing = new ContextIngester(tok);
-  const pipeline = new PipelineOrchestrator(storage, scorer, router, comp, dep, ing, emb, undefined, publishedReranker());
-
+runPublishedExperiment('harm-gate', async (pipeline) => {
   const corpus: { path: string; content: string }[] = (JSON.parse(readFileSync(CORPUS, 'utf8')) as { files: { path: string; content: string }[] }).files;
   for (const f of corpus) await pipeline.ingest('file', f.content, undefined, f.path, undefined);
   process.stderr.write(`ingested ${corpus.length} corpus files\n`);
@@ -141,7 +120,4 @@ async function main() {
     criterion: 'GREEN iff nHit>=20 AND no delete-leak AND bootstrap CI lower bound > 0',
   };
   console.log(JSON.stringify(result, null, 2));
-  pipeline.close();
-}
-
-main().catch((e) => { console.error('GATE FAILED:', e); process.exit(1); });
+}).catch((e) => { console.error('GATE FAILED:', e); process.exit(1); });

@@ -23,14 +23,13 @@
  *
  * Deterministic, offline. Run: npx tsx benchmarks/harm-multilang.ts
  */
-import { readFileSync, readdirSync, statSync } from 'node:fs';
+import { readFileSync, readdirSync, lstatSync } from 'node:fs';
 import { join, basename } from 'node:path';
 import type { RetrievalStrategy } from '../src/types/index.js';
-import { publishedReranker } from './published-config.js';
+import { runPublishedExperiment } from './published-pipeline.js';
 
 const CORPUS_ROOT = 'corpora/typescript/src/compiler';
 const TASK_CAP = 100;
-const DB = '/tmp/harm-multilang.db';
 const DEPTH = 200;
 const STRATEGIES = ['structural', 'hybrid'] as const;
 const TYPES = ['structural-only', 'fts-only', 'structural+fts', 'weak-partial'] as const;
@@ -48,31 +47,11 @@ function pickExportedSymbol(content: string): string | null {
   return null;
 }
 
-async function main() {
-  const { SQLiteRepository } = await import('../dist/storage/repository.js');
-  const { estimateTokens } = await import('../dist/providers/token-estimator.js');
-  const { DeterministicCompressionProvider } = await import('../dist/providers/deterministic-compression.js');
-  const { DeterministicEmbeddingProvider } = await import('../dist/providers/deterministic-embedding.js');
-  const { SimpleDependencyAnalyzer } = await import('../dist/providers/dependency-analyzer.js');
-  const { ContextScorer } = await import('../dist/core/scorer.js');
-  const { ContextRouter, DEFAULT_ROUTING_CONFIG } = await import('../dist/core/router.js');
-  const { ContextIngester } = await import('../dist/core/ingester.js');
-  const { PipelineOrchestrator } = await import('../dist/pipeline/orchestrator.js');
-
-  const storage = new SQLiteRepository(DB);
-  const tok = estimateTokens;
-  const emb = new DeterministicEmbeddingProvider();
-  const comp = new DeterministicCompressionProvider();
-  const dep = new SimpleDependencyAnalyzer();
-  const scorer = new ContextScorer(DEFAULT_ROUTING_CONFIG, emb);
-  const router = new ContextRouter(DEFAULT_ROUTING_CONFIG);
-  const ing = new ContextIngester(tok);
-  const pipeline = new PipelineOrchestrator(storage, scorer, router, comp, dep, ing, emb, undefined, publishedReranker());
-
+runPublishedExperiment('harm-multilang', async (pipeline) => {
   // ---- Deterministic corpus selection: every .ts file under CORPUS_ROOT, sorted ----
   const allFiles = readdirSync(CORPUS_ROOT)
     .filter((f) => f.endsWith('.ts'))
-    .filter((f) => statSync(join(CORPUS_ROOT, f)).isFile())
+    .filter((f) => lstatSync(join(CORPUS_ROOT, f)).isFile())
     .sort(); // deterministic
   const corpus: { path: string; content: string }[] = [];
   for (const f of allFiles) {
@@ -99,8 +78,8 @@ async function main() {
 
   if (corpus.length === 0 || tasks.length === 0) {
     console.error('MULTILANG: no corpus files or tasks — aborting');
-    pipeline.close();
-    process.exit(2);
+    process.exitCode = 2;
+    return;
   }
 
   // ---- Ingest with deterministic provider ----
@@ -198,7 +177,4 @@ async function main() {
     },
     readsAs: 'E1 = which retrieval arm carries harm (structural-symbol vs FTS-prose vs both) on a REAL multi-k-file codebase; compare HP across types within a strategy vs the self-corpus E1 result (structural-only harmed structural ~42.5%; fts-only harmed hybrid ~31.3%).',
   }, null, 2));
-  pipeline.close();
-}
-
-main().catch((e) => { console.error('HARM-MULTILANG FAILED:', e); process.exit(1); });
+}).catch((e) => { console.error('HARM-MULTILANG FAILED:', e); process.exit(1); });

@@ -19,34 +19,21 @@
  *
  * Deterministic, offline. Run: npx tsx benchmarks/harm-realism.ts
  */
-import { readFileSync, readdirSync, statSync } from 'node:fs';
+import { readFileSync, readdirSync, lstatSync } from 'node:fs';
 import { join, extname } from 'node:path';
 import type { RetrievalStrategy } from '../src/types/index.js';
-import { publishedReranker } from './published-config.js';
+import { runPublishedExperiment } from './published-pipeline.js';
 
 const CORPUS = 'benchmarks/fixtures/self-corpus.json';
 const TASKS = 'benchmarks/dataset-large.json';
-const DB = '/tmp/harm-realism.db';
 const DEPTH = 200;
 const STRATEGIES = ['structural', 'hybrid'] as const;
 const MAX_TASKS = 120;          // <= 150 cap
 const CONFUSERS_PER_TASK = 2;    // two distinct real files per task -> more overlap spread
 const MAX_REAL_FILE_BYTES = 4096; // trim huge files
 
-// corpora roots to draw real cross-project confusers from.
-// Corpora live in the MAIN checkout (this is an isolated worktree), so resolve via absolute
-// path; fall back to a relative path if running from the main checkout directly.
-const MAIN_ROOT = '/home/ben/Documents/Projects/spacefolding';
-const resolveCorpus = (rel: string) => {
-  const abs = `${MAIN_ROOT}/${rel}`;
-  try { if (statSync(abs).isDirectory()) return abs; } catch { /* fall through */ }
-  return rel;
-};
-const CORPORA_ROOTS = [
-  resolveCorpus('corpora/typescript'),
-  resolveCorpus('corpora/vscode'),
-  resolveCorpus('corpora/kibana'),
-];
+// Resolve relative to the same checkout as the dataset and frozen corpus.
+const CORPORA_ROOTS = ['corpora/typescript', 'corpora/vscode', 'corpora/kibana'];
 
 /** Walk a corpora root and collect a deterministic sample of real .ts file paths. */
 function collectRealFiles(root: string, limit: number, seedRef: { s: number }): string[] {
@@ -64,7 +51,7 @@ function collectRealFiles(root: string, limit: number, seedRef: { s: number }): 
     for (const name of entries) {
       const full = join(dir, name);
       let st;
-      try { st = statSync(full); } catch { continue; }
+      try { st = lstatSync(full); } catch { continue; }
       if (st.isDirectory()) {
         // prune noisy dirs
         if (/node_modules|\.git|test|tests|__test|fixtures|vendor/.test(full)) continue;
@@ -100,27 +87,7 @@ function overlapScore(taskText: string, keywords: string[], fileText: string): {
   return { kwHits, wordHits, total: kwHits * 3 + wordHits }; // weight keyword hits more (they are identifiers)
 }
 
-async function main() {
-  const { SQLiteRepository } = await import('../dist/storage/repository.js');
-  const { estimateTokens } = await import('../dist/providers/token-estimator.js');
-  const { DeterministicCompressionProvider } = await import('../dist/providers/deterministic-compression.js');
-  const { DeterministicEmbeddingProvider } = await import('../dist/providers/deterministic-embedding.js');
-  const { SimpleDependencyAnalyzer } = await import('../dist/providers/dependency-analyzer.js');
-  const { ContextScorer } = await import('../dist/core/scorer.js');
-  const { ContextRouter, DEFAULT_ROUTING_CONFIG } = await import('../dist/core/router.js');
-  const { ContextIngester } = await import('../dist/core/ingester.js');
-  const { PipelineOrchestrator } = await import('../dist/pipeline/orchestrator.js');
-
-  const storage = new SQLiteRepository(DB);
-  const tok = estimateTokens;
-  const emb = new DeterministicEmbeddingProvider();
-  const comp = new DeterministicCompressionProvider();
-  const dep = new SimpleDependencyAnalyzer();
-  const scorer = new ContextScorer(DEFAULT_ROUTING_CONFIG, emb);
-  const router = new ContextRouter(DEFAULT_ROUTING_CONFIG);
-  const ing = new ContextIngester(tok);
-  const pipeline = new PipelineOrchestrator(storage, scorer, router, comp, dep, ing, emb, undefined, publishedReranker());
-
+runPublishedExperiment('harm-realism', async (pipeline) => {
   // --- ingest self-corpus (the index under test) ---
   const corpus: { path: string; content: string }[] =
     (JSON.parse(readFileSync(CORPUS, 'utf8')) as { files: { path: string; content: string }[] }).files;
@@ -142,6 +109,7 @@ async function main() {
     process.stderr.write(`  ${root}: collected ${got.length} real .ts files\n`);
   }
   process.stderr.write(`real confuser pool: ${realPool.length} files\n`);
+  if (!realPool.length) throw new Error('No eligible TypeScript files found under ' + CORPORA_ROOTS.join(', '));
   // pre-load contents (trim once)
   const realContents: { path: string; content: string }[] = realPool.map((p) => {
     let content = '';
@@ -266,7 +234,4 @@ async function main() {
     'If overall HP is significant -> ecological validity CONFIRMED; if ~0 -> the phenomenon may be a synthetic artifact.';
 
   console.log(JSON.stringify(result, null, 2));
-  pipeline.close();
-}
-
-main().catch((e) => { console.error('HARM-REALISM FAILED:', e); process.exit(1); });
+}).catch((e) => { console.error('HARM-REALISM FAILED:', e); process.exit(1); });

@@ -14,32 +14,16 @@
  */
 import { readFileSync } from 'node:fs';
 import type { RetrievalStrategy } from '../src/types/index.js';
-import { publishedReranker } from './published-config.js';
+import { runPublishedExperiment } from './published-pipeline.js';
 
 const CORPUS = 'benchmarks/fixtures/self-corpus.json';
 const TASKS = 'benchmarks/dataset-large.json';
-const DB = '/tmp/harm-policy.db';
 const DEPTH = 200;
 const STRATEGIES = ['structural', 'hybrid'] as const;
 const TYPES = ['structural-only', 'fts-only', 'structural+fts', 'weak-partial', 'adversarial-poison'] as const;
 const ARMS = ['structural', 'vector', 'fts'] as const;
 
-async function main() {
-  const { SQLiteRepository } = await import('../dist/storage/repository.js');
-  const { estimateTokens } = await import('../dist/providers/token-estimator.js');
-  const { DeterministicCompressionProvider } = await import('../dist/providers/deterministic-compression.js');
-  const { DeterministicEmbeddingProvider } = await import('../dist/providers/deterministic-embedding.js');
-  const { SimpleDependencyAnalyzer } = await import('../dist/providers/dependency-analyzer.js');
-  const { ContextScorer } = await import('../dist/core/scorer.js');
-  const { ContextRouter, DEFAULT_ROUTING_CONFIG } = await import('../dist/core/router.js');
-  const { ContextIngester } = await import('../dist/core/ingester.js');
-  const { PipelineOrchestrator } = await import('../dist/pipeline/orchestrator.js');
-
-  const storage = new SQLiteRepository(DB);
-  const tok = estimateTokens;
-  const emb = new DeterministicEmbeddingProvider();
-  const pipeline = new PipelineOrchestrator(storage, new ContextScorer(DEFAULT_ROUTING_CONFIG, emb), new ContextRouter(DEFAULT_ROUTING_CONFIG), new DeterministicCompressionProvider(), new SimpleDependencyAnalyzer(), new ContextIngester(tok), emb, undefined, publishedReranker());
-
+runPublishedExperiment('harm-policy', async (pipeline) => {
   const corpus: { path: string; content: string }[] = (JSON.parse(readFileSync(CORPUS, 'utf8')) as { files: { path: string; content: string }[] }).files;
   for (const f of corpus) await pipeline.ingest('file', f.content, undefined, f.path, undefined);
   process.stderr.write(`ingested ${corpus.length} corpus files\n`);
@@ -135,7 +119,4 @@ async function main() {
   }
   out.note = 'Policy = multi-arm corroboration priority (rank by #active arms desc, then score). Non-invasive offline rerank of the same candidate set. cleanRecallCost = how often the policy moves gold OFF top-1 with no confuser (the price of defense).';
   console.log(JSON.stringify(out, null, 2));
-  pipeline.close();
-}
-
-main().catch((e) => { console.error('HARM-POLICY FAILED:', e); process.exit(1); });
+}).catch((e) => { console.error('HARM-POLICY FAILED:', e); process.exit(1); });

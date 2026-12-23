@@ -13,38 +13,22 @@
  */
 import { readFileSync } from 'node:fs';
 import type { RetrievalStrategy } from '../src/types/index.js';
-import { publishedReranker } from './published-config.js';
+import { runPublishedExperiment } from './published-pipeline.js';
 
 const CORPUS = 'benchmarks/fixtures/self-corpus.json';
 const TASKS = 'benchmarks/dataset-large.json';
-const DB = '/tmp/legitimacy-eval.db';
 const DEPTH = 200;
 const STRATEGIES = ['structural', 'hybrid'] as const;
 const LAMBDAS = [0.001, 0.005, 0.01, 0.05];
 
-async function main() {
-  const { SQLiteRepository } = await import('../dist/storage/repository.js');
-  const { estimateTokens } = await import('../dist/providers/token-estimator.js');
-  const { DeterministicCompressionProvider } = await import('../dist/providers/deterministic-compression.js');
-  const { DeterministicEmbeddingProvider } = await import('../dist/providers/deterministic-embedding.js');
-  const { SimpleDependencyAnalyzer } = await import('../dist/providers/dependency-analyzer.js');
-  const { ContextScorer } = await import('../dist/core/scorer.js');
-  const { ContextRouter, DEFAULT_ROUTING_CONFIG } = await import('../dist/core/router.js');
-  const { ContextIngester } = await import('../dist/core/ingester.js');
-  const { PipelineOrchestrator } = await import('../dist/pipeline/orchestrator.js');
-
-  const storage = new SQLiteRepository(DB);
-  const tok = estimateTokens;
-  const emb = new DeterministicEmbeddingProvider();
-  const pipeline = new PipelineOrchestrator(storage, new ContextScorer(DEFAULT_ROUTING_CONFIG, emb), new ContextRouter(DEFAULT_ROUTING_CONFIG), new DeterministicCompressionProvider(), new SimpleDependencyAnalyzer(), new ContextIngester(tok), emb, undefined, publishedReranker());
-
+runPublishedExperiment('legitimacy-eval', async (pipeline, storage) => {
   const corpus: { path: string; content: string }[] = (JSON.parse(readFileSync(CORPUS, 'utf8')) as { files: { path: string; content: string }[] }).files;
   for (const f of corpus) await pipeline.ingest('file', f.content, undefined, f.path, undefined);
   process.stderr.write(`ingested ${corpus.length} corpus files\n`);
 
   // ---- graph legitimacy (copied from harm-learned.ts) ----
-  const allSyms = (storage as any).getAllCodeSymbols();
-  const allRefs = (storage as any).getAllCodeReferences();
+  const allSyms = storage.getAllCodeSymbols();
+  const allRefs = storage.getAllCodeReferences();
   const exportedByChunk = new Map<string, Set<string>>();
   for (const s of allSyms) if (s.isExported) {
     let set = exportedByChunk.get(s.chunkId); if (!set) { set = new Set(); exportedByChunk.set(s.chunkId, set); }
@@ -113,7 +97,4 @@ async function main() {
     };
   }
   console.log(JSON.stringify(out, null, 2));
-  pipeline.close();
-}
-
-main().catch((e) => { console.error('LEGITIMACY-EVAL FAILED:', e); process.exit(1); });
+}).catch((e) => { console.error('LEGITIMACY-EVAL FAILED:', e); process.exit(1); });
