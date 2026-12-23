@@ -1,8 +1,10 @@
 import chokidar, { type FSWatcher } from 'chokidar';
-import { existsSync, lstatSync, readFileSync } from 'node:fs';
+import { lstatSync } from 'node:fs';
 import { basename, relative } from 'node:path';
 import { isProjectFilePath, type PipelineOrchestrator, type ProjectIngestOptions } from '../pipeline/orchestrator.js';
-import { createProjectIgnore, hasLiteralBackslash, matchesDefaultIgnore, projectRootFor, storagePathFor } from './watch-paths.js';
+import {
+  createProjectIgnore, hasLiteralBackslash, matchesDefaultIgnore, projectRootFor, readTextFileForIngest, storagePathFor,
+} from './watch-paths.js';
 export { DEFAULT_IGNORES } from './watch-paths.js';
 
 export class FileWatcher {
@@ -75,8 +77,9 @@ export class FileWatcher {
 
   private async ingestFile(filePath: string, event: 'add' | 'change'): Promise<void> {
     if (basename(filePath) === '.gitignore') { await this.pipeline.ingestProject(this.watchPath, this.options); return; }
-    if (!existsSync(filePath) || this.shouldIgnore(filePath)) return;
-    const content = readFileSync(filePath, 'utf-8');
+    if (this.shouldIgnore(filePath)) return;
+    const content = readTextFileForIngest(filePath);
+    if (content === null) return;
     const result = await this.pipeline.reingestFile(this.storagePathFor(filePath), content, undefined, undefined, this.watchPath);
     process.stderr.write(`Watched ${event}: ${filePath} (${result.reusedChunks} reused, ${result.createdChunks} created, ${result.deletedChunks} deleted)\n`);
   }

@@ -17,6 +17,12 @@ All notable changes to Spacefolding are documented here. This project adheres to
   project. A matching symlink in the launch directory no longer hides a
   file. Scans reuse compiled ignore rules and distinguish `**.ts` from
   `**/*.ts`. They skip special files and recheck paths before reading.
+- Git ignore rules now handle bracket expressions and escaped spaces.
+  An unreadable rule file skips its directory and defers cleanup until
+  the next complete scan. Direct CLI ingestion also skips named pipes.
+- POSIX filenames containing literal backslashes could overwrite a nested
+  file's index entry. Scans, watchers and edit hooks now exclude ambiguous
+  names. [Rename affected files and rescan](docs/configuration.md#index-ownership-and-rebuilding).
 - The optional [Tree-sitter extractor](docs/configuration.md) uses installed
   grammars without fetching them. Consecutive parses can share a Python
   interpreter. A missing grammar falls back for that language.

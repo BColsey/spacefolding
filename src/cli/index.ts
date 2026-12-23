@@ -7,7 +7,9 @@ import { ContextScorer } from '../core/scorer.js';
 import { ContextRouter, DEFAULT_ROUTING_CONFIG } from '../core/router.js';
 import { ContextIngester } from '../core/ingester.js';
 import { FileWatcher } from '../core/watcher.js';
-import { hasLiteralBackslash, owningProjectRoot, projectRootFor, storagePathFor } from '../core/watch-paths.js';
+import {
+  hasLiteralBackslash, owningProjectRoot, projectRootFor, readTextFileForIngest, storagePathFor,
+} from '../core/watch-paths.js';
 import { estimateTokens } from '../providers/token-estimator.js';
 import { DeterministicEmbeddingProvider } from '../providers/deterministic-embedding.js';
 import { DeterministicCompressionProvider } from '../providers/deterministic-compression.js';
@@ -405,12 +407,17 @@ export function buildCLI(): Command {
             )
           );
         } else {
+          if (!stat.isFile()) {
+            console.log(chalk.yellow(`Skipped non-regular file ${inputPath}`));
+            return;
+          }
           const path = projectRootFor(inputPath);
           if (hasLiteralBackslash(relative(root, path))) {
             console.log(chalk.yellow(`Skipped ambiguous file name ${inputPath}`));
             return;
           }
-          const content = readFileSync(inputPath, 'utf-8');
+          const content = readTextFileForIngest(inputPath);
+          if (content === null) throw new Error(`Cannot safely read ${inputPath}. Check the path and its permissions.`);
           const result = await pipeline.reingestFile(storagePathFor(path, root), content, opts.type, undefined, root);
           console.log(chalk.green('✓'), result.chunks[0]?.slice(0, 8), inputPath, `(${result.totalChunks} chunks)`);
         }

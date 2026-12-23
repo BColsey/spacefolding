@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { join } from 'node:path';
-import { createPipeline } from '../../src/cli/index.ts';
+import { buildCLI, createPipeline } from '../../src/cli/index.ts';
 import { createProjectIgnore, shouldIgnorePath } from '../../src/core/watch-paths.ts';
 
 const root = process.argv[2];
@@ -21,3 +21,5 @@ for (const method of ['ingestProject', 'ingestDirectory']) {
     pipeline.close();
   }
 }
+process.env.SF_INGEST_ROOTS = root;
+await buildCLI().parseAsync(['node', 'spacefolding', '--db', ':memory:', 'ingest', pipe]);

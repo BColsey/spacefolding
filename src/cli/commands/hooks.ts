@@ -1,4 +1,4 @@
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync } from 'node:fs';
 import { isAbsolute, resolve } from 'node:path';
 import { isProjectFilePath } from '../../pipeline/orchestrator.js';
 import type { PipelineOrchestrator } from '../../pipeline/orchestrator.js';
@@ -9,6 +9,7 @@ import {
   createProjectIgnore,
   hasLiteralBackslash,
   projectRootFor,
+  readTextFileForIngest,
 } from '../../core/watch-paths.js';
 
 /**
@@ -149,13 +150,7 @@ export function createDefaultHookDeps(): HookDeps {
       return Buffer.concat(chunks).toString('utf-8');
     },
     logError: (message) => process.stderr.write(`${message}\n`),
-    readFileText: (absPath) => {
-      try {
-        return readFileSync(absPath, 'utf-8');
-      } catch {
-        return null;
-      }
-    },
+    readFileText: readTextFileForIngest,
     exists: (absPath) => {
       try {
         return existsSync(absPath);
