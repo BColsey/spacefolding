@@ -1,0 +1,37 @@
+import { spawnSync } from 'node:child_process';
+import { describe, expect, it } from 'vitest';
+import { referenceDefinitions } from '../benchmarks/definition-coverage.js';
+
+describe('definition coverage references', () => {
+  it('counts implementations across files before filtering on their size', () => {
+    const method = `load<T>(value: T) {\n    // ${'x'.repeat(1100)}\n    return value;\n  }`;
+    const files = new Map([
+      ['a.ts', `class Current {\n  ${method}\n}\nclass Other { ${method.replace('load', 'read')} }`],
+      ['b.ts', 'function load() {}\ninterface Parser { read(): string; }'],
+    ]);
+    expect(referenceDefinitions(files, 'typescript')).toEqual([
+      { name: 'read', path: 'a.ts', line: 7, body: method.replace('load', 'read') },
+    ]);
+  });
+
+  it('uses inclusive cutoffs and the complete declaration without neighboring comments', () => {
+    const fn = (name: string, size: number) => `function ${name}() {`.padEnd(size - 1) + '}';
+    const lo = fn('lower', 1021);
+    const hi = fn('upper', 4096);
+    const text = [fn('short', 1020), '// notes', lo, hi, fn('long', 4097)].join('\n');
+    expect(referenceDefinitions(new Map([['a.ts', text]]), 'typescript')).toEqual([
+      { name: 'lower', path: 'a.ts', line: 3, body: lo },
+      { name: 'upper', path: 'a.ts', line: 4, body: hi },
+    ]);
+  });
+
+  it.runIf(spawnSync('python3', ['-I', '-c', 'import ast; ast.get_source_segment']).status === 0)(
+    'reads an indented async Python method without importing the module', () => {
+      const body = `async def run(self):\n        return '${'é'.repeat(1050)}'`;
+      const source = `raise RuntimeError('must never run')\nclass Test:\n    ${body}\npass\n`;
+      expect(referenceDefinitions(new Map([['a.py', source]]), 'python')).toEqual([
+        { name: 'run', path: 'a.py', line: 3, body },
+      ]);
+    },
+  );
+});

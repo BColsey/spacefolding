@@ -66,12 +66,17 @@ function git(cwd: string, args: string[], input?: string): Buffer {
 
 const utf8 = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true });
 
+export function sourceTree(repo: string, base: string, prefix?: string, sizes = false): string[] {
+  if (!/^[a-f0-9]{40}$/.test(base)) throw new Error('Expected a full base commit ID');
+  const args = ['ls-tree', sizes ? '-rlz' : '-rz', base, '--', ...(prefix ? [prefix] : [])];
+  return utf8.decode(git(repo, args)).split('\0');
+}
+
 // Read regular source blobs by object ID. Never follow paths from a task or
 // inspect the live working tree, test files, fix history or benchmark artifacts.
 export function baseSources(base: string, cache: Map<string, string>, repo: string, project?: Project): Map<string, string> {
-  if (!/^[a-f0-9]{40}$/.test(base)) throw new Error('Expected a full base commit ID');
   const objects = new Map<string, string>();
-  const entries = utf8.decode(git(repo, ['ls-tree', '-rz', base, '--', ...(project ? [] : ['src'])])).split('\0');
+  const entries = sourceTree(repo, base, project ? undefined : 'src');
   for (const entry of entries) {
     if (!entry || !inScope(entry.slice(entry.indexOf('\t') + 1), project)) continue;
     const match = /^100(?:644|755) blob ([a-f0-9]{40})\t(.+)$/.exec(entry);
@@ -79,6 +84,10 @@ export function baseSources(base: string, cache: Map<string, string>, repo: stri
     objects.set(match[2], match[1]);
   }
   if (!objects.size) throw new Error(`No calibration sources at ${base}`);
+  return sourceBlobs(repo, objects, cache);
+}
+
+export function sourceBlobs(repo: string, objects: Map<string, string>, cache = new Map<string, string>()) {
   const missing = [...new Set(objects.values())].filter(oid => !cache.has(oid));
   if (missing.length) {
     // One process per revision. Git reports sizes in bytes, including for
