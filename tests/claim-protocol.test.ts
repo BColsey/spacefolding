@@ -126,6 +126,20 @@ describe('claim protocol', () => {
     expect(reportCommands.join('\n')).not.toContain('/tmp/spacefolding-reranker-control-tasks.json');
   });
 
+  it('keeps the oracle and candidate on the same query treatment and window', () => {
+    const manifest = loadClaimManifest('benchmarks/claims/reranker-reliability.json');
+    const commands = new Map(manifest.commands.map(row => [row.name, row.command]));
+    expect(manifest.positiveControl.command).toBe([
+      'baseline-structural-plain-control', 'oracle-reranker-control', 'paired-control-report',
+    ].map(name => commands.get(name)).join(' && '));
+    for (const command of [...commands.values(), manifest.realismGate.command]) {
+      if (!command.includes('benchmarks/evaluate.ts')) continue;
+      expect(command).toContain('--symbol-removed');
+      expect(command).toContain('BENCH_RERANK_CANDIDATE_WINDOW=20 ');
+      if (command.includes('structural-rerank-cross-encoder')) expect(command).toContain('BENCH_RERANKER_MODEL:?');
+    }
+  });
+
   it('rejects manifests without the mandatory realism-gate spine', () => {
     const manifest = validManifest() as unknown as Record<string, unknown>;
     manifest.positiveControl = {};

@@ -3,16 +3,23 @@
   "id": "2026-06-reranker-reliability",
   "title": "Cross-Encoder Rerankers Reliably Improve Code Localization",
   "status": "candidate",
-  "claim": "Off-the-shelf cross-encoder rerankers, applied as a post-retrieval rerank over a clean structural-retrieval candidate set, reliably improve repository-level code localization for coding-agent context retrieval. This tests the reranker's marginal effect on a no-rerank structural base; it is NOT a test of the shipped in-pipeline fusion rerank.",
-  "scope": "File-localization and tokens-to-first-correct-file on commit-derived code tasks, measured as a post-retrieval cross-encoder rerank over the top-20 structural candidates. The baseline is structural retrieval WITHOUT any reranker (reranker=null) — deliberately not the shipped 'structural' default, which fuses a deterministic reranker in-pipeline via HybridRetriever. This claim does not assert end-to-end edit success.",
+  "claim": "A fixed off-the-shelf cross-encoder reliably improves repository-level file localization when it reorders the first 20 chunks from structural retrieval. The comparison isolates the post-retrieval change in order.",
+  "scope": "Evaluate file localization and tokens to the first correct file on commit-derived tasks. Both arms disable in-pipeline reranking, as in the current default. The candidate only permutes the leading 20 chunks. Patches, execution success and in-pipeline fusion are outside this comparison. Choose and pin the same model and runtime for every regime before preregistration.",
   "priorArt": [
     {
-      "title": "CORE-Bench / code retrieval benchmark work",
-      "note": "Current code-retrieval work increasingly evaluates retrieval plus reranking; use the formal candidate-discovery pass to replace this placeholder with exact primary citations."
+      "title": "SweRank: Software Issue Localization with Code Ranking",
+      "url": "https://arxiv.org/abs/2505.07849",
+      "note": "SweRank trains for issue localization with a retriever and reranker. Holding the candidate list fixed isolates what an off-the-shelf reranker adds here."
     },
     {
-      "title": "General RAG reranker practice",
-      "note": "Engineering practice commonly treats cross-encoder reranking as a quality upgrade; this manifest tests whether that assumption survives realistic code-localization tasks."
+      "title": "SweRank+: Multilingual, Multi-Turn Code Ranking for Software Issue Localization",
+      "url": "https://arxiv.org/abs/2512.20482",
+      "note": "Multilingual listwise reranking and iterative search can change which code a system sees. This single-pass test fixes the candidate set and reports each repository separately."
+    },
+    {
+      "title": "What File-Level Hits Hide in Bug Localization: Paths, Functions, and Repair",
+      "url": "https://arxiv.org/abs/2611.38872",
+      "note": "Path perturbations expose how a file-level hit can depend on a displayed name. Keep file ranking, source coverage and executable repair as separate outcomes."
     }
   ],
   "metrics": [
@@ -23,13 +30,13 @@
     "tokensToFirstHit"
   ],
   "positiveControl": {
-    "hypothesis": "An oracle reranker that promotes known relevant files already present in the top-20 candidate window improves both Hits@1 and tokens-to-first-correct-file (its Hits@1 ceiling = base recall@20), proving the harness can detect a reranking effect on the REAL tasks being claimed about — not a hand-crafted easy set.",
-    "command": "npx tsx benchmarks/evaluate.ts --dataset /tmp/spacefolding-reranker-tasks.json --corpus /path/to/corpus --strategy structural-plain --symbol-removed --json > /tmp/spacefolding-reranker-control-plain.json && npx tsx benchmarks/evaluate.ts --dataset /tmp/spacefolding-reranker-tasks.json --corpus /path/to/corpus --strategy structural-rerank-oracle --symbol-removed --json > /tmp/spacefolding-reranker-control-oracle.json && npx tsx benchmarks/reranker-claim-report.ts --baseline /tmp/spacefolding-reranker-control-plain.json --candidate /tmp/spacefolding-reranker-control-oracle.json --manifest benchmarks/claims/reranker-reliability.json --require-confirm --json > /tmp/spacefolding-reranker-control-report.json",
-    "passCriterion": "The paired control report is valid, oracle reranking improves both Hits@1 and tokens-to-first-correct-file with the paired CI excluding zero, and Recall@10 does not regress on the same tasks. A near-zero oracle gain is informative about base-retrieval rank distribution, not a harness failure."
+    "hypothesis": "Stably moving relevant chunks to the front of the same 20-chunk window improves Hits@1 and estimated tokens to the first relevant file. The oracle Hits@1 ceiling is the fraction of tasks with at least one relevant chunk in that window. Recall@20 counts distinct relevant files and can differ.",
+    "command": "BENCH_RERANK_CANDIDATE_WINDOW=20 npx tsx benchmarks/evaluate.ts --dataset /tmp/spacefolding-reranker-tasks.json --corpus /path/to/corpus --strategy structural-plain --symbol-removed --json > /tmp/spacefolding-reranker-control-plain.json && BENCH_RERANK_CANDIDATE_WINDOW=20 npx tsx benchmarks/evaluate.ts --dataset /tmp/spacefolding-reranker-tasks.json --corpus /path/to/corpus --strategy structural-rerank-oracle --symbol-removed --json > /tmp/spacefolding-reranker-control-oracle.json && npx tsx benchmarks/reranker-claim-report.ts --baseline /tmp/spacefolding-reranker-control-plain.json --candidate /tmp/spacefolding-reranker-control-oracle.json --manifest benchmarks/claims/reranker-reliability.json --require-confirm --json > /tmp/spacefolding-reranker-control-report.json",
+    "passCriterion": "Require the paired criteria on the same tasks and query variant as the measured arm. If the oracle lacks headroom to meet them, report the window coverage and hold the experiment."
   },
   "realismGate": {
-    "regime": "Commit-derived django, typescript, and rust tasks with symbol-removed ablations and at least one large-corpus scale case.",
-    "command": "npx tsx benchmarks/evaluate.ts --dataset /tmp/spacefolding-reranker-tasks.json --corpus /path/to/corpus --strategy structural-rerank-cross-encoder --symbol-removed --json > /tmp/spacefolding-reranker-realism.json",
+    "regime": "Commit-derived Django, TypeScript and Rust tasks with symbol-removed variants plus a large-corpus scale case. Treat commands as templates. Repeat each control and comparison on the same task and corpus snapshot, retaining separate outputs per regime and query treatment.",
+    "command": "BENCH_RERANKER_MODEL=\"${BENCH_RERANKER_MODEL:?Set the pinned model ID}\" BENCH_RERANK_CANDIDATE_WINDOW=20 npx tsx benchmarks/evaluate.ts --dataset /tmp/spacefolding-reranker-tasks.json --corpus /path/to/corpus --strategy structural-rerank-cross-encoder --symbol-removed --json > /tmp/spacefolding-reranker-realism.json",
     "passCriterion": "Cross-encoder reranking improves both Hits@1 and tokens-to-first-correct-file with the paired CI excluding zero, without a paired-CI Recall@10 regression, in the declared regimes."
   },
   "killCriterion": "Debunk the reliability claim if, in ANY declared regime (django/typescript/rust and the scale case), cross-encoder reranking fails to improve either required improvement metric (Hits@1 and tokens-to-first-correct-file) with the paired CI excluding zero, OR regresses Recall@10 with the paired CI excluding zero. The verdict is machine-evaluated from claimCriteria via the paired claim report; perRegimeAggregation 'all' means every regime must confirm.",
@@ -81,27 +88,27 @@
     },
     {
       "name": "baseline-structural-plain",
-      "command": "npx tsx benchmarks/evaluate.ts --dataset /tmp/spacefolding-reranker-tasks.json --corpus /path/to/corpus --strategy structural-plain --symbol-removed --json > /tmp/spacefolding-reranker-structural-plain.json",
+      "command": "BENCH_RERANK_CANDIDATE_WINDOW=20 npx tsx benchmarks/evaluate.ts --dataset /tmp/spacefolding-reranker-tasks.json --corpus /path/to/corpus --strategy structural-plain --symbol-removed --json > /tmp/spacefolding-reranker-structural-plain.json",
       "expectedOutput": "/tmp/spacefolding-reranker-structural-plain.json"
     },
     {
       "name": "deterministic-reranker",
-      "command": "npx tsx benchmarks/evaluate.ts --dataset /tmp/spacefolding-reranker-tasks.json --corpus /path/to/corpus --strategy structural-rerank-deterministic --symbol-removed --json > /tmp/spacefolding-reranker-deterministic.json",
+      "command": "BENCH_RERANK_CANDIDATE_WINDOW=20 npx tsx benchmarks/evaluate.ts --dataset /tmp/spacefolding-reranker-tasks.json --corpus /path/to/corpus --strategy structural-rerank-deterministic --symbol-removed --json > /tmp/spacefolding-reranker-deterministic.json",
       "expectedOutput": "/tmp/spacefolding-reranker-deterministic.json"
     },
     {
       "name": "cross-encoder-reranker",
-      "command": "npx tsx benchmarks/evaluate.ts --dataset /tmp/spacefolding-reranker-tasks.json --corpus /path/to/corpus --strategy structural-rerank-cross-encoder --symbol-removed --json > /tmp/spacefolding-reranker-cross-encoder.json",
+      "command": "BENCH_RERANKER_MODEL=\"${BENCH_RERANKER_MODEL:?Set the pinned model ID}\" BENCH_RERANK_CANDIDATE_WINDOW=20 npx tsx benchmarks/evaluate.ts --dataset /tmp/spacefolding-reranker-tasks.json --corpus /path/to/corpus --strategy structural-rerank-cross-encoder --symbol-removed --json > /tmp/spacefolding-reranker-cross-encoder.json",
       "expectedOutput": "/tmp/spacefolding-reranker-cross-encoder.json"
     },
     {
       "name": "baseline-structural-plain-control",
-      "command": "npx tsx benchmarks/evaluate.ts --dataset /tmp/spacefolding-reranker-tasks.json --corpus /path/to/corpus --strategy structural-plain --json > /tmp/spacefolding-reranker-control-plain.json",
+      "command": "BENCH_RERANK_CANDIDATE_WINDOW=20 npx tsx benchmarks/evaluate.ts --dataset /tmp/spacefolding-reranker-tasks.json --corpus /path/to/corpus --strategy structural-plain --symbol-removed --json > /tmp/spacefolding-reranker-control-plain.json",
       "expectedOutput": "/tmp/spacefolding-reranker-control-plain.json"
     },
     {
       "name": "oracle-reranker-control",
-      "command": "npx tsx benchmarks/evaluate.ts --dataset /tmp/spacefolding-reranker-tasks.json --corpus /path/to/corpus --strategy structural-rerank-oracle --json > /tmp/spacefolding-reranker-control-oracle.json",
+      "command": "BENCH_RERANK_CANDIDATE_WINDOW=20 npx tsx benchmarks/evaluate.ts --dataset /tmp/spacefolding-reranker-tasks.json --corpus /path/to/corpus --strategy structural-rerank-oracle --symbol-removed --json > /tmp/spacefolding-reranker-control-oracle.json",
       "expectedOutput": "/tmp/spacefolding-reranker-control-oracle.json"
     },
     {
@@ -116,12 +123,12 @@
     },
     {
       "name": "baseline-structural-plain-scale",
-      "command": "npx tsx benchmarks/evaluate.ts --dataset /tmp/spacefolding-reranker-scale.json --corpus /path/to/large/corpus --strategy structural-plain --symbol-removed --json > /tmp/spacefolding-reranker-scale-plain.json",
+      "command": "BENCH_RERANK_CANDIDATE_WINDOW=20 npx tsx benchmarks/evaluate.ts --dataset /tmp/spacefolding-reranker-scale.json --corpus /path/to/large/corpus --strategy structural-plain --symbol-removed --json > /tmp/spacefolding-reranker-scale-plain.json",
       "expectedOutput": "/tmp/spacefolding-reranker-scale-plain.json"
     },
     {
       "name": "cross-encoder-reranker-scale",
-      "command": "npx tsx benchmarks/evaluate.ts --dataset /tmp/spacefolding-reranker-scale.json --corpus /path/to/large/corpus --strategy structural-rerank-cross-encoder --symbol-removed --json > /tmp/spacefolding-reranker-scale-cross-encoder.json",
+      "command": "BENCH_RERANKER_MODEL=\"${BENCH_RERANKER_MODEL:?Set the pinned model ID}\" BENCH_RERANK_CANDIDATE_WINDOW=20 npx tsx benchmarks/evaluate.ts --dataset /tmp/spacefolding-reranker-scale.json --corpus /path/to/large/corpus --strategy structural-rerank-cross-encoder --symbol-removed --json > /tmp/spacefolding-reranker-scale-cross-encoder.json",
       "expectedOutput": "/tmp/spacefolding-reranker-scale-cross-encoder.json"
     },
     {
@@ -184,6 +191,6 @@
   ],
   "verdict": {
     "outcome": "pending",
-    "summary": "Candidate selected as paper #2. No claim has been run or accepted yet."
+    "summary": "The proposed multi-repository experiment remains unregistered and unrun. Local diagnostic checks do not decide this claim."
   }
 }

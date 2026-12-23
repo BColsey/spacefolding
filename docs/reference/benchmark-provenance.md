@@ -17,6 +17,7 @@ preregistration are separate checks.
 - [Manifest v2](#manifest-v2)
 - [Cache eligibility](#cache-eligibility)
 - [Runtime observations](#runtime-observations)
+- [Reranker comparisons](#reranker-comparisons)
 - [Compression decision specification](#compression-decision-specification)
 - [Decision and exit codes](#decision-and-exit-codes)
 - [Historical replay](#historical-replay)
@@ -88,6 +89,34 @@ For the new decision gate, observed metadata must match the pinned strategy;
 requested learned reranking must not silently fall back. Vector-requesting
 strategies require successful compatible query embeddings and vector
 participation for each task. Missing observations fail closed.
+
+## Reranker comparisons
+
+The [paired reporter](../../benchmarks/reranker-claim-report.ts)
+compares one `structural-plain` run with one post-retrieval reranker.
+It checks v2 identities, query treatment, task and label agreement, strategy
+configuration, compatible runtime artifacts and actual vector participation
+for learned embeddings. The deterministic structural baseline skips query
+embedding. The learned reranker must cover every candidate without fallback.
+
+Each explicit arm records `details.rerankTrace`. The ordered input includes
+the file path, estimated token count and SHA-256 of each chunk's text.
+The output lists positions in that input. Both arms must start with
+identical lists, and only the prefix can move. Replay recomputes file ranks
+after collapsing repeated paths. Token cost includes every chunk through
+the first hit, including repeat visits to a file.
+
+`evidence.oracleHitsAt1` is the fraction of tasks with any relevant chunk in
+the window. For example, a task with two relevant files and just one returned
+can score 1 on the oracle and 0.5 on recall. The window counts chunks and
+recall counts distinct files.
+
+The verdict covers a single comparison. A successful oracle checks sensitivity.
+A successful cross-encoder comparison still requires the other preregistered
+regimes and independent artifact custody before promotion. A report pair
+without manifests can reproduce summary arithmetic with `evidence: null`.
+It cannot pass `--require-confirm`. Mixed versions, missing traces on v2
+inputs, corrupted metrics and failed model execution stop the comparison.
 
 ## Compression decision specification
 

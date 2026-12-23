@@ -205,6 +205,13 @@ controls and per-task vector/fallback observations. See the
 [provenance and decision contract](reference/benchmark-provenance.md).
 These mechanisms do not restore unretained historical artifacts or prove custody.
 
+[Reranker replay](reference/benchmark-provenance.md#reranker-comparisons)
+now checks the ordered candidate chunks and recomputes scores. On the
+51-file fixture, a relevant file ranked first on 18 of 19 tasks with
+the oracle, up from 10 without it. Single-worker and two-worker runs agreed.
+The oracle uses the answer key. This measures the available improvement
+in a 20-chunk window, leaving the cross-encoder claim open.
+
 - Retain exact corpus revisions and content hashes, task identities, source
   revision, model/checkpoint identities, dependency versions, seeds, commands,
   per-task outcomes, and derived reports. Hash-based consistency checks do not

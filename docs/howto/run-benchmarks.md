@@ -329,35 +329,48 @@ the keyword-overlap reranker in-pipe; reproduce them with
 `BENCH_PIPELINE_RERANKER=deterministic` (recorded in each strategy's metadata as
 `productionReranker`).
 
-Reranker reliability experiments use explicit benchmark-only structural arms.
-Note: reranker-reliability is a dormant candidate (superseded by the compression claim, never run); keep these commands for plumbing/self-checks only.
-They are accepted by `--strategy`, but are intentionally excluded from
-`--strategy all`:
+### Check a reranker comparison
+
+Run the oracle first. It uses the known answer to move relevant chunks to
+the front. This checks whether the scoring workflow can detect a change on
+the included fixture. It also shows when a reranker has no relevant chunks
+to promote. These four strategies run only when explicitly selected.
 
 ```bash
-npx tsx benchmarks/evaluate.ts \
-  --strategy structural-plain \
-  --json > /tmp/spacefolding-reranker-plain.json
-
-npx tsx benchmarks/evaluate.ts \
-  --strategy structural-rerank-cross-encoder \
-  --json > /tmp/spacefolding-reranker-cross-encoder.json
+set -eu
+results=$(mktemp -d /tmp/spacefolding-rerank-XXXXXXXX)
+export SPACEFOLDING_DISABLE_AST_SUBPROCESS=1 BENCH_EMBEDDING=deterministic
+export BENCH_RERANK_CANDIDATE_WINDOW=20
+for arm in structural-plain structural-rerank-oracle; do
+  npx tsx benchmarks/evaluate.ts \
+    --corpus-snapshot benchmarks/fixtures/self-corpus.json \
+    --strategy "$arm" --json > "$results/$arm.json"
+done
 
 npx tsx benchmarks/reranker-claim-report.ts \
-  --baseline /tmp/spacefolding-reranker-plain.json \
-  --candidate /tmp/spacefolding-reranker-cross-encoder.json \
+  --baseline "$results/structural-plain.json" \
+  --candidate "$results/structural-rerank-oracle.json" \
   --manifest benchmarks/claims/reranker-reliability.json \
   --require-confirm
 ```
 
-Supported reranker arms are `structural-plain`,
-`structural-rerank-deterministic`, `structural-rerank-cross-encoder`, and
-`structural-rerank-oracle`.
+For an ordinary comparison, replace the oracle with
+`structural-rerank-deterministic` or `structural-rerank-cross-encoder`.
+Remove `--require-confirm` to inspect an unsuccessful comparison without
+failing the shell. Invalid evidence still exits nonzero.
 
-For offline plumbing checks, set `BENCH_RERANKER_DETERMINISTIC_FALLBACK=1` on
-the cross-encoder arm. The resulting report metadata sets
-`fallbackDetected: true`, and `benchmarks/reranker-claim-report.ts` marks that
-comparison invalid as cross-encoder evidence.
+For a local cross-encoder, set
+`BENCH_RERANKER_MODEL=Xenova/ms-marco-MiniLM-L-6-v2` in the environment.
+[Cache the model](../configuration.md#local-reranking) before measuring it.
+To check rejection of deterministic fallback, set
+`BENCH_RERANKER_DETERMINISTIC_FALLBACK=1` for the cross-encoder run.
+
+Use the same query treatment for every arm. The included fixture uses
+original queries. On [commit-derived tasks](../../benchmarks/COMMIT-GROUND-TRUTH.md),
+`--symbol-removed` requires a variant on every row. See the
+[paired replay checks](../reference/benchmark-provenance.md#reranker-comparisons)
+for interpretation. The [multi-repository claim](../../CLAIMS.md#candidate-pre-run)
+remains a candidate.
 
 ## Interpret Ranking Results
 
@@ -511,7 +524,7 @@ This checks `CLAIMS.md`, validates referenced JSON manifests with
 `benchmarks/claims/*.json` file is indexed, and requires prose-only claims to be
 explicitly labelled with `md only` or `no JSON manifest`.
 
-Validate a claim manifest (example: reranker-reliability, a candidate that was superseded and never run):
+The following command validates the candidate reranker manifest.
 
 ```bash
 npx tsx benchmarks/claim-protocol.ts \
