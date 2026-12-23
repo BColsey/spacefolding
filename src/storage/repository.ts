@@ -53,8 +53,9 @@ export class SQLiteRepository {
   }
 
   setProjectOptions(root: string, options: ProjectSelectionOptions): void {
-    this.db.prepare('INSERT INTO project_indexes(root, options) VALUES (?, ?) ON CONFLICT(root) DO UPDATE SET options = excluded.options')
-      .run(root, JSON.stringify(options));
+    this.db.prepare(`INSERT INTO project_indexes(root, options) VALUES (?, ?)
+      ON CONFLICT(root) DO UPDATE SET options = excluded.options
+      WHERE project_indexes.options IS NOT excluded.options`).run(root, JSON.stringify(options));
   }
 
   private writeChunks<T>(write: () => T): T {
@@ -442,54 +443,26 @@ export class SQLiteRepository {
 
   // ── Structural Code Index ─────────────────────────────────────
 
-  storeCodeStructure(chunkId: string, symbols: CodeSymbol[], references: CodeReference[]): void {
-    const insertSymbol = this.db.prepare(
-      `INSERT INTO code_symbols (
-        id, chunkId, path, language, name, normalizedName, kind, signature,
-        startLine, endLine, isExported, metadata
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
-    );
-    const insertReference = this.db.prepare(
-      `INSERT INTO code_references (
-        id, chunkId, path, language, target, normalizedTarget, kind,
-        startLine, endLine, metadata
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
-    );
+  /** @internal Compare the new parse under the source write guard. Extractors
+   * allocate new UUIDs on every call, so compare only the stored fields. */
+  refreshCodeStructure(chunk: ContextChunk, symbols: CodeSymbol[], references: CodeReference[]): void {
+    this.writeForCurrentChunks([chunk], () => {
+      if (sameRows(this.chunks.symbols.iterate(chunk.id), symbols, symbolValues)
+          && sameRows(this.chunks.references.iterate(chunk.id), references, referenceValues)) return;
+      this.storeCodeStructure(chunk.id, symbols, references);
+    });
+  }
 
-    const tx = this.db.transaction(() => {
+  storeCodeStructure(chunkId: string, symbols: CodeSymbol[], references: CodeReference[]): void {
+    this.db.transaction(() => {
       this.deleteCodeStructure(chunkId);
       for (const symbol of symbols) {
-        insertSymbol.run(
-          symbol.id ?? randomUUID(),
-          chunkId,
-          symbol.path ?? '',
-          symbol.language ?? '',
-          symbol.name,
-          symbol.normalizedName,
-          symbol.kind,
-          symbol.signature ?? null,
-          symbol.startLine,
-          symbol.endLine,
-          symbol.isExported ? 1 : 0,
-          JSON.stringify(symbol.metadata ?? {})
-        );
+        this.chunks.insertSymbol.run(symbol.id ?? randomUUID(), chunkId, ...symbolValues(symbol));
       }
       for (const reference of references) {
-        insertReference.run(
-          reference.id ?? randomUUID(),
-          chunkId,
-          reference.path ?? '',
-          reference.language ?? '',
-          reference.target,
-          reference.normalizedTarget,
-          reference.kind,
-          reference.startLine,
-          reference.endLine,
-          JSON.stringify(reference.metadata ?? {})
-        );
+        this.chunks.insertReference.run(reference.id ?? randomUUID(), chunkId, ...referenceValues(reference));
       }
-    });
-    tx();
+    })();
   }
 
   deleteCodeStructure(chunkId: string): void {
@@ -1031,9 +1004,36 @@ export class SQLiteRepository {
   }
 }
 
+// Use the exact same column order and null handling for comparison and insertion.
+function symbolValues(s: CodeSymbol) {
+  return [s.path ?? '', s.language ?? '', s.name, s.normalizedName, s.kind, s.signature ?? null,
+    s.startLine, s.endLine, s.isExported ? 1 : 0, JSON.stringify(s.metadata ?? {})];
+}
+
+function referenceValues(r: CodeReference) {
+  return [r.path ?? '', r.language ?? '', r.target, r.normalizedTarget, r.kind,
+    r.startLine, r.endLine, JSON.stringify(r.metadata ?? {})];
+}
+
+function sameRows<T>(stored: Iterable<unknown>, incoming: T[], values: (value: T) => unknown[]): boolean {
+  let i = 0;
+  for (const row of stored) {
+    if (i >= incoming.length || !Array.isArray(row)) return false;
+    const fields = values(incoming[i++]);
+    if (fields.length !== row.length || fields.some((value, j) => value !== row[j])) return false;
+  }
+  return i === incoming.length;
+}
+
 /** Bounded, connection-local statements for the operations repeated per chunk. */
 function prepareChunkStatements(db: Database.Database) {
+  const symbol = 'path, language, name, normalizedName, kind, signature, startLine, endLine, isExported, metadata';
+  const reference = 'path, language, target, normalizedTarget, kind, startLine, endLine, metadata';
   return {
+    symbols: db.prepare(`SELECT ${symbol} FROM code_symbols WHERE chunkId = ? ORDER BY rowid`).raw(),
+    references: db.prepare(`SELECT ${reference} FROM code_references WHERE chunkId = ? ORDER BY rowid`).raw(),
+    insertSymbol: db.prepare(`INSERT INTO code_symbols (id, chunkId, ${symbol}) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`),
+    insertReference: db.prepare(`INSERT INTO code_references (id, chunkId, ${reference}) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`),
     byId: db.prepare('SELECT * FROM chunks WHERE id = ?'),
     byIds: db.prepare(`SELECT * FROM chunks
       WHERE id IN (SELECT value FROM json_each(?) WHERE type = 'text')

@@ -723,8 +723,8 @@ export class PipelineOrchestrator {
       return;
     }
 
-    this.storage.writeForCurrentChunks([chunk], () => this.storage.storeCodeStructure(
-      chunk.id,
+    this.storage.refreshCodeStructure(
+      chunk,
       extraction.symbols.map((symbol) => ({
         ...symbol,
         chunkId: chunk.id,
@@ -739,7 +739,7 @@ export class PipelineOrchestrator {
         language: chunk.language,
         metadata: { ...reference.metadata, backend: extraction.backend },
       }))
-    ));
+    );
   }
 
   private contentHash(text: string): string {

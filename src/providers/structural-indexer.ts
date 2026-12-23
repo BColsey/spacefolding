@@ -113,6 +113,7 @@ export function splitIdentifier(value: string): string[] {
 
 export class StructuralIndexer {
   private subprocessAvailable: boolean | undefined;
+  /** @internal A cold grammar is independent of the other supported languages. */
   private readonly missingGrammars = new Set<string>();
 
   constructor(private options: StructuralIndexerOptions = {}) {}

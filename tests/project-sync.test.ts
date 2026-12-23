@@ -36,6 +36,57 @@ function fixture() {
 afterEach(() => { for (const {root,pipeline} of fixtures.splice(0)) { pipeline.close(); rmSync(root,{recursive:true,force:true}); } });
 
 describe('file publication across writers', () => {
+  it('keeps structure IDs and the reader snapshot stable across unchanged project scans', async () => {
+    const { project, root, pipeline, storage } = fixture();
+    const reader = connect(root);
+    vi.stubEnv('SPACEFOLDING_DISABLE_AST_SUBPROCESS', '1');
+    try {
+      const code = Array.from({ length: 270 }, (_, i) => 'export function compute' + i + '() { return load' + i + '(); }').join('\n');
+      writeFileSync(join(project, 'service.ts'), code);
+      writeFileSync(join(project, 'single.ts'), 'export function greet() { return hello(); }');
+      await pipeline.ingestProject(project);
+      const symbols = storage.getAllCodeSymbols();
+      const references = storage.getAllCodeReferences();
+      expect(symbols.length).toBeGreaterThan(1);
+      expect(references.length).toBeGreaterThan(1);
+      expect(storage.getChunkCount()).toBeGreaterThan(2);
+      const version = reader.storage.pragma('data_version');
+      await pipeline.ingestProject(project);
+      expect(reader.storage.pragma('data_version')).toBe(version);
+      expect(storage.getAllCodeSymbols()).toEqual(symbols);
+      expect(storage.getAllCodeReferences()).toEqual(references);
+      await pipeline.ingestProject(project, { includeDocs: false });
+      expect(reader.storage.getProjectOptions(project)?.includeDocs).toBe(false);
+      expect(reader.storage.pragma('data_version')).not.toBe(version);
+    } finally { reader.pipeline.close(); vi.unstubAllEnvs(); }
+  });
+
+  it('repairs stale fields and missing rows on identical source while respecting explicit IDs', async () => {
+    const { pipeline, storage } = fixture();
+    const source = 'export function current() { return other(); }';
+    const refresh = () => pipeline.reingestFile('current.ts', source);
+    const { chunks: [id] } = await refresh();
+    const symbols = storage.getCodeSymbols(id);
+    const references = storage.getCodeReferences(id);
+    expect(symbols.length).toBeGreaterThan(0);
+    expect(references.length).toBeGreaterThan(0);
+    storage.storeCodeStructure(id, symbols.map(s => ({ ...s, id: 'explicit-' + s.id })), references);
+    await refresh();
+    expect(storage.getCodeSymbols(id)[0].id).toBe('explicit-' + symbols[0].id);
+    storage.storeCodeStructure(id, symbols.map(s => ({ ...s, signature: 'stale signature' })), references);
+    await refresh();
+    expect(storage.getCodeSymbols(id)[0].signature).toBe(symbols[0].signature);
+    storage.storeCodeStructure(id, symbols, references.map(r => ({ ...r, metadata: { backend: 'obsolete' } })));
+    await refresh();
+    expect(storage.getCodeReferences(id)[0].metadata).toEqual(references[0].metadata);
+    storage.storeCodeStructure(id, symbols, []);
+    await refresh();
+    expect(storage.getCodeReferences(id).map(r => r.target)).toEqual(references.map(r => r.target));
+    storage.deleteCodeStructure(id);
+    await refresh();
+    expect(storage.getCodeSymbols(id).map(s => s.name)).toEqual(symbols.map(s => s.name));
+  });
+
   it('keeps the previous instruction file when a later section fails to parse', async () => {
     const { project, pipeline, storage, ingester } = fixture();
     const sync = (text: string) => pipeline.reingestFile('AGENTS.md', text, undefined, undefined, project);
