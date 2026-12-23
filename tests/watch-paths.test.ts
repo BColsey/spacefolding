@@ -117,6 +117,18 @@ describe('loadGitignorePatterns', () => {
 });
 
 describe('shouldIgnorePath', () => {
+  it('treats repeated stars as recursive only at directory boundaries', () => {
+    const paths = ['docs/local.ts', 'docs/ui/local.ts', 'docs/ui/sub/local.ts'];
+    const matched = (pattern: string) => paths.filter(path => shouldIgnorePath(path, [pattern]));
+    expect(matched('docs/**.ts')).toEqual(['docs/local.ts']);
+    expect(matched('docs/u**/local.ts')).toEqual(['docs/ui/local.ts']);
+    expect(matched('docs/**/local.ts')).toEqual(paths);
+    expect(matched('docs/**')).toEqual(paths);
+    expect(matched('**/local.ts')).toEqual(paths);
+    expect(matched('docs/***/local.ts')).toEqual(paths);
+    expect(shouldIgnorePath('src/private/x.ts', ['*.ts', '!src/**.ts'])).toBe(true);
+  });
+
   it('ignores a real symlink without following it (security boundary)', () => {
     const watched = freshDir('sf-symlink-watched-');
     const external = freshDir('sf-symlink-external-');

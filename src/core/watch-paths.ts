@@ -30,11 +30,13 @@ function globPattern(pattern: string): string {
   for (let i = 0; i < pattern.length; i++) {
     const ch = pattern[i];
     if (ch === '*') {
-      if (pattern[i + 1] === '*') {
-        i++;
-        if (pattern[i + 1] === '/') { i++; result += '(?:.*/)?'; }
-        else result += '.*';
-      } else result += '[^/]*';
+      const start = i;
+      while (pattern[i + 1] === '*') i++;
+      // Only a full ** component can consume slashes. For example, **.ts is just *.ts.
+      const recursive = i > start && (start === 0 || pattern[start - 1] === '/');
+      if (recursive && pattern[i + 1] === '/') { i++; result += '(?:.*/)?'; }
+      else if (recursive && i + 1 === pattern.length) result += '.*';
+      else result += '[^/]*';
     } else if (ch === '?') result += '[^/]';
     else if (ch === '[') {
       const end = pattern.indexOf(']', i + 1);
