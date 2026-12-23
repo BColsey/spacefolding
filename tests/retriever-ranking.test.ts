@@ -155,12 +155,30 @@ describe('deterministic structural reads', () => {
       repo.storeCodeStructure(chunk.id, [makeSymbol(chunk, name)], [makeReference(chunk, name)]);
     reader.storeChunk(chunk);
     set(reader, 'ReadAccount');
-    const symbols = vi.spyOn(reader, 'getAllCodeSymbols');
+    const symbols = vi.spyOn(reader, 'searchSymbols');
     const refs = vi.spyOn(reader, 'referenceTargetsByChunk');
     const retriever = new HybridRetriever(reader, new DeterministicEmbeddingProvider());
     const search = (query = 'ReadAccount') => retriever.retrieve(query, { strategy: 'structural' });
     return { reader, writer, chunk, set, search, refs, symbols };
   }
+
+  it('uses only ranking fields in the same order as the full symbol list', async () => {
+    const { reader, chunk, search } = fixture();
+    const other = makeChunk('other', 'src/alpha.ts', 10);
+    reader.storeChunk(other);
+    reader.storeCodeStructure(other.id, [
+      { ...makeSymbol(other, 'Wallet'), signature: undefined, isExported: false, metadata: { extra: true } },
+      makeSymbol(other, 'Account', 'interface'),
+    ], []);
+    const full = reader.getAllCodeSymbols().map(({ chunkId, name, kind, signature, isExported }) =>
+      ({ chunkId, name, kind, signature, isExported })
+    );
+    expect(full.map(symbol => symbol.chunkId)).toEqual([other.id, other.id, chunk.id]);
+    expect(reader.searchSymbols()).toEqual(full);
+    const fullScan = vi.spyOn(reader, 'getAllCodeSymbols');
+    expect((await search('Wallet'))[0].chunkId).toBe(other.id);
+    expect(fullScan).not.toHaveBeenCalled();
+  });
 
   it('scores repeated reference rows in insertion order even when the lookup keys sort differently', () => {
     const { reader, chunk } = fixture();

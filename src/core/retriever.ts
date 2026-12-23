@@ -1,6 +1,5 @@
 import type {
   CodeReference,
-  CodeSymbol,
   ContextChunk,
   EmbeddingProvider,
   EmbeddingQuality,
@@ -10,7 +9,7 @@ import type {
   StructuralQuery,
   StructuralSearchResult,
 } from '../types/index.js';
-import type { SQLiteRepository } from '../storage/repository.js';
+import type { SearchSymbol, SQLiteRepository } from '../storage/repository.js';
 import { parseStructuralQuery } from './query-planner.js';
 import { normalizeSymbolName, splitIdentifier } from '../providers/structural-indexer.js';
 
@@ -507,18 +506,18 @@ export class HybridRetriever {
 
 interface StructuralDataCache {
   complete(): boolean;
-  symbolsFor(chunkId: string): CodeSymbol[];
+  symbolsFor(chunkId: string): SearchSymbol[];
   referenceTargetsFor(chunkId: string): string[];
-  allSymbols(): CodeSymbol[];
+  allSymbols(): SearchSymbol[];
 }
 
 function createStructuralDataCache(
   storage: SQLiteRepository,
   warnings: string[]
 ): StructuralDataCache {
-  const symbolCache = new Map<string, CodeSymbol[]>();
+  const symbolCache = new Map<string, SearchSymbol[]>();
   let referenceCache = new Map<string, string[]>();
-  let allSymbolsList: CodeSymbol[] = [];
+  let allSymbolsList: SearchSymbol[] = [];
   let symbolsBatched = false;
   let referencesBatched = false;
   let symbolBatchAttempted = false;
@@ -530,9 +529,9 @@ function createStructuralDataCache(
     if (symbolBatchAttempted) return;
     symbolBatchAttempted = true;
     try {
-      const symbols = typeof storage.getAllCodeSymbols === 'function'
-        ? storage.getAllCodeSymbols()
-        : null;
+      const symbols = typeof storage.searchSymbols === 'function'
+        ? storage.searchSymbols()
+        : storage.getAllCodeSymbols?.();
       if (symbols) {
         allSymbolsList = symbols;
         fillStructuralCache(symbolCache, symbols, (symbol) => symbol);
@@ -571,7 +570,7 @@ function createStructuralDataCache(
 
   return {
     complete: () => symbolsBatched && referencesBatched,
-    symbolsFor(chunkId: string): CodeSymbol[] {
+    symbolsFor(chunkId: string): SearchSymbol[] {
       loadSymbolsBatch();
       if (symbolsBatched) return symbolCache.get(chunkId) ?? [];
       if (symbolCache.has(chunkId)) return symbolCache.get(chunkId) ?? [];
@@ -595,7 +594,7 @@ function createStructuralDataCache(
       }
       return references;
     },
-    allSymbols(): CodeSymbol[] {
+    allSymbols(): SearchSymbol[] {
       loadSymbolsBatch();
       return allSymbolsList;
     },
@@ -642,7 +641,7 @@ function safeCodeSymbols(
   storage: SQLiteRepository,
   chunkId: string,
   warnings: string[]
-): CodeSymbol[] {
+): SearchSymbol[] {
   try {
     return storage.getCodeSymbols(chunkId);
   } catch (err) {
@@ -1035,7 +1034,7 @@ const CORPUS_EXPANSION_PER_TERM = 6;
  * that actually exist in THIS corpus, so the mechanism generalizes to any repo
  * instead of only matching this project's own names.
  */
-function buildCorpusStemIndex(symbols: CodeSymbol[]): Map<string, Set<string>> {
+function buildCorpusStemIndex(symbols: SearchSymbol[]): Map<string, Set<string>> {
   const index = new Map<string, Set<string>>();
   const addVocab = (raw: string) => {
     const term = normalizeSymbolName(raw);
@@ -1155,7 +1154,7 @@ function prepareReferences(targets: string[], cache: Map<string, ReferenceField>
   return [...fields];
 }
 
-function prepareSymbols(symbols: CodeSymbol[]) {
+function prepareSymbols(symbols: SearchSymbol[]) {
   return symbols.map(symbol => ({
     name: symbol.name,
     normalized: normalizeSymbolName(symbol.name),

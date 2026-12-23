@@ -19,6 +19,9 @@ import { initializeDatabase } from './schema.js';
 import type { VectorIndex } from './vector-index.js';
 import { BruteForceVectorIndex, tryCreateSqliteVecIndex, VEC_META_TABLE } from './vector-index.js';
 
+/** @internal Only the fields that affect sparse ranking and term expansion. */
+export type SearchSymbol = Pick<CodeSymbol, 'chunkId' | 'name' | 'kind' | 'signature' | 'isExported'>;
+
 export class SQLiteRepository {
   private db: Database.Database;
   private readonly chunks: ReturnType<typeof prepareChunkStatements>;
@@ -536,6 +539,19 @@ export class SQLiteRepository {
       .prepare('SELECT * FROM code_symbols ORDER BY path, startLine, name')
       .all() as CodeSymbolRow[];
     return rows.map(rowToCodeSymbol);
+  }
+
+  /** @internal Keep the order of getAllCodeSymbols for tied stem expansions. */
+  searchSymbols(): SearchSymbol[] {
+    const rows = this.db.prepare(`
+      SELECT chunkId, name, kind, signature, isExported
+      FROM code_symbols ORDER BY path, startLine, name
+    `).raw().iterate() as Iterable<[string, string, CodeSymbol['kind'], string | null, number]>;
+    const symbols: SearchSymbol[] = [];
+    for (const [chunkId, name, kind, signature, isExported] of rows) {
+      symbols.push({ chunkId, name, kind, signature: signature ?? undefined, isExported: isExported === 1 });
+    }
+    return symbols;
   }
 
   getAllCodeReferences(): CodeReference[] {
