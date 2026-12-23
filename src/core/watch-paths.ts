@@ -1,4 +1,6 @@
-import { existsSync, lstatSync, readFileSync, realpathSync } from 'node:fs';
+import {
+  closeSync, constants, fstatSync, lstatSync, openSync, readFileSync, realpathSync, type BigIntStats,
+} from 'node:fs';
 import { isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { normalizeContextPath } from './ingester.js';
 
@@ -15,19 +17,43 @@ export function projectRootFor(root: string): string {
   try { return realpathSync(root); } catch { return resolve(root); }
 }
 
-function ignoreLines(root: string): string[] {
-  const path = join(root, '.gitignore');
-  if (!existsSync(path)) return [];
+function readVerifiedFile(path: string, before: BigIntStats): string | null {
+  const flags = constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0) | (constants.O_NONBLOCK ?? 0);
+  const fd = openSync(path, flags);
   try {
-    if (!lstatSync(path).isFile()) return [];
-    return readFileSync(path, 'utf-8').replace(/^\uFEFF/, '').split(/\r?\n/);
-  } catch { return []; }
+    const opened = fstatSync(fd, { bigint: true });
+    if (!opened.isFile() || opened.dev !== before.dev || opened.ino !== before.ino) return null;
+    return readFileSync(fd, 'utf-8');
+  } finally {
+    closeSync(fd);
+  }
+}
+
+/** @internal Reject a replaced parent or leaf before reading and pin the verified open file. */
+export function readTextFileForIngest(path: string): string | null {
+  try {
+    const before = lstatSync(path, { bigint: true });
+    if (!before.isFile() || relative(path, realpathSync.native(path)) !== '') return null;
+    return readVerifiedFile(path, before);
+  } catch { return null; }
+}
+
+// Missing and non-regular ignore files supply no rules. A failed read of an
+// actual ignore file leaves selection unknown for the entire subtree.
+function ignoreLines(root: string): string[] | null {
+  const path = join(root, '.gitignore');
+  try {
+    const before = lstatSync(path, { bigint: true, throwIfNoEntry: false });
+    if (!before?.isFile()) return [];
+    const text = readVerifiedFile(path, before);
+    return text === null ? null : text.replace(/^\uFEFF/, '').split(/\r?\n/);
+  } catch { return null; }
 }
 
 // Preserve the trimmed list used by callers of this helper. Project walks
 // need the original lines because leading and escaped spaces are literal.
 export function loadGitignorePatterns(root: string): string[] {
-  return ignoreLines(root).map(line => line.trim()).filter(line => line.length > 0 && !line.startsWith('#'));
+  return (ignoreLines(root) ?? []).map(line => line.trim()).filter(line => line.length > 0 && !line.startsWith('#'));
 }
 
 function projectPattern(line: string): string {
@@ -180,8 +206,13 @@ export function shouldIgnorePath(filePath: string, gitignorePatterns: readonly s
 
 /** One snapshot per walk; watcher/hook events create a fresh snapshot. */
 export function createProjectIgnore(root: string): (path: string) => boolean {
+  return createScanIgnore(root, () => {});
+}
+
+/** @internal Signal each unavailable ignore file once so an incomplete scan cannot delete entries. */
+export function createScanIgnore(root: string, onUnreadable: () => void): (path: string) => boolean {
   root = resolve(root);
-  const cache = new Map<string, IgnoreRule[]>();
+  const cache = new Map<string, IgnoreRule[] | null>();
   const includedDirectories = new Set<string>();
   return (filePath: string) => {
     const path = resolve(filePath);
@@ -194,17 +225,21 @@ export function createProjectIgnore(root: string): (path: string) => boolean {
     for (let i = 0; i < parts.length; i++) {
       if (matchesDefaultIgnore(parts[i])) return true;
       let rules = cache.get(dir);
-      if (!rules) {
-        rules = compileRules(ignoreLines(dir).map(projectPattern));
+      if (rules === undefined) {
+        const lines = ignoreLines(dir);
+        rules = lines === null ? null : compileRules(lines.map(projectPattern));
         cache.set(dir, rules);
+        if (rules === null) onUnreadable();
       }
+      if (rules === null) return true;
       if (rules.length) ancestors.push({ depth: i, rules });
       // Recheck the filesystem even for familiar names. A directory may have become a symlink.
       const current = join(dir, parts[i]);
       let directory = i < parts.length - 1;
       try {
         const stat = lstatSync(current);
-        if (!stat.isDirectory() && !stat.isFile()) return true;
+        // A file that replaced a directory has no child rules or descendants.
+        if (!stat.isDirectory() && (directory || !stat.isFile())) return true;
         directory = stat.isDirectory();
       } catch { /* deleted path */ }
       if (!directory || !includedDirectories.has(current)) {

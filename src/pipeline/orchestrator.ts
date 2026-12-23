@@ -1,7 +1,9 @@
 import { randomUUID, createHash } from 'node:crypto';
-import { closeSync, constants, fstatSync, lstatSync, openSync, readFileSync, readdirSync, realpathSync } from 'node:fs';
+import { lstatSync, readdirSync } from 'node:fs';
 import { basename, extname, join, relative } from 'node:path';
-import { createProjectIgnore, hasLiteralBackslash, projectRootFor, storagePathFor } from '../core/watch-paths.js';
+import {
+  createProjectIgnore, createScanIgnore, hasLiteralBackslash, projectRootFor, readTextFileForIngest, storagePathFor,
+} from '../core/watch-paths.js';
 import type {
   ChunkType,
   CompressionResult,
@@ -518,13 +520,15 @@ export class PipelineOrchestrator {
       includeTests: options.includeTests ?? false,
       includeBenchmarks: options.includeBenchmarks ?? false,
     };
-    const walk = walkProjectFiles(dirPath, resolvedOptions);
+    let skipped = 0;
+    const rules = () => createScanIgnore(dirPath, () => { skipped++; });
+    const walk = walkProjectFiles(dirPath, resolvedOptions, dirPath, true, rules());
     // Walk successfully before changing legacy ownership.
     if (adoptLegacyFiles) {
       for (const chunk of this.storage.adoptLegacyFiles(dirPath, legacy)) before.push(chunk);
     }
     const chunks: string[] = [];
-    let skipped = walk.skipped;
+    skipped += walk.skipped;
     let codeFiles = 0;
     let projectContextFiles = 0;
     for (const filePath of walk.files) {
@@ -541,7 +545,7 @@ export class PipelineOrchestrator {
     // Only pre-scan rows are deletion candidates. A concurrent successful update is not absence.
     if (skipped === 0) {
       const selected = new Set(walk.files.map(path => normalizePath(relative(dirPath, path))));
-      const ignored = createProjectIgnore(dirPath);
+      const ignored = rules();
       const obsolete = before.filter(chunk => {
         if (chunk.path === undefined || selected.has(chunk.path)) return false;
         const path = join(dirPath, chunk.path);
@@ -549,7 +553,8 @@ export class PipelineOrchestrator {
         try { return !lstatSync(path).isFile(); }
         catch (error) { return ['ENOENT', 'ENOTDIR'].includes((error as NodeJS.ErrnoException).code ?? ''); }
       });
-      this.storage.deleteUnchangedChunks(obsolete);
+      // Ignore files can also become unreadable during the final check.
+      if (skipped === 0) this.storage.deleteUnchangedChunks(obsolete);
     }
     return { files: walk.files.length, chunks, skipped, codeFiles, projectContextFiles };
   }
@@ -1072,26 +1077,6 @@ function walkDir(dir: string, isRoot = true): WalkResult {
     }
   }
   return { files: results, skipped };
-}
-
-function readTextFileForIngest(filePath: string): string | null {
-  // Walks start at a canonical root but yield between files. Reject a
-  // replaced parent or leaf before reading and pin the verified open file.
-  try {
-    const before = lstatSync(filePath, { bigint: true });
-    if (!before.isFile() || relative(filePath, realpathSync.native(filePath)) !== '') return null;
-    const flags = constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0) | (constants.O_NONBLOCK ?? 0);
-    const fd = openSync(filePath, flags);
-    try {
-      const opened = fstatSync(fd, { bigint: true });
-      if (!opened.isFile() || opened.dev !== before.dev || opened.ino !== before.ino) return null;
-      return readFileSync(fd, 'utf-8');
-    } finally {
-      closeSync(fd);
-    }
-  } catch {
-    return null;
-  }
 }
 
 export function walkProjectFiles(

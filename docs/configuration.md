@@ -148,6 +148,11 @@ re-include an excluded parent. The scanner reads rules once per directory
 per walk. See Git's [pattern format](https://git-scm.com/docs/gitignore#_pattern_format).
 Git's global excludes and `.git/info/exclude` are not consulted.
 
+If the scanner cannot read a regular `.gitignore`, it skips that directory
+and its descendants. Other directories can still update. The scan reports
+one skip per unreadable rule file and keeps existing entries until cleanup
+can run safely. Restore read access and rerun `ingest-project`.
+
 Use `--include-tests`, `--include-benchmarks` and `--no-docs` to control
 the file categories. The index persists each project's selection for edit
 hooks. Use the same overrides when starting the watcher.

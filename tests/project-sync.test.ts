@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import Database from 'better-sqlite3';
 import { FileWatcher } from '../src/core/watcher.js';
 import { execFileSync } from 'node:child_process';
-import { mkdtempSync, mkdirSync, renameSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs';
+import { chmodSync, mkdtempSync, mkdirSync, renameSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { countProjectFiles, PipelineOrchestrator } from '../src/pipeline/orchestrator.js';
@@ -513,6 +513,70 @@ describe('project synchronization', () => {
     unlinkSync(nested);
     await pipeline.ingestProject(project);
     expect(storage.getChunkCount()).toBe(0);
+  });
+
+  it.skipIf(process.platform === 'win32' || process.getuid?.() === 0)(
+    'keeps existing entries but does not read new source under unreadable ignore rules',
+    async () => {
+      const { project, pipeline, storage } = fixture();
+      const child = join(project, 'child');
+      mkdirSync(child);
+      const rules = join(child, '.gitignore');
+      writeFileSync(rules, 'private.ts\n');
+      writeFileSync(join(child, 'old.ts'), 'export const old = true;');
+      await pipeline.ingestProject(project);
+      unlinkSync(join(child, 'old.ts'));
+      writeFileSync(join(child, 'private.ts'), 'export const excluded = true;');
+      writeFileSync(join(child, 'new.ts'), 'export const child = true;');
+      writeFileSync(join(project, 'other.ts'), 'export const other = true;');
+      const paths = () => storage.getAllChunks().map(c => c.path).sort();
+      chmodSync(rules, 0);
+      try {
+        expect(countProjectFiles(project)).toBe(1);
+        expect(await pipeline.ingestProject(project)).toMatchObject({ files: 1, skipped: 1 });
+        expect(paths()).toEqual(['child/old.ts', 'other.ts']);
+      } finally { chmodSync(rules, 0o600); }
+      expect(await pipeline.ingestProject(project)).toMatchObject({ files: 2, skipped: 0 });
+      expect(paths()).toEqual(['child/new.ts', 'other.ts']);
+    },
+  );
+
+  it.skipIf(process.platform === 'win32' || process.getuid?.() === 0)(
+    'withholds cleanup when the ignore file becomes unreadable after enumeration',
+    async () => {
+      const { project, pipeline, storage } = fixture();
+      const rules = join(project, '.gitignore');
+      const old = join(project, 'old.ts');
+      writeFileSync(rules, '*.private.ts\n');
+      writeFileSync(old, 'export const old = true;');
+      await pipeline.ingestProject(project);
+      unlinkSync(old);
+      writeFileSync(join(project, 'current.ts'), 'export const current = true;');
+      const reingest = pipeline.reingestFile.bind(pipeline);
+      vi.spyOn(pipeline, 'reingestFile').mockImplementationOnce((...args) => {
+        chmodSync(rules, 0);
+        return reingest(...args);
+      });
+      try {
+        expect(await pipeline.ingestProject(project)).toMatchObject({ files: 1, skipped: 1 });
+        expect(storage.getAllChunks().map(c => c.path).sort()).toEqual(['current.ts', 'old.ts']);
+      } finally { chmodSync(rules, 0o600); }
+      await pipeline.ingestProject(project);
+      expect(storage.getAllChunks().map(c => c.path)).toEqual(['current.ts']);
+    },
+  );
+
+  it('removes the old children when a source file replaces a directory', async () => {
+    const { project, pipeline, storage } = fixture();
+    const path = join(project, 'feature.ts');
+    mkdirSync(path);
+    writeFileSync(join(path, 'old.ts'), 'export const old = true;');
+    await pipeline.ingestProject(project);
+    expect(storage.getAllChunks().map(c => c.path)).toEqual(['feature.ts/old.ts']);
+    rmSync(path, { recursive: true });
+    writeFileSync(path, 'export const current = true;');
+    expect(await pipeline.ingestProject(project)).toMatchObject({ files: 1, skipped: 0 });
+    expect(storage.getAllChunks().map(c => c.path)).toEqual(['feature.ts']);
   });
 
   it('uses nested gitignore rules, negation and anchored path matching', async () => {
