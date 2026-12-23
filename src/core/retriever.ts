@@ -414,10 +414,15 @@ export class HybridRetriever {
     }
 
     let structuralResults: StructuralSearchResult[] = [];
-    try {
-      structuralResults = this.storage.searchByStructure(structuralQuery, limit);
-    } catch (err) {
-      pushUniqueWarning(retrievalWarnings, `structural retrieval unavailable: ${errorMessage(err)}`);
+    // Only an exact identifier or path can seed a candidate in this branch.
+    // After a complete sparse scan, ordinary prose needs no second index
+    // walk. Preserve independent lookup and warnings on the fallback path.
+    if (!scanned || strongIdentifiers.size > 0 || structuralQuery.pathFragments.length > 0) {
+      try {
+        structuralResults = this.storage.searchByStructure(structuralQuery, limit);
+      } catch (err) {
+        pushUniqueWarning(retrievalWarnings, `structural retrieval unavailable: ${errorMessage(err)}`);
+      }
     }
     if (visitChunks && !scanned) {
       for (const chunk of this.storage.getAllChunks()) visit(chunk);
@@ -1143,7 +1148,7 @@ function stemSparseTerm(value: string): string {
 
 interface IdentifierField {
   normalized: string;
-  parts?: Set<string>;
+  parts?: string[];
 }
 
 interface ReferenceField extends IdentifierField {
@@ -1158,10 +1163,10 @@ interface SymbolField extends IdentifierField {
 }
 
 // Splitting adds boundaries and removes separators. Each normalized token
-// occurs in the normalized name, so only substring hits need the token set.
+// occurs in the normalized name, so only substring hits need to be split.
 function hasIdentifierPart(field: IdentifierField, name: string, value: string): boolean {
-  field.parts ??= new Set(splitIdentifier(name).map(normalizeSymbolName));
-  return field.parts.has(value);
+  field.parts ??= splitIdentifier(name).map(normalizeSymbolName);
+  return field.parts.includes(value);
 }
 
 function prepareReferences(targets: string[], cache: Map<string, ReferenceField>): ReferenceField[] {
@@ -1194,32 +1199,47 @@ type SparseFields = { symbolFields: SymbolField[]; referenceFields: ReferenceFie
 // bypass the limit. These bound what survives a query, not what can be scored.
 const SPARSE_CACHE_MAX_ENTRIES = 100_000;
 const SPARSE_CACHE_MAX_CHARS = 3_000_000;
-const sparseIndexes = new WeakMap<object, {
-  stems: ReturnType<typeof buildCorpusStemIndex>; chunks: Map<string, SparseFields>;
-}>();
+type FullIndex = { stems: ReturnType<typeof buildCorpusStemIndex>; chunks: Map<string, SparseFields> };
+type References = Map<string, ReferenceField[]>;
+const sparseIndexes = new WeakMap<object, FullIndex | References>();
+
+// When symbols, signatures and repeated calls exceed the full-index budget,
+// keep only the interned targets and their first-occurrence order per chunk.
+// Bound the dictionary, its input strings and the links separately.
+const MAX_REFERENCE_NAMES = 128_000;
+const MAX_REFERENCE_CHARS = 4_000_000;
+const MAX_REFERENCE_LINKS = 500_000;
 
 /** Reuse only query-independent fields. Keep source text, scores, warnings
- * and fallbacks out of the cache. Large indexes use the ordinary one-shot path. */
+ * and fallbacks out of the cache. */
 function prepareSparseFields(storage: SQLiteRepository, warnings: string[], revision?: object) {
   const prior = revision && sparseIndexes.get(revision);
+  const cached = prior instanceof Map ? undefined : prior;
   const data = createStructuralDataCache(storage, warnings);
-  const symbols = prior ? [] : data.allSymbols();
-  const stems = prior?.stems ?? buildCorpusStemIndex(symbols);
+  const symbols = cached ? [] : data.allSymbols();
+  const stems = cached?.stems ?? buildCorpusStemIndex(symbols);
   const targets = new Map<string, ReferenceField>();
   let chunks = revision && !prior ? new Map<string, SparseFields>() : undefined;
+  let references: References | undefined = chunks && new Map();
+  let links = 0, referenceChars = 0;
   let count = symbols.length;
   let chars = symbols.reduce((n, s) => n + s.name.length + (s.signature?.length ?? 0), 0);
   return {
     stems,
     forChunk(id: string): SparseFields {
-      const cached = prior?.chunks.get(id);
-      if (cached) return cached;
+      const ready = cached?.chunks.get(id);
+      if (ready) return ready;
       const symbolFields = prepareSymbols(data.symbolsFor(id));
+      if (prior instanceof Map) return { symbolFields, referenceFields: prior.get(id) ?? [] };
       const refs = data.referenceTargetsFor(id);
-      const fields = {
-        symbolFields,
-        referenceFields: prepareReferences(refs, targets),
-      };
+      const fields = { symbolFields, referenceFields: prepareReferences(refs, targets) };
+      if (references && refs.length) {
+        links += fields.referenceFields.length;
+        referenceChars += id.length;
+        if (links > MAX_REFERENCE_LINKS || targets.size + references.size >= MAX_REFERENCE_NAMES
+          || referenceChars > MAX_REFERENCE_CHARS || refs.length >= SPARSE_CACHE_MAX_ENTRIES) references = undefined;
+        else references.set(id, fields.referenceFields);
+      }
       if (chunks) {
         count += 1 + refs.length;
         chars += id.length + refs.reduce((n, name) => n + name.length, 0);
@@ -1229,7 +1249,12 @@ function prepareSparseFields(storage: SQLiteRepository, warnings: string[], revi
       return fields;
     },
     publish() {
-      if (revision && chunks && data.complete()) sparseIndexes.set(revision, { stems, chunks });
+      if (!revision || prior || !data.complete()) return;
+      if (chunks) sparseIndexes.set(revision, { stems, chunks });
+      else if (references) {
+        for (const name of targets.keys()) referenceChars += name.length;
+        if (referenceChars <= MAX_REFERENCE_CHARS) sparseIndexes.set(revision, references);
+      }
     },
   };
 }

@@ -274,6 +274,26 @@ describe('deterministic structural reads', () => {
     expect(sharedScan).toHaveBeenCalledTimes(3);
   });
 
+  it('skips only the exact seed lookup for a complete prose scan', async () => {
+    const { reader, search } = fixture();
+    const exact = vi.spyOn(reader, 'searchByStructure');
+    expect((await search('account'))[0].reasons).toContain('sparse symbol token: ReadAccount');
+    expect(exact).not.toHaveBeenCalled();
+    await search('ReadAccount');
+    await search('src/logic.ts');
+    expect(exact).toHaveBeenCalledTimes(2);
+
+    vi.spyOn(reader, 'scanLexical').mockImplementationOnce(() => { throw new Error('scan failed'); });
+    exact.mockImplementationOnce(() => { throw new Error('seed failed'); });
+    const [hit] = await search('account');
+    expect(hit.reasons).toEqual(expect.arrayContaining([
+      'sparse symbol token: ReadAccount',
+      'text retrieval unavailable: scan failed',
+      'structural retrieval unavailable: seed failed',
+    ]));
+    expect(exact).toHaveBeenCalledTimes(3);
+  });
+
   it('discards partial scores before recovering from a failed text scan', async () => {
     const { reader, chunk, search } = fixture();
     const [expected] = await search();
@@ -354,6 +374,33 @@ describe('deterministic structural reads', () => {
       expect(hit.reasons).not.toContain('sparse reference exact: truck');
     }
     expect(results[2].reasons).toContain('sparse reference exact: truck');
+  });
+
+  it('reuses only the distinct references when the full index overflows, until an external write', async () => {
+    const { chunk, refs, symbols, set, writer, search } = fixture();
+    // The chunk and symbol push the full index over budget. Two distinct
+    // calls fit comfortably in the smaller representation.
+    refs.mockReturnValueOnce(new Map([[chunk.id, [
+      ...Array<string>(99_998).fill('Send_Rocket'), 'Load_Rocket',
+    ]]]));
+    const first = await search('rocket');
+    expect(first[0].reasons).toContain('sparse reference token: Send_Rocket');
+    expect(await search('rocket')).toEqual(first);
+    expect(symbols).toHaveBeenCalledTimes(2);
+    expect(refs).toHaveBeenCalledTimes(1);
+
+    set(writer, 'ProcessWallet');
+    expect(await search('rocket')).toEqual([]);
+    expect((await search('wallet'))[0].reasons).toContain('sparse symbol token: ProcessWallet');
+    expect(refs).toHaveBeenCalledTimes(2);
+  });
+
+  it('does not keep a reference dictionary with oversized strings', async () => {
+    const { chunk, refs, search } = fixture();
+    refs.mockReturnValue(new Map([[chunk.id, ['x'.repeat(4_000_001)]]]));
+    const first = await search('account');
+    expect(await search('account')).toEqual(first);
+    expect(refs).toHaveBeenCalledTimes(2);
   });
 
   it('scores over-limit metadata without retaining it for the next request', async () => {
