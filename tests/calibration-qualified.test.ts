@@ -39,7 +39,9 @@ describe('retained real Vitest calibration evidence', () => {
       expect(Object.keys(toTaskSuccessPublicTask(task)).sort()).toEqual(['id', 'schemaVersion', 'text']);
     }
     const summary = report.tasks[0].controls[1].judge.vitestSummary;
-    expect(parseVitestSummary(summary, ['regression.test.ts'])).toBeDefined();
+    const archivedPolicy = 'vitest-4.1.9-node-22.17.0-v1';
+    expect(parseVitestSummary(summary, ['regression.test.ts'])).toBeUndefined();
+    expect(parseVitestSummary(summary, ['regression.test.ts'], archivedPolicy)).toBeDefined();
     for (const corrupt of [
       (value: any) => { value.vitestVersion = '4.1.8'; },
       (value: any) => { value.counts.passed += 1; },
@@ -48,7 +50,7 @@ describe('retained real Vitest calibration evidence', () => {
     ]) {
       const invalid = structuredClone(summary);
       corrupt(invalid);
-      expect(parseVitestSummary(invalid, ['regression.test.ts'])).toBeUndefined();
+      expect(parseVitestSummary(invalid, ['regression.test.ts'], archivedPolicy)).toBeUndefined();
     }
   });
 });
