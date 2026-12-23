@@ -1,4 +1,6 @@
-export const CURRENT_VERSION = 6;
+import type Database from 'better-sqlite3';
+
+export const CURRENT_VERSION = 7;
 
 export const CREATE_TABLE_CHUNKS = `
 CREATE TABLE IF NOT EXISTS chunks (
@@ -53,6 +55,12 @@ CREATE INDEX IF NOT EXISTS idx_chunks_type ON chunks(type)`;
 
 export const CREATE_INDEX_CHUNKS_PATH = `
 CREATE INDEX IF NOT EXISTS idx_chunks_path ON chunks(path)`;
+
+// Keep malformed legacy metadata out of the index. Snapshot lookups use
+// the same predicate so SQLite can seek even when every path is NULL.
+const CREATE_INDEX_SNAPSHOT_HASH = `
+CREATE INDEX IF NOT EXISTS idx_snapshot_hash ON chunks(path, json_extract(metadata, '$.contentHash'))
+WHERE parentId IS NULL AND json_valid(metadata)`;
 
 export const CREATE_INDEX_DEPS_FROM = `
 CREATE INDEX IF NOT EXISTS idx_deps_from ON dependencies(fromId)`;
@@ -237,4 +245,33 @@ export const MIGRATIONS: Migration[] = [
     ],
   },
   { version: 6, up: [CREATE_TABLE_PROJECT_INDEXES] },
+  { version: 7, up: [CREATE_INDEX_SNAPSHOT_HASH] },
 ];
+
+/** @internal Both CLI imports and normal opens must honor the same schema lock. */
+export function initializeDatabase(db: Database.Database): void {
+  const readVersion = () => {
+    const version = db.pragma('user_version', { simple: true }) as number;
+    if (version > CURRENT_VERSION) {
+      throw new Error(`Database version ${version} is newer than this build supports (${CURRENT_VERSION}). Update Spacefolding.`);
+    }
+    return version;
+  };
+
+  db.pragma('busy_timeout = 5000');
+  const version = readVersion();
+  db.pragma('journal_mode = WAL');
+  db.pragma('foreign_keys = ON');
+  if (version === CURRENT_VERSION) return;
+
+  db.transaction(() => {
+    // A hook or another server may have finished upgrading while we waited.
+    const lockedVersion = readVersion();
+    if (lockedVersion === CURRENT_VERSION) return;
+    for (const migration of MIGRATIONS) {
+      if (migration.version <= lockedVersion) continue;
+      for (const statement of migration.up) db.exec(statement);
+    }
+    db.pragma(`user_version = ${CURRENT_VERSION}`);
+  }).immediate();
+}

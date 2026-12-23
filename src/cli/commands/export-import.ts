@@ -2,7 +2,10 @@ import Database from 'better-sqlite3';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname } from 'node:path';
 import type { ContextChunk, DependencyLink, ExportData } from '../../types/index.js';
-import { MIGRATIONS, CURRENT_VERSION } from '../../storage/schema.js';
+import { initializeDatabase } from '../../storage/schema.js';
+
+// A derived SQLite index does not change the portable JSON format.
+const EXPORT_VERSION = 6;
 
 interface CompressionCacheRow {
   id: string;
@@ -42,7 +45,7 @@ export async function exportState(dbPath: string, outputPath: string): Promise<v
       .all() as CompressionCacheRow[];
 
     const data: ExportFile = {
-      version: CURRENT_VERSION,
+      version: EXPORT_VERSION,
       exportedAt: Date.now(),
       chunks: rows.map(rowToChunk),
       dependencies,
@@ -61,11 +64,8 @@ export async function importState(dbPath: string, inputPath: string): Promise<vo
   mkdirSync(dirname(dbPath), { recursive: true });
 
   const db = new Database(dbPath);
-  db.pragma('journal_mode = WAL');
-  db.pragma('foreign_keys = ON');
-
   try {
-    initDatabase(db);
+    initializeDatabase(db);
 
     const insertChunk = db.prepare(
       `INSERT OR REPLACE INTO chunks (id, source, type, text, timestamp, path, language, tokensEstimate, parentId, metadata)
@@ -118,17 +118,6 @@ export async function importState(dbPath: string, inputPath: string): Promise<vo
   } finally {
     db.close();
   }
-}
-
-function initDatabase(db: Database.Database): void {
-  const userVersion = db.pragma('user_version', { simple: true }) as number;
-  for (const migration of MIGRATIONS) {
-    if (migration.version <= userVersion) continue;
-    for (const statement of migration.up) {
-      db.exec(statement);
-    }
-  }
-  db.pragma(`user_version = ${CURRENT_VERSION}`);
 }
 
 function rowToChunk(row: ChunkRow): ContextChunk {

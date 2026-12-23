@@ -15,7 +15,7 @@ import { isDeepStrictEqual } from 'node:util';
 import Database from 'better-sqlite3';
 import { mkdirSync } from 'node:fs';
 import { dirname } from 'node:path';
-import { MIGRATIONS, CURRENT_VERSION } from './schema.js';
+import { initializeDatabase } from './schema.js';
 import type { VectorIndex } from './vector-index.js';
 import { BruteForceVectorIndex, tryCreateSqliteVecIndex, VEC_META_TABLE } from './vector-index.js';
 
@@ -32,25 +32,12 @@ export class SQLiteRepository {
   constructor(dbPath: string = './data/spacefolding.db') {
     mkdirSync(dirname(dbPath), { recursive: true });
     this.db = new Database(dbPath);
-    this.db.pragma('journal_mode = WAL');
-    this.db.pragma('foreign_keys = ON');
-    // The PostToolUse re-index hook runs in a SEPARATE process that opens this
-    // same per-cwd DB while the MCP server holds it. Without a busy timeout a
-    // colliding write throws SQLITE_BUSY immediately; with it, better-sqlite3
-    // retries for up to 5s before giving up. Set first, before any migration
-    // write, so the very first transaction is already protected.
-    this.db.pragma('busy_timeout = 5000');
-
-    // Migrations run at construction. The version-gated loop is idempotent.
-    const userVersion = this.db.pragma('user_version', { simple: true }) as number;
-    for (const migration of MIGRATIONS) {
-      if (migration.version > userVersion) {
-        for (const stmt of migration.up) {
-          this.db.exec(stmt);
-        }
-      }
+    try {
+      initializeDatabase(this.db);
+    } catch (error) {
+      this.db.close();
+      throw error;
     }
-    this.db.pragma(`user_version = ${CURRENT_VERSION}`);
   }
 
   getProjectOptions(root: string): ProjectSelectionOptions | null {
@@ -332,8 +319,9 @@ export class SQLiteRepository {
   /** Only a root can represent a complete input, even if a child has identical bytes. */
   findChunkByContentHash(contentHash: string, path?: string, projectRoot?: string): ContextChunk | null {
     const rows = this.db
-      .prepare('SELECT * FROM chunks WHERE path IS ? AND parentId IS NULL')
-      .iterate(path ?? null) as Iterable<Row>;
+      .prepare(`SELECT * FROM chunks WHERE path IS ? AND parentId IS NULL
+        AND json_valid(metadata) AND json_extract(metadata, '$.contentHash') = ?`)
+      .iterate(path ?? null, contentHash) as Iterable<Row>;
     for (const row of rows) {
       try {
         const meta = JSON.parse(row.metadata);

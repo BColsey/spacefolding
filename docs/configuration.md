@@ -83,6 +83,13 @@ not re-checked by this boundary.
 
 ## Index ownership and rebuilding
 
+Opening or importing a database upgrades it to SQLite schema version 7 in
+one transaction. The new index narrows duplicate checks by path and content
+hash. It leaves chunk IDs, stored text and the version 6 JSON export format
+unchanged. Allow space for the index on first open. Older versions of
+Spacefolding can overwrite the schema version. Before rolling back, stop
+writers and restore a backup made with the earlier build.
+
 Retrieval uses the current packer immediately, including for an existing index.
 The splitter and file classifier run at ingestion. Unchanged files can reuse
 their old chunks even after these rules change. Supported programming
