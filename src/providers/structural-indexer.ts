@@ -233,7 +233,7 @@ export function extractStructureFallback(
       kind,
       signature: signature.trim(),
       startLine,
-      endLine: findBlockEndLine(lines, index, normalizedLanguage),
+      endLine: findBlockEndLine(lines, index, kind, normalizedLanguage),
       isExported,
       metadata,
     });
@@ -662,22 +662,32 @@ function prunePythonClassStack(classIndents: number[], line: string): void {
   }
 }
 
-function findBlockEndLine(lines: string[], startIndex: number, language?: string): number {
+function findBlockEndLine(lines: string[], startIndex: number, kind: CodeSymbolKind, language?: string): number {
   const startLine = lines[startIndex] ?? '';
   if (language === 'python' && /^\s*(?:async\s+)?(?:def|class)\s+/.test(startLine)) {
     const startIndent = leadingSpaces(startLine);
     for (let i = startIndex + 1; i < lines.length; i++) {
       const line = lines[i];
-      if (line.trim().length === 0) continue;
+      // A multi-line signature can close at the same indent as the def.
+      if (line.trim().length === 0 || /^\s*\)\s*(?::|->)/.test(line)) continue;
       if (leadingSpaces(line) <= startIndent) return i;
     }
     return lines.length;
   }
 
-  let depth = 0;
+  const jsCallable = (language === 'typescript' || language === 'javascript')
+    && (kind === 'function' || kind === 'method');
+  let parentheses = 0, depth = 0;
   let sawBrace = false;
   for (let i = startIndex; i < lines.length; i++) {
-    for (const char of lines[i]) {
+    const code = jsCallable ? stripComments(stripStringLiterals(lines[i]), language) : lines[i];
+    for (const char of code) {
+      if (jsCallable && !sawBrace) {
+        // Parameter types, destructuring and defaults can all contain {}.
+        if (char === '(') parentheses++;
+        if (char === ')' && parentheses > 0) parentheses--;
+        if (parentheses > 0) continue;
+      }
       if (char === '{') {
         depth++;
         sawBrace = true;
@@ -686,6 +696,7 @@ function findBlockEndLine(lines: string[], startIndex: number, language?: string
       }
     }
     if (sawBrace && depth <= 0) return i + 1;
+    if (jsCallable && !sawBrace && parentheses === 0 && code.trimEnd().endsWith(';')) return startIndex + 1;
   }
   return startIndex + 1;
 }

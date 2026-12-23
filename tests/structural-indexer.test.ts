@@ -64,6 +64,39 @@ afterAll(() => {
 });
 
 describe('structural extraction fallback', () => {
+  it.each(['typescript', 'javascript'])('keeps %s parameters and comments out of the body boundary', language => {
+    const source = [
+      'export function normalize(',
+      '  { value } = {},',
+      '  fallback = () => ({ key: "}" }),',
+      ') {',
+      '  // Example: });',
+      '  const close = "}";',
+      '  return value || fallback();',
+      '}',
+      'export function sibling() {}',
+    ].join('\n');
+    const { symbols } = extractStructureFallback(source, language);
+    expect(symbols.find(s => s.name === 'normalize')).toMatchObject({ startLine: 1, endLine: 8 });
+    expect(symbols.find(s => s.name === 'sibling')).toMatchObject({ startLine: 9, endLine: 9 });
+  });
+
+  it('includes the body after a multiline Python signature closes at the original indent', () => {
+    const source = [
+      'class Session:',
+      '    async def renew(',
+      '        self,',
+      '        key,',
+      '    ) -> bool:',
+      '        return await self.write(key)',
+      '    def read(self):',
+      '        return self.key',
+    ].join('\r\n');
+    const { symbols } = extractStructureFallback(source, 'python');
+    expect(symbols.find(s => s.name === 'renew')).toMatchObject({ startLine: 2, endLine: 6 });
+    expect(symbols.find(s => s.name === 'read')).toMatchObject({ startLine: 7, endLine: 8 });
+  });
+
   const python = process.env.PYTHON || 'python3';
   const havePython = spawnSync(python, ['-c', 'import sys; sys.exit(sys.version_info < (3, 10))']).status === 0;
   it.runIf(havePython).each(['bundled', 'module-cache', 'pack-cache'])(
