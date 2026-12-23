@@ -223,15 +223,50 @@ describe('deterministic structural reads', () => {
   it('keeps all reads on the same SQLite snapshot when another writer commits mid-query', async () => {
     const { reader, writer, set, search } = fixture();
     const expected = await search();
-    const lexical = reader.searchByLexical.bind(reader);
-    vi.spyOn(reader, 'searchByLexical').mockImplementationOnce((query, topK) => {
-      const matches = lexical(query, topK);
-      set(writer, 'ExternalUpdate');
-      return matches;
-    });
+    const lexical = reader.scanLexical.bind(reader);
+    vi.spyOn(reader, 'scanLexical').mockImplementationOnce((query, topK, visit) =>
+      lexical(query, topK, (row, lower) => {
+        set(writer, 'ExternalUpdate');
+        visit!(row, lower);
+      })
+    );
     expect(await search()).toEqual(expected);
     expect(await search()).toHaveLength(0);
     expect(await search('ExternalUpdate')).toHaveLength(1);
+  });
+
+  it('scores source rows once, including lexical misses and queries with no long words', async () => {
+    const { reader, chunk, search, set } = fixture();
+    reader.storeChunk({ ...chunk, text: 'export const MixedCase = 2' });
+    set(reader, 'ReadAccount');
+    const short = makeChunk('short', 'other.ts', 3);
+    reader.storeChunk(short);
+    reader.storeCodeStructure(short.id, [makeSymbol(short, 'Db')], []);
+    const fullScan = vi.spyOn(reader, 'getAllChunks');
+    const textScan = vi.spyOn(reader, 'searchByLexical');
+    const sharedScan = vi.spyOn(reader, 'scanLexical');
+
+    const [body] = await search('MixedCase');
+    expect(body.sources).toEqual(['fts', 'structural']);
+    expect(body.reasons).toContain('sparse exact identifier declaration: mixedcase');
+    expect((await search())[0].chunkId).toBe(chunk.id);
+    expect((await search('Db'))[0].chunkId).toBe(short.id);
+    expect(fullScan).not.toHaveBeenCalled();
+    expect(textScan).not.toHaveBeenCalled();
+    expect(sharedScan).toHaveBeenCalledTimes(3);
+  });
+
+  it('discards partial scores before recovering from a failed text scan', async () => {
+    const { reader, chunk, search } = fixture();
+    const [expected] = await search();
+    vi.spyOn(reader, 'scanLexical').mockImplementationOnce((_query, _topK, visit) => {
+      visit!(chunk, chunk.text.toLowerCase());
+      throw new Error('cursor interrupted');
+    });
+    const [fallback] = await search();
+    expect(fallback.score).toBe(expected.score);
+    expect(fallback.reasons).toContain('text retrieval unavailable: cursor interrupted');
+    expect(await search()).toEqual([expected]);
   });
 
   it('does not publish uncommitted data on rollback', async () => {

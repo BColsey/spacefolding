@@ -372,27 +372,65 @@ export class HybridRetriever {
     const retrievalWarnings: string[] = [];
     const strongIdentifiers = buildStrongIdentifierSet(query, structuralQuery);
     const strongIdentifierCases = buildStrongIdentifierCaseSet(query, structuralQuery);
+    const fieldWarnings: string[] = [];
+    const fields = prepareSparseFields(this.storage, fieldWarnings, revision);
+    const sparseTerms = buildSparseStructuralTerms(structuralQuery, fields.stems);
+    const pathIntentTerms = buildPathIntentTerms(sparseTerms);
+    const shouldScoreSparseFields = sparseTerms.length > 0 || strongIdentifiers.size > 0;
+    const visitChunks = shouldScoreSparseFields
+      || structuralQuery.tokens.length > 0 || structuralQuery.identifierParts.length > 0;
+    const pathScores = new Map<string, ReturnType<typeof scorePathIntent>>();
+    const sparseHits: { chunkId: string; score: number; reasons: string[] }[] = [];
+
+    const visit = (chunk: SearchChunk, lower?: string) => {
+      if (chunk.metadata?.split) return;
+      const sparseScore = shouldScoreSparseFields ? scoreSparseStructuralFields(
+        chunk, sparseTerms, fields.forChunk(chunk.id), strongIdentifiers, strongIdentifierCases, lower
+      ) : { score: 0, reasons: [] };
+      const path = chunk.path ?? '';
+      let pathIntent = pathScores.get(path);
+      if (!pathIntent) {
+        pathIntent = scorePathIntent(chunk, structuralQuery, pathIntentTerms);
+        pathScores.set(path, pathIntent);
+      }
+      const score = sparseScore.score + pathIntent.score;
+      if (score > 0) {
+        sparseHits.push({ chunkId: chunk.id, score, reasons: [...pathIntent.reasons, ...sparseScore.reasons] });
+      }
+    };
+
     let lexicalResults: { chunkId: string; score: number }[] = [];
+    const limit = Math.max(topK, 50);
+    let scanned = false;
     try {
-      lexicalResults = typeof this.storage.searchByLexical === 'function'
-        ? this.storage.searchByLexical(query, Math.max(topK, 50))
-        : this.storage.searchByText(query, Math.max(topK, 50));
+      if (visitChunks && typeof this.storage.scanLexical === 'function') {
+        lexicalResults = this.storage.scanLexical(query, limit, visit);
+        scanned = true;
+      } else {
+        lexicalResults = typeof this.storage.searchByLexical === 'function'
+          ? this.storage.searchByLexical(query, limit)
+          : this.storage.searchByText(query, limit);
+      }
     } catch (err) {
+      // A cursor can fail partway through. The fallback scores every row.
+      sparseHits.length = 0;
       pushUniqueWarning(retrievalWarnings, `text retrieval unavailable: ${errorMessage(err)}`);
     }
 
     let structuralResults: StructuralSearchResult[] = [];
     try {
-      structuralResults = this.storage.searchByStructure(structuralQuery, Math.max(topK, 50));
+      structuralResults = this.storage.searchByStructure(structuralQuery, limit);
     } catch (err) {
       pushUniqueWarning(retrievalWarnings, `structural retrieval unavailable: ${errorMessage(err)}`);
     }
-    const fields = prepareSparseFields(this.storage, retrievalWarnings, revision);
-    const sparseTerms = buildSparseStructuralTerms(structuralQuery, fields.stems);
-    const pathIntentTerms = buildPathIntentTerms(sparseTerms);
-    const candidates = new Map<string, FusedCandidate>();
-    const shouldScoreSparseFields = sparseTerms.length > 0 || strongIdentifiers.size > 0;
+    if (visitChunks && !scanned) {
+      for (const chunk of this.storage.getAllChunks()) visit(chunk);
+    }
+    retrievalWarnings.push(...fieldWarnings);
 
+    // Preserve the stable tie order and reasons of lexical, exact, then
+    // sparse candidates, even though the two text passes share a cursor.
+    const candidates = new Map<string, FusedCandidate>();
     for (const result of lexicalResults) {
       const lexicalScore = scaleDeterministicLexicalScore(result.score);
       if (lexicalScore <= 0) continue;
@@ -430,40 +468,20 @@ export class HybridRetriever {
       candidates.set(result.chunkId, existing);
     }
 
-    if (shouldScoreSparseFields || structuralQuery.tokens.length > 0 || structuralQuery.identifierParts.length > 0) {
-      // Split files share paths. Their intent scores are specific to this query.
-      const pathScores = new Map<string, ReturnType<typeof scorePathIntent>>();
-      for (const chunk of this.storage.getAllChunks()) {
-        if (chunk.metadata?.split) continue;
-        const sparseScore = shouldScoreSparseFields ? scoreSparseStructuralFields(
-          chunk,
-          sparseTerms,
-          fields.forChunk(chunk.id),
-          strongIdentifiers,
-          strongIdentifierCases
-        ) : { score: 0, reasons: [] };
-        const path = chunk.path ?? '';
-        let pathIntent = pathScores.get(path);
-        if (!pathIntent) {
-          pathIntent = scorePathIntent(chunk, structuralQuery, pathIntentTerms);
-          pathScores.set(path, pathIntent);
-        }
-        const combinedScore = sparseScore.score + pathIntent.score;
-        if (combinedScore <= 0) continue;
-        const existing = candidates.get(chunk.id) ?? {
-          fusedScore: 0,
-          sources: new Set<RetrievalSource>(),
-          sourceScores: {},
-          reasons: [],
-        };
-        existing.fusedScore += combinedScore;
-        existing.sources.add('structural');
-        existing.sourceScores.structural = (existing.sourceScores.structural ?? 0) + combinedScore;
-        for (const reason of [...pathIntent.reasons, ...sparseScore.reasons]) {
-          if (!existing.reasons.includes(reason) && existing.reasons.length < 8) existing.reasons.push(reason);
-        }
-        candidates.set(chunk.id, existing);
+    for (const { chunkId, score, reasons } of sparseHits) {
+      const existing = candidates.get(chunkId) ?? {
+        fusedScore: 0,
+        sources: new Set<RetrievalSource>(),
+        sourceScores: {},
+        reasons: [],
+      };
+      existing.fusedScore += score;
+      existing.sources.add('structural');
+      existing.sourceScores.structural = (existing.sourceScores.structural ?? 0) + score;
+      for (const reason of reasons) {
+        if (!existing.reasons.includes(reason) && existing.reasons.length < 8) existing.reasons.push(reason);
       }
+      candidates.set(chunkId, existing);
     }
 
     fields.publish();
@@ -1193,12 +1211,15 @@ function prepareSparseFields(storage: SQLiteRepository, warnings: string[], revi
   };
 }
 
+type SearchChunk = Pick<ContextChunk, 'id' | 'path' | 'text' | 'metadata'>;
+
 function scoreSparseStructuralFields(
-  chunk: ContextChunk,
+  chunk: SearchChunk,
   terms: SparseStructuralTerm[],
   { symbolFields, referenceFields }: SparseFields,
   strongIdentifiers: Set<string> = new Set(),
-  strongIdentifierCases: Set<string> = new Set()
+  strongIdentifierCases: Set<string> = new Set(),
+  lower?: string
 ): { score: number; reasons: string[] } {
   const path = chunk.path ?? '';
   const normalizedPath = normalizeSymbolName(path);
@@ -1260,7 +1281,7 @@ function scoreSparseStructuralFields(
     if (reasons.length < 5) reasons.push(`sparse exact identifier path: ${basenameStem}`);
   }
 
-  const strongTextMatch = scoreStrongIdentifierText(chunk.text, strongIdentifiers);
+  const strongTextMatch = scoreStrongIdentifierText(chunk.text, strongIdentifiers, lower);
   if (strongTextMatch.score > 0) {
     score += strongTextMatch.score;
     for (const reason of strongTextMatch.reasons) {
@@ -1279,7 +1300,8 @@ function scoreSparseStructuralFields(
 
 function scoreStrongIdentifierText(
   text: string,
-  strongIdentifiers: Set<string>
+  strongIdentifiers: Set<string>,
+  lower?: string
 ): { score: number; reasons: string[]; exact: boolean } {
   if (strongIdentifiers.size === 0 || text.length === 0) {
     return { score: 0, reasons: [], exact: false };
@@ -1290,7 +1312,7 @@ function scoreStrongIdentifierText(
   const reasons: string[] = [];
   // Strong identifiers contain only lowercase ASCII letters, digits, _ and $.
   // Most chunks have no occurrence at all, especially for long issue reports.
-  const lower = text.toLowerCase();
+  lower ??= text.toLowerCase();
   for (const identifier of strongIdentifiers) {
     if (!lower.includes(identifier)) continue;
     const escaped = escapeRegExp(identifier);
@@ -1332,7 +1354,7 @@ function escapeRegExp(value: string): string {
 }
 
 function scorePathIntent(
-  chunk: ContextChunk,
+  chunk: SearchChunk,
   structuralQuery: StructuralQuery,
   expandedTerms: string[] = []
 ): { score: number; reasons: string[] } {

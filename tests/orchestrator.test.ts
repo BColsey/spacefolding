@@ -111,9 +111,9 @@ describe('PipelineOrchestrator', () => {
       expect(before.chunks[0].text).toBe(chunk.text);
       expect(before.tiers.get(chunk.id)).toBe('hot');
 
-      const lexical = storage.searchByLexical.bind(storage);
-      vi.spyOn(storage, 'searchByLexical').mockImplementationOnce((query, topK) => {
-        const hits = lexical(query, topK);
+      const lexical = storage.scanLexical.bind(storage);
+      vi.spyOn(storage, 'scanLexical').mockImplementationOnce((query, topK, visit) => {
+        const hits = lexical(query, topK, visit);
         writer.storeChunk({ ...chunk, text: 'export const Other = 2;' });
         writer.removeAllDependenciesForChunk(chunk.id);
         return hits;

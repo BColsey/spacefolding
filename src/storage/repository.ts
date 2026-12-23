@@ -1040,6 +1040,16 @@ export class SQLiteRepository {
 
   /** Deterministic lexical fallback over chunk text and paths. */
   searchByLexical(query: string, topK: number = 50): { chunkId: string; score: number }[] {
+    return this.scanLexical(query, topK);
+  }
+
+  /** @internal Visit every chunk during the text scan, including lexical misses.
+   * The deterministic ranker can score that same row before releasing its text. */
+  scanLexical(
+    query: string,
+    topK: number,
+    visit?: (chunk: Pick<ContextChunk, 'id' | 'path' | 'text' | 'metadata'>, lower?: string) => void
+  ): { chunkId: string; score: number }[] {
     const stopWords = new Set([
       'that', 'this', 'with', 'from', 'does', 'have', 'been', 'were', 'will',
       'would', 'could', 'should', 'than', 'then', 'into', 'when', 'where',
@@ -1051,15 +1061,22 @@ export class SQLiteRepository {
       .split(/\s+/)
       .filter((term) => term.length > 3 && !stopWords.has(term));
     const uniqueTerms = [...new Set(terms)];
-    if (uniqueTerms.length === 0) return [];
+    if (!uniqueTerms.length && !visit) return [];
 
     const rows = this.db
-      .prepare('SELECT id, text, path FROM chunks')
-      .iterate() as Iterable<{ id: string; text: string; path: string | null }>;
+      .prepare(visit ? 'SELECT id, text, path, metadata FROM chunks' : 'SELECT id, text, path FROM chunks')
+      .iterate() as Iterable<Pick<Row, 'id' | 'text' | 'path' | 'metadata'>>;
 
     const scored: { chunkId: string; score: number }[] = [];
     for (const chunk of rows) {
-      const text = chunk.text.toLowerCase();
+      const text = uniqueTerms.length ? chunk.text.toLowerCase() : undefined;
+      visit?.({
+        id: chunk.id,
+        text: chunk.text,
+        path: chunk.path ?? undefined,
+        metadata: JSON.parse(chunk.metadata),
+      }, text);
+      if (text === undefined) continue;
       const path = (chunk.path ?? '').toLowerCase();
       let score = 0;
       for (const term of uniqueTerms) {
