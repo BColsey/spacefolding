@@ -28,6 +28,9 @@ All notable changes to Spacefolding are documented here. This project adheres to
 - Simultaneous submissions of the same file or message recheck identity
   under the SQLite write lock. Concurrent callers receive the same IDs
   without duplicating chunks or embedding work.
+- File updates save chunks and containment links together. A delayed file
+  update, parser or embedder that encounters a newer source reports a
+  conflict and preserves the newer work.
 - **Data-loss fix.** A malformed `MAX_CHUNKS` value could cause ingestion to
   delete every chunk without a dependency link. Ingestion now rejects invalid
   settings before writing. Unset the variable to use the default of 10,000.

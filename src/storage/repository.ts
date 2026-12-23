@@ -14,7 +14,7 @@ import { randomUUID } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
 import Database from 'better-sqlite3';
 import { mkdirSync } from 'node:fs';
-import { dirname } from 'node:path';
+import { dirname, isAbsolute } from 'node:path';
 import { initializeDatabase } from './schema.js';
 import type { VectorIndex } from './vector-index.js';
 import { BruteForceVectorIndex, tryCreateSqliteVecIndex, VEC_META_TABLE } from './vector-index.js';
@@ -65,6 +65,52 @@ export class SQLiteRepository {
       this.embeddingCompatCheck = null;
       throw error;
     }
+  }
+
+  /** @internal Check asynchronous index results under the same lock used to publish them. */
+  writeForCurrentChunks(chunks: ContextChunk[], write: () => void): void {
+    this.writeChunks(() => {
+      for (const chunk of chunks) {
+        const saved = this.getChunk(chunk.id);
+        if (!saved || saved.text !== chunk.text || saved.path !== chunk.path || saved.language !== chunk.language
+            || saved.parentId !== chunk.parentId || saved.metadata.split !== chunk.metadata.split) {
+          throw new Error('Chunk changed during indexing. Read the current source and retry.');
+        }
+      }
+      write();
+    });
+  }
+
+  /** @internal Project scans cannot adopt unscoped snapshots implicitly. */
+  fileChunks(path: string, projectRoot?: string): ContextChunk[] {
+    const chunks = this.queryChunks({ path });
+    if (projectRoot !== undefined && chunks.some(chunk => chunk.source === 'file' && chunk.metadata.fileSnapshot !== true
+      && (typeof chunk.metadata.projectRoot !== 'string' || !isAbsolute(chunk.metadata.projectRoot)))) {
+      throw new Error('Legacy unscoped file chunks require a fresh database or ingest-project --adopt-legacy-files after backup.');
+    }
+    return chunks.filter(chunk => chunk.source === 'file' && (projectRoot === undefined
+      ? typeof chunk.metadata.projectRoot !== 'string' || !isAbsolute(chunk.metadata.projectRoot)
+      : chunk.metadata.projectRoot === projectRoot));
+  }
+
+  /** @internal Replace one file and its containment edges as a single state change. */
+  replaceFileChunks(path: string, projectRoot: string | undefined, before: ContextChunk[], next: ContextChunk[]): number {
+    return this.writeChunks(() => {
+      if (!isDeepStrictEqual(this.fileChunks(path, projectRoot), before)) {
+        throw new Error('File changed during indexing. Read the current file and retry.');
+      }
+      const kept = new Set(next.map(chunk => chunk.id));
+      const stale = before.filter(chunk => !kept.has(chunk.id));
+      for (const chunk of stale) this.deleteChunk(chunk.id);
+      for (const chunk of next) this.storeChunk(chunk);
+      for (const parent of next) {
+        if (!parent.metadata.split || before.some(c => c.id === parent.id)) continue;
+        for (const id of parent.childrenIds) {
+          this.storeDependency({ fromId: parent.id, toId: id, type: 'contains', weight: 1 });
+        }
+      }
+      return stale.length;
+    });
   }
 
   /** Delete only rows that still equal the pre-scan snapshot, atomically against other writers. */

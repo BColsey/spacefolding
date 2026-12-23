@@ -342,8 +342,18 @@ export class PipelineOrchestrator {
     language?: string
   ): Promise<ContextChunk> {
     parent.childrenIds = children.map(c => c.id);
-    for (const child of children) await this.refreshStoredChunk(child, language);
-    return this.refreshStoredChunk(parent, language);
+    const tree = [...children, parent];
+    if (language !== undefined && tree.some(chunk => chunk.language !== language)) {
+      this.storage.writeForCurrentChunks(tree, () => {
+        for (const chunk of tree) {
+          if (chunk.language === language) continue;
+          chunk.language = language;
+          this.storage.storeChunk({ ...this.storage.getChunk(chunk.id)!, language });
+        }
+      });
+    }
+    for (const chunk of tree) await this.storeChunkStructure(chunk);
+    return parent;
   }
 
   /**
@@ -362,7 +372,7 @@ export class PipelineOrchestrator {
     const fullContentHash = this.contentHash(text);
     const resolvedLanguage = normalizeLanguage(language) ?? inferLanguageFromPath(normalizedPath);
     if (projectRoot !== undefined) projectRoot = projectRootFor(projectRoot);
-    const existingPathChunks = this.fileChunks(normalizedPath, projectRoot);
+    const existingPathChunks = this.storage.fileChunks(normalizedPath, projectRoot);
     const contextKind = projectRoot === undefined ? null : getProjectContextKind(normalizedPath, {
       includeDocs: true, includeTests: true, includeBenchmarks: true,
     });
@@ -374,124 +384,70 @@ export class PipelineOrchestrator {
       return this.syncInstructions(normalizedPath, text, projectRoot!, existingPathChunks, metadata);
     }
     type ??= contextKind ? 'reference' : undefined;
-    const current = existingPathChunks.find(chunk => !chunk.parentId && this.chunkContentHash(chunk) === fullContentHash);
+    const current = existingPathChunks.find(chunk => !chunk.parentId && this.chunkContentHash(chunk) === fullContentHash
+      && (chunk.metadata.split || chunk.text === text));
     const currentTree = current ? existingPathChunks.filter(chunk => chunk.id === current.id || chunk.parentId === current.id) : [];
     if (current && (!current.metadata.split || currentTree.length === Number(current.metadata.childCount) + 1)) {
-      const keep = new Set(currentTree.map(chunk => chunk.id));
-      const deletedChunks = this.deleteChunks(existingPathChunks.filter(chunk => !keep.has(chunk.id)).map(chunk => chunk.id));
-      const refreshedChunks: ContextChunk[] = [];
-      for (const chunk of this.hydrateChildIds(currentTree)) {
-        chunk.metadata = { ...chunk.metadata, ...metadata };
-        if (type !== undefined) chunk.type = type as ChunkType;
-        this.storage.storeChunk(chunk);
-        refreshedChunks.push(await this.refreshStoredChunk(chunk, resolvedLanguage));
-      }
+      const refreshed = this.hydrateChildIds(currentTree).map(chunk => ({
+        ...chunk,
+        type: (type as ChunkType | undefined) ?? chunk.type,
+        language: resolvedLanguage ?? chunk.language,
+        metadata: { ...chunk.metadata, ...metadata },
+      }));
+      const deletedChunks = this.storage.replaceFileChunks(normalizedPath, projectRoot, existingPathChunks, refreshed);
+      for (const chunk of refreshed) await this.storeChunkStructure(chunk);
       return {
         path: normalizedPath, changed: deletedChunks > 0,
-        chunks: refreshedChunks.map(chunk => chunk.id), reusedChunks: refreshedChunks.length,
-        createdChunks: 0, deletedChunks, totalChunks: refreshedChunks.length,
+        chunks: refreshed.map(chunk => chunk.id), reusedChunks: refreshed.length,
+        createdChunks: 0, deletedChunks, totalChunks: refreshed.length,
       };
     }
 
+    // Prepare the entire replacement outside SQLite. Keep the pre-parse rows
+    // untouched so a competing writer can be detected at publication time.
     const reusableByHash = new Map<string, ContextChunk[]>();
     for (const chunk of existingPathChunks) {
-      if (chunk.metadata?.split) continue;
+      if (chunk.metadata.split) continue;
       const hash = this.chunkContentHash(chunk);
       if (!hash) continue;
       const entries = reusableByHash.get(hash) ?? [];
       entries.push(chunk);
       reusableByHash.set(hash, entries);
     }
-
-    const takeReusable = (hash: string): ContextChunk | null => {
-      const entries = reusableByHash.get(hash) ?? [];
-      const reusable = entries.shift();
-      return reusable ?? null;
-    };
-
-    const result = await this.ingester.ingestFileAsync(normalizedPath, text, resolvedLanguage, type as ChunkType | undefined);
-    result.primary.metadata = { ...result.primary.metadata, ...metadata };
-    for (const child of result.split?.children ?? []) child.metadata = { ...child.metadata, ...metadata };
-    const keptIds = new Set<string>();
-    const storedChunkIds: string[] = [];
-    let reusedChunks = 0;
-    let createdChunks = 0;
-
-    if (result.split) {
-      const parent = result.split.parent;
-      parent.metadata.contentHash = fullContentHash;
-      const storedChildren: ContextChunk[] = [];
-
-      for (const child of result.split.children) {
-        const childHash = this.contentHash(child.text);
-        const reusable = takeReusable(childHash);
-        if (reusable) {
-          const updated: ContextChunk = {
-            ...reusable,
-            source: child.source,
-            type: child.type,
-            path: child.path,
-            language: child.language,
-            tokensEstimate: child.tokensEstimate,
-            parentId: parent.id,
-            childrenIds: [],
-            metadata: { ...reusable.metadata, ...child.metadata, contentHash: childHash },
-          };
-          this.storage.storeChunk(updated);
-          await this.storeChunkStructure(updated);
-          keptIds.add(updated.id);
-          storedChunkIds.push(updated.id);
-          storedChildren.push(updated);
-          reusedChunks++;
-          continue;
-        }
-
-        child.metadata.contentHash = childHash;
-        await this.storeChunkWithEmbedding(child);
-        keptIds.add(child.id);
-        storedChunkIds.push(child.id);
-        storedChildren.push(child);
-        createdChunks++;
+    const { primary, split } = await this.ingester.ingestFileAsync(
+      normalizedPath, text, resolvedLanguage, type as ChunkType | undefined
+    );
+    primary.metadata = { ...primary.metadata, ...metadata, contentHash: fullContentHash };
+    const children = split?.children ?? [];
+    const reused = new Set<string>();
+    for (const child of children) {
+      const contentHash = this.contentHash(child.text);
+      const prior = reusableByHash.get(contentHash)?.shift();
+      if (prior && prior.text === child.text) {
+        child.id = prior.id;
+        child.timestamp = prior.timestamp;
+        child.metadata = { ...prior.metadata, ...child.metadata };
+        reused.add(child.id);
       }
-
-      parent.childrenIds = storedChildren.map((child) => child.id);
-      this.storage.storeChunk(parent);
-      await this.storeChunkStructure(parent);
-      keptIds.add(parent.id);
-      storedChunkIds.unshift(parent.id);
-      createdChunks++;
-
-      for (const child of storedChildren) {
-        this.storage.storeDependency({
-          fromId: parent.id,
-          toId: child.id,
-          type: 'contains',
-          weight: 1.0,
-        });
-      }
-    } else {
-      const chunk = result.primary;
-      chunk.metadata.contentHash = fullContentHash;
-      await this.storeChunkWithEmbedding(chunk);
-      keptIds.add(chunk.id);
-      storedChunkIds.push(chunk.id);
-      createdChunks++;
+      child.metadata = { ...child.metadata, ...metadata, contentHash };
     }
-
-    const staleIds = existingPathChunks
-      .filter((chunk) => !keptIds.has(chunk.id))
-      .map((chunk) => chunk.id);
-    const deletedChunks = this.deleteChunks(staleIds);
-    this.storage.evictUnlinkedChunks(maxChunks, result.primary.id);
+    primary.childrenIds = children.map(child => child.id);
+    const next = [...children, primary];
+    const deletedChunks = this.storage.replaceFileChunks(normalizedPath, projectRoot, existingPathChunks, next);
+    for (const chunk of next) {
+      if (chunk.metadata.split || reused.has(chunk.id)) await this.storeChunkStructure(chunk);
+      else await this.indexStoredChunk(chunk);
+    }
+    this.storage.evictUnlinkedChunks(maxChunks, primary.id);
 
     return {
       path: normalizedPath,
       changed: true,
-      chunks: storedChunkIds,
-      reusedChunks,
-      createdChunks,
+      chunks: [primary.id, ...primary.childrenIds],
+      reusedChunks: reused.size,
+      createdChunks: next.length - reused.size,
       deletedChunks,
-      totalChunks: storedChunkIds.length,
+      totalChunks: next.length,
     };
   }
 
@@ -539,17 +495,6 @@ export class PipelineOrchestrator {
     }
 
     return { files: files.length, chunks, skipped };
-  }
-
-  private fileChunks(path: string, projectRoot?: string): ContextChunk[] {
-    const chunks = this.storage.queryChunks({ path });
-    if (projectRoot !== undefined && chunks.some(chunk => chunk.source === 'file' && chunk.metadata.fileSnapshot !== true
-      && (typeof chunk.metadata.projectRoot !== 'string' || !isAbsolute(chunk.metadata.projectRoot)))) {
-      throw new Error('Legacy unscoped file chunks require a fresh database or ingest-project --adopt-legacy-files after backup.');
-    }
-    return chunks.filter(chunk => chunk.source === 'file' && (projectRoot === undefined
-      ? typeof chunk.metadata.projectRoot !== 'string' || !isAbsolute(chunk.metadata.projectRoot)
-      : chunk.metadata.projectRoot === projectRoot));
   }
 
   private async syncInstructions(
@@ -681,8 +626,8 @@ export class PipelineOrchestrator {
 
   /** Delete all chunks currently associated with a file path. */
   deleteChunksForPath(path: string, projectRoot?: string): number {
-    const chunks = this.fileChunks(normalizePath(path), projectRoot === undefined ? undefined : projectRootFor(projectRoot));
-    return this.deleteChunks(chunks.map((chunk) => chunk.id));
+    const chunks = this.storage.fileChunks(normalizePath(path), projectRoot === undefined ? undefined : projectRootFor(projectRoot));
+    return this.storage.deleteUnchangedChunks(chunks);
   }
 
   async compressChunks(
@@ -725,10 +670,6 @@ export class PipelineOrchestrator {
   }
 
   /** Store a chunk and await its embedding */
-  private async storeChunkWithEmbedding(chunk: ContextChunk): Promise<void> {
-    this.storage.storeChunk(chunk);
-    await this.indexStoredChunk(chunk);
-  }
 
   private async indexStoredChunk(chunk: ContextChunk): Promise<void> {
     if (this.embeddingProvider) {
@@ -739,7 +680,9 @@ export class PipelineOrchestrator {
         // Embedding failure is non-fatal — chunk is still stored
       }
       if (embedding.length > 0) {
-        this.storage.storeEmbedding(chunk.id, embedding, this.embeddingModel);
+        this.storage.writeForCurrentChunks([chunk], () => {
+          this.storage.storeEmbedding(chunk.id, embedding, this.embeddingModel);
+        });
       }
     }
     await this.storeChunkStructure(chunk);
@@ -781,38 +724,29 @@ export class PipelineOrchestrator {
         }
       }
     }
-    if (batch.length > 0) {
-      this.storage.storeEmbeddingsMany(batch, this.embeddingModel);
-    }
-
-    for (const [fromId, toIds] of containsLinks) {
-      if (!incomingIds.has(fromId) && !this.storage.getChunk(fromId)) continue;
-      for (const toId of toIds) {
-        if (!incomingIds.has(toId) && !this.storage.getChunk(toId)) continue;
-        this.storage.storeDependency({
-          fromId,
-          toId,
-          type: 'contains',
-          weight: 1.0,
-        });
+    if (!batch.length && !containsLinks.size) return;
+    this.storage.writeForCurrentChunks(chunks, () => {
+      if (batch.length) this.storage.storeEmbeddingsMany(batch, this.embeddingModel);
+      for (const [fromId, toIds] of containsLinks) {
+        if (!incomingIds.has(fromId) && !this.storage.getChunk(fromId)) continue;
+        for (const toId of toIds) {
+          if (!incomingIds.has(toId) && !this.storage.getChunk(toId)) continue;
+          this.storage.storeDependency({ fromId, toId, type: 'contains', weight: 1.0 });
+        }
       }
-    }
+    });
   }
 
   private async storeChunkStructure(chunk: ContextChunk): Promise<void> {
-    if (!chunk.path || chunk.metadata?.split || !isSupportedCodeLanguage(chunk.language)) {
-      this.storage.deleteCodeStructure(chunk.id);
-      return;
-    }
-    let extraction: Awaited<ReturnType<StructuralIndexer['extract']>>;
-    try {
-      extraction = await this.structuralIndexer.extract(chunk.text, chunk.language, chunk.path);
-    } catch {
-      this.storage.deleteCodeStructure(chunk.id);
+    const extraction = chunk.path && !chunk.metadata?.split && isSupportedCodeLanguage(chunk.language)
+      ? await this.structuralIndexer.extract(chunk.text, chunk.language, chunk.path).catch(() => null)
+      : null;
+    if (!extraction) {
+      this.storage.writeForCurrentChunks([chunk], () => this.storage.deleteCodeStructure(chunk.id));
       return;
     }
 
-    this.storage.storeCodeStructure(
+    this.storage.writeForCurrentChunks([chunk], () => this.storage.storeCodeStructure(
       chunk.id,
       extraction.symbols.map((symbol) => ({
         ...symbol,
@@ -828,7 +762,7 @@ export class PipelineOrchestrator {
         language: chunk.language,
         metadata: { ...reference.metadata, backend: extraction.backend },
       }))
-    );
+    ));
   }
 
   private contentHash(text: string): string {
@@ -838,22 +772,6 @@ export class PipelineOrchestrator {
   private chunkContentHash(chunk: ContextChunk): string | null {
     const hash = chunk.metadata?.contentHash;
     return typeof hash === 'string' ? hash : null;
-  }
-
-  private async refreshStoredChunk(
-    chunk: ContextChunk,
-    language?: string
-  ): Promise<ContextChunk> {
-    const normalizedLanguage = normalizeLanguage(language);
-    if (normalizedLanguage !== undefined && chunk.language !== normalizedLanguage) {
-      const updated = { ...chunk, language: normalizedLanguage };
-      this.storage.storeChunk(updated);
-      await this.storeChunkStructure(updated);
-      return updated;
-    }
-
-    await this.storeChunkStructure(chunk);
-    return chunk;
   }
 
   private annotateChunkTree(chunk: ContextChunk, metadata: Record<string, unknown>): void {

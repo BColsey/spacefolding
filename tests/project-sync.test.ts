@@ -12,25 +12,101 @@ import { estimateTokens } from '../src/providers/token-estimator.js';
 import { DeterministicEmbeddingProvider } from '../src/providers/deterministic-embedding.js';
 import { DeterministicCompressionProvider } from '../src/providers/deterministic-compression.js';
 import { SimpleDependencyAnalyzer } from '../src/providers/dependency-analyzer.js';
+import { StructuralIndexer } from '../src/providers/structural-indexer.js';
 
 const fixtures: Array<{ root: string; pipeline: PipelineOrchestrator }> = [];
 function connect(root: string) {
   const storage = new SQLiteRepository(join(root, 'index.db'));
   const embedding = new DeterministicEmbeddingProvider();
+  const ingester = new ContextIngester(estimateTokens);
   const pipeline = new PipelineOrchestrator(storage, new ContextScorer(DEFAULT_ROUTING_CONFIG, embedding),
     new ContextRouter(DEFAULT_ROUTING_CONFIG), new DeterministicCompressionProvider(), new SimpleDependencyAnalyzer(),
-    new ContextIngester(estimateTokens), embedding);
-  return { pipeline, storage, embedding };
+    ingester, embedding);
+  return { pipeline, storage, embedding, ingester };
 }
 function fixture() {
   const root = mkdtempSync(join(tmpdir(), 'sf-project-sync-'));
-  const { pipeline, storage, embedding } = connect(root);
+  const { pipeline, storage, embedding, ingester } = connect(root);
   const project = join(root, 'project');
   mkdirSync(project);
   fixtures.push({root, pipeline});
-  return {root, project, pipeline, storage, embedding};
+  return {root, project, pipeline, storage, embedding, ingester};
 }
 afterEach(() => { for (const {root,pipeline} of fixtures.splice(0)) { pipeline.close(); rmSync(root,{recursive:true,force:true}); } });
+
+describe('file publication across writers', () => {
+  it('rejects a slow split after another connection has published a newer file', async () => {
+    const { root, pipeline, ingester, storage } = fixture();
+    const other = connect(root);
+    try {
+      await pipeline.reingestFile('notes.txt', 'original');
+      const parse = ingester.ingestFileAsync.bind(ingester);
+      vi.spyOn(ingester, 'ingestFileAsync').mockImplementationOnce(async (...args) => {
+        const parsed = await parse(...args);
+        await other.pipeline.reingestFile('notes.txt', 'newer revision');
+        return parsed;
+      });
+      await expect(pipeline.reingestFile('notes.txt', 'older revision')).rejects.toThrow(/changed during/i);
+      expect(storage.queryChunks({ path: 'notes.txt' }).map(c => c.text)).toEqual(['newer revision']);
+    } finally { other.pipeline.close(); }
+  });
+
+  it('rolls back a failed file replacement, including the previous vector and full-text rows', async () => {
+    const { pipeline, storage } = fixture();
+    const before = await pipeline.reingestFile('notes.txt', 'originalSentinel');
+    const id = before.chunks[0];
+    const vector = storage.getEmbedding(id);
+    vi.spyOn(storage, 'storeDependency').mockImplementationOnce(() => { throw new Error('failed link'); });
+    await expect(pipeline.reingestFile('notes.txt', 'longReplacement\n'.repeat(2500))).rejects.toThrow('failed link');
+    expect(storage.getAllChunks().map(c => c.id)).toEqual([id]);
+    expect(storage.getEmbedding(id)).toEqual(vector);
+    expect(storage.searchByText('originalSentinel')).toHaveLength(1);
+    expect(storage.searchByText('longReplacement')).toHaveLength(0);
+  });
+
+  it.each(['ingest', 'batch'])('prevents stale %s embeddings from replacing a newer vector', async mode => {
+    const { root, pipeline, embedding, storage } = fixture();
+    const other = connect(root);
+    try {
+      vi.spyOn(embedding, 'embed').mockImplementationOnce(async () => {
+        const original = other.storage.getAllChunks()[0];
+        other.storage.storeChunk({ ...original, text: 'replacement', metadata: {} });
+        other.storage.storeEmbedding(original.id, [0, 1], 'new');
+        return [1, 0];
+      });
+      const operation = mode === 'ingest' ? pipeline.ingest('conversation', 'original') :
+        pipeline.processContext({ text: 'question' }, [{
+          id: 'test', text: 'original', type: 'fact', source: 'test', tokensEstimate: 2, timestamp: 1, childrenIds: [], metadata: {},
+        }]);
+      await expect(operation).rejects.toThrow(/changed during/i);
+      const saved = storage.getAllChunks()[0];
+      expect(saved.text).toBe('replacement');
+      expect(storage.getEmbedding(saved.id)).toEqual({ embedding: [0, 1], model: 'new' });
+    } finally { other.pipeline.close(); }
+  });
+
+  it.each([true, false])('discards stale parser results even after parser failure (success=%s)', async succeeds => {
+    const { root, pipeline, storage } = fixture();
+    const other = connect(root);
+    const extract = StructuralIndexer.prototype.extract;
+    const spy = vi.spyOn(StructuralIndexer.prototype, 'extract').mockImplementationOnce(async function (
+      this: StructuralIndexer, ...args
+    ) {
+      const original = other.storage.getAllChunks()[0];
+      other.storage.storeChunk({ ...original, text: 'export function newer() {}', metadata: {} });
+      other.storage.storeCodeStructure(original.id, [{
+        name: 'newer', normalizedName: 'newer', kind: 'function', startLine: 1, endLine: 1,
+        path: original.path, language: original.language, isExported: true, metadata: {},
+      }], []);
+      if (!succeeds) throw new Error('parser failed');
+      return extract.apply(this, args);
+    });
+    try {
+      await expect(pipeline.ingest('file', 'export function stale() {}', 'code', 'x.ts')).rejects.toThrow(/changed during/i);
+      expect(storage.getAllCodeSymbols().map(s => s.name)).toEqual(['newer']);
+    } finally { spy.mockRestore(); other.pipeline.close(); }
+  });
+});
 
 describe('split snapshot identity', () => {
   const path = 'notes.txt';
