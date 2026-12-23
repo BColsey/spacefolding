@@ -177,6 +177,33 @@ Each cell counts tasks out of 21. A match requires the full literal
 An unrepresented fix contributes zero matches. The model may infer missing
 text. These counts neither determine task success nor exclude any tasks.
 
+### How much of a replacement is unchanged?
+
+[To Diff or Not to Diff?](https://aclanthology.org/2026.findings-acl.1483/)
+studies structure-aware diffs and training a model to choose its output
+format. Here we keep the format, edit groups and six-edit limit fixed.
+To isolate the cost of quoting unchanged text, run this second diagnostic.
+
+```bash
+node_modules/.bin/tsx benchmarks/edit-pilot/reference.ts \
+  "$run" "$python" "$work/$model" --trim > "$run/trimmed.json"
+```
+
+For each replacement, remove identical prefixes and suffixes from both
+sides in whole Unicode code points. Keep a nonempty match that occurs
+exactly once in the original file, counting overlapping occurrences.
+Choose the cuts that save the most escaped JSON bytes, keeping more of
+the prefix on ties. Check the resulting edits against the same parser
+and recorded files before counting tokens. This search ignores the packs
+and the tokenizer when choosing cuts.
+
+All 20 renderings became shorter, from 28,038 to 26,398 tokens in total.
+Reserving one token to stop, 10 fit at 512, 14 at 1,024 and 18 at 2,048.
+At 512, every nonempty selection policy above still showed every required
+match for just one fitting reference. The known-location control below
+showed all matches for all 10. This measures one way to express a known
+change. It leaves the prompts, model and scoring rules untouched.
+
 ## Separate sensitivity control using known locations
 
 The original pilot asks about selection and editing together. This control

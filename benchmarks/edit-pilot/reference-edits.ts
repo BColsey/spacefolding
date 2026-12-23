@@ -7,6 +7,48 @@ type Edit = { path: string; before: string; after: string };
 type Choice = { edit: Edit; bytes: number; start: number; end: number; next: number };
 type Plan = { edits: Edit[]; bytes: number };
 
+// Slice by UTF-16 offset, but measure the escaped UTF-8 bytes of each whole code point.
+function sharedCuts(a: string[], b: string[]) {
+  const cuts = [{ offset: 0, bytes: 0 }];
+  let offset = 0, bytes = 0;
+  for (let i = 0; i < a.length && a[i] === b[i]; i++) {
+    offset += a[i].length;
+    bytes += Buffer.byteLength(JSON.stringify(a[i])) - 2;
+    cuts.push({ offset, bytes });
+  }
+  return cuts;
+}
+
+/** Minimize JSON bytes for one existing edit by dropping matching edges.
+ * Keep the original match unique, including overlapping occurrences. */
+export function trimEdit(source: string, edit: Edit): Edit {
+  const { before, after } = edit;
+  const start = source.indexOf(before);
+  assert.ok(before && start >= 0 && source.indexOf(before, start + 1) === -1);
+  const a = [...before], b = [...after];
+  const left = sharedCuts(a, b);
+  const right = sharedCuts(a.reverse(), b.reverse());
+  const valid = (prefix: number, suffix: number) => {
+    if (prefix + suffix >= before.length || prefix + suffix > after.length) return false;
+    const match = before.slice(prefix, before.length - suffix);
+    const pos = start + prefix;
+    return source.indexOf(match) === pos && source.indexOf(match, pos + 1) < 0;
+  };
+  let prefix = left[0], suffix = right[0], j = right.length - 1;
+  // A substring of an ambiguous match is still ambiguous. As the prefix cut
+  // grows, the largest valid suffix cut can only shrink. Prefer less prefix on ties.
+  for (const candidate of left) {
+    while (j >= 0 && !valid(candidate.offset, right[j].offset)) j--;
+    if (j < 0) break;
+    if (candidate.bytes + right[j].bytes > prefix.bytes + suffix.bytes) {
+      prefix = candidate;
+      suffix = right[j];
+    }
+  }
+  const cut = (text: string) => text.slice(prefix.offset, text.length - suffix.offset);
+  return { path: edit.path, before: cut(before), after: cut(after) };
+}
+
 function lines(text: string) {
   return text.match(/[^\n]*\n|[^\n]+$/g) ?? [];
 }

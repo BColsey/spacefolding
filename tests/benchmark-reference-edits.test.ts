@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { referenceEdits, visibleEdits } from '../benchmarks/edit-pilot/reference-edits.ts';
+import { referenceEdits, trimEdit, visibleEdits } from '../benchmarks/edit-pilot/reference-edits.ts';
 import { parseEdits } from '../benchmarks/edit-pilot/edits.ts';
 
 const path = 'src/example.ts';
@@ -10,6 +10,49 @@ function encode(source: string, target: string, hunks: ReturnType<typeof range>[
 }
 
 describe('reference edit diagnostic', () => {
+  it('trims unchanged code points without splitting Unicode or accepting ambiguous edits', () => {
+    const trim = (before: string, after: string, source = before) => trimEdit(source, { path, before, after });
+    expect(trim('a😀b', 'a😃b')).toEqual({ path, before: '😀', after: '😃' });
+    expect(trim('ab', 'axb')).toEqual({ path, before: 'a', after: 'ax' });
+    expect(trim('ab', 'b')).toEqual({ path, before: 'a', after: '' });
+    expect(trim('aaa', 'aa')).toEqual({ path, before: 'aaa', after: 'aa' });
+    expect(() => trim('aa', 'b', 'aaa')).toThrow();
+    expect(() => trim('abc', 'b', 'def')).toThrow();
+  });
+
+  it('agrees with exhaustive trimming and reconstructs the same file, including JSON escapes', () => {
+    const edges = ['', 'aaa', 'b', '"', '\\', '\r\n', '🌏', '猫'];
+    const changes = [['', 'b'], ['aaa', ''], ['a', 'ba'], ['🔥', '🎉'], ['aba', 'bab']];
+    const size = (value: object) => Buffer.byteLength(JSON.stringify(value));
+    let checks = 0;
+    for (const prefix of edges) for (const suffix of edges) for (const [from, to] of changes) {
+      const before = prefix + from + suffix, after = prefix + to + suffix;
+      const rest = '|' + prefix + '|' + suffix, source = before + rest;
+      if (!before || source.indexOf(before, 1) !== -1) continue;
+      const edit = { path, before, after };
+      const a = [...before], b = [...after];
+      let best = edit;
+      // Try every pair independently, with the smallest prefix cut first.
+      for (let i = 0; i < a.length; i++) {
+        for (let j = i + 1; j <= a.length; j++) {
+          const end = b.length - (a.length - j);
+          if (end < i || a.slice(0, i).join('') !== b.slice(0, i).join('')
+            || a.slice(j).join('') !== b.slice(end).join('')) continue;
+          const match = a.slice(i, j).join('');
+          if (source.indexOf(match, source.indexOf(match) + 1) !== -1) continue;
+          const candidate = { path, before: match, after: b.slice(i, end).join('') };
+          if (size(candidate) < size(best)) best = candidate;
+        }
+      }
+      const actual = trimEdit(source, edit);
+      expect(actual).toEqual(best);
+      const parsed = parseEdits(JSON.stringify({ edits: [actual] }), new Map([[path, source]]));
+      expect(parsed).toMatchObject({ status: 'applicable', replacements: [[path, after + rest]] });
+      checks++;
+    }
+    expect(checks).toBeGreaterThan(250);
+  });
+
   it('keeps insertions at both file edges and deletion coordinates exact', () => {
     expect(encode('a\n', 'new\na\n', [range(0, 0, 1, 1)]))
       .toEqual([{ path, before: 'a\n', after: 'new\na\n' }]);

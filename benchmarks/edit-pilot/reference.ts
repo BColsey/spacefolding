@@ -11,13 +11,18 @@ import { calibrationInputs } from '../task-success/replay-calibration.js';
 import type { TaskSuccessTask } from '../task-success/types.js';
 import { locationInputs } from './locations.js';
 import type { request } from './prepare.js';
-import { referenceEdits, visibleEdits } from './reference-edits.js';
+import { parseEdits } from './edits.js';
+import { referenceEdits, trimEdit, visibleEdits } from './reference-edits.js';
 import { arms } from './selection.js';
 
 const root = fileURLToPath(new URL('../../', import.meta.url));
 const original = '5d29b85d384715e827530fa71d853ce4806a51a16d2d6cdd713c6a3aa1f2edc8';
 
 export function reconstruct(task: TaskSuccessTask, blobs: Map<string, string>) {
+  return renderReference(task, blobs, false);
+}
+
+function renderReference(task: TaskSuccessTask, blobs: Map<string, string>, trim: boolean) {
   const base = task.repository.baseRevision;
   const fix = task.reproducibility.sourceRevision;
   assert.ok(fix && /^[0-9a-f]{40}$/.test(fix) && /^[0-9a-f]{40}$/.test(base));
@@ -35,10 +40,16 @@ export function reconstruct(task: TaskSuccessTask, blobs: Map<string, string>) {
   const files = baseSources(base, blobs, root);
   const fixed = baseSources(fix, blobs, root);
   const targets = new Map(paths.map(path => [path, fixed.get(path)!]));
-  return { paths, edits: referenceEdits(files, targets, hunks) };
+  const full = referenceEdits(files, targets, hunks);
+  if (!trim || !full) return { paths, edits: full };
+  const edits = full.map(edit => trimEdit(files.get(edit.path)!, edit));
+  const parsed = parseEdits(JSON.stringify({ edits }), files);
+  assert.ok(parsed.status === 'applicable' && parsed.replacements.length === targets.size);
+  assert.ok(parsed.replacements.every(([path, text]) => text === targets.get(path)), 'Incorrect trimmed reconstruction');
+  return { paths, edits };
 }
 
-function report(dir: string, python: string, model: string) {
+function report(dir: string, python: string, model: string, trim: boolean) {
   const { data: { tasks } } = calibrationInputs();
   const raw = readFileSync(join(dir, 'requests.jsonl'), 'utf8');
   assert.equal(sha256(raw), original, 'Expected the frozen calibration prompts');
@@ -50,7 +61,7 @@ function report(dir: string, python: string, model: string) {
   }))).sort((a, b) => a.key.localeCompare(b.key));
   assert.equal(requests.length, order.length);
   const cache = new Map<string, string>();
-  const known = tasks.map(task => reconstruct(task, cache));
+  const known = tasks.map(task => renderReference(task, cache, trim));
   const edits = known.map(x => x.edits ? JSON.stringify({ edits: x.edits }) : null);
   const counter = spawnSync(python, ['-B', join(root, 'benchmarks/edit-pilot/reference_count.py'), model], {
     input: JSON.stringify({ requests, counts, edits }), encoding: 'utf8', timeout: 120_000,
@@ -94,6 +105,7 @@ function report(dir: string, python: string, model: string) {
   });
   // No task text, paths, reference contents, prompts or candidate outputs in this report.
   return {
+    ...(trim && { encoding: 'trimmed-edges' }),
     scope: 'calibration', requests: original, locationControl: locations.audit.sha256,
     model: digest, runtime, limit, prompts: requests.length,
     rendered: edits.filter(Boolean).length, fits: references.filter(r => r.fits).length, references, coverage,
@@ -101,6 +113,7 @@ function report(dir: string, python: string, model: string) {
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
-  assert.equal(process.argv.length, 5, 'Expected the pilot folder, Python executable and GGUF path');
-  console.log(JSON.stringify(report(process.argv[2], process.argv[3], process.argv[4]), null, 2));
+  const trim = process.argv.length === 6 && process.argv[5] === '--trim';
+  assert.ok(process.argv.length === 5 || trim, 'Expected the pilot folder, Python executable, GGUF path and optional --trim');
+  console.log(JSON.stringify(report(process.argv[2], process.argv[3], process.argv[4], trim), null, 2));
 }
