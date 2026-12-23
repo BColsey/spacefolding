@@ -23,10 +23,11 @@ export function definitionExcerpt(
   text: string,
   { name, startLine, endLine }: Definition,
   allowance: number,
-  { current = '', siblings = [], limit = allowance, requireDedent = false }: {
+  { current = '', siblings = [], limit = allowance, language, requireDedent = false }: {
     current?: string;
     siblings?: string[];
     limit?: number;
+    language?: string;
     requireDedent?: boolean;
   } = {},
 ): string | null {
@@ -34,7 +35,23 @@ export function definitionExcerpt(
     || startLine < 1 || endLine <= startLine) return null;
   const lines = text.split('\n');
   let start = startLine - 1, end = endLine;
-  if (end > lines.length || !lines[start].match(/[A-Za-z_$][\w$]*/g)?.includes(name)) return null;
+  if (end > lines.length) return null;
+  // Parsers disagree on whether attached attributes belong to a function.
+  // Check the actual signature and keep the prefix in either case.
+  const prefix = language === 'rust' ? /^\s*(?:\/\/|#\[.*\]\s*$)/
+    : language === 'java' ? /^\s*@[\w.]+(?:\(.*\))?\s*$/ : null;
+  let signature = start;
+  if (prefix) {
+    while (signature < end && prefix.test(lines[signature])) signature++;
+    // Previously indexed Rust chunks can have a blank segment separator.
+    let prior = start - 1;
+    if (language === 'rust' && prior > 0 && !lines[prior].trim()) prior--;
+    for (let i = prior; i >= 0 && prefix.test(lines[i]); i--) {
+      // Include ordinary Rust comments only between documentation and code.
+      if (language === 'java' || /^\s*(?:\/\/\/(?!\/)|#\[)/.test(lines[i])) start = i;
+    }
+  }
+  if (signature >= end || !lines[signature].match(/[A-Za-z_$][\w$]*/g)?.includes(name)) return null;
   // A Python block at the edge of a non-final split may continue in the
   // next chunk. Don't spend other excerpts on an unconfirmed ending.
   if (requireDedent && !lines.slice(end).some(line => line.trim())) return null;
@@ -132,6 +149,7 @@ export function fitDefinition(
       ? selected.filter(c => c.parentId === source.parentId && c.text !== current.summary).map(c => c.text)
       : [],
     limit: result.budget,
+    language: source.language,
     requireDedent: source.language === 'python' && typeof splitIndex === 'number'
       && typeof splitTotal === 'number' && splitIndex + 1 < splitTotal,
   });

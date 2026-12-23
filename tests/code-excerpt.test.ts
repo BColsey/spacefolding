@@ -66,6 +66,30 @@ describe('definitionExcerpt', () => {
     expect(definitionExcerpt(part + 'def next(): pass', range, 32, { requireDedent: true })).toContain(part);
     expect(definitionExcerpt(part, range, 32)).toBe(part);
   });
+
+  it.each([
+    ['rust', '/// Returns the stored key.\n// See the caller.\n#[inline]', 'pub fn read_key() -> u8 {\n    42\n}'],
+    ['java', '@Override\n@Nullable', 'public Key read_key() {\n    return key;\n}'],
+  ])('keeps attached %s lines whether the index starts at the signature or earlier', (language, prefix, method) => {
+    const complete = `${prefix}\n${method}`;
+    const source = `// unrelated note\n${complete}\n// unrelated helper`;
+    const expected = `[…]\n${complete}\n[…]`;
+    const limit = estimateTokens(expected);
+    const endLine = 1 + complete.split('\n').length;
+    for (const startLine of [2, endLine - 2]) {
+      const span = { name: 'read_key', startLine, endLine };
+      expect(definitionExcerpt(source, span, 10, { language, limit })).toBe(expected);
+      expect(definitionExcerpt(source, span, 10, { language, limit: limit - 1 })).toBeNull();
+    }
+  });
+
+  it('retains a recorded blank line between Rust docs and a split declaration', () => {
+    const block = '/// Cache the key.\n/// Invalidate on reboot.\n\nfn save_key() {\n    cache();\n}';
+    const source = `// separate helper\n${block}\n// next helper`;
+    const span = { name: 'save_key', startLine: 5, endLine: 7 };
+    const summary = `[…]\n${block}\n[…]`;
+    expect(definitionExcerpt(source, span, 10, { language: 'rust', limit: estimateTokens(summary) })).toBe(summary);
+  });
 });
 
 describe('codeExcerpt', () => {
