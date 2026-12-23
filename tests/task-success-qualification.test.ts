@@ -43,6 +43,10 @@ interface FixtureOptions {
 
 const roots: string[] = [];
 const gitExecutable = resolveGitExecutable();
+// A full matrix creates five isolated checkouts and runs five child judges.
+// Give the outer test room for setup and cleanup on a busy host. Each
+// judge still enforces the fixture's own 10-second execution limit.
+const fullMatrixTimeoutMs = 15_000;
 
 function git(repo: string, args: string[]): string {
   return execFileSync(gitExecutable, ['-c', 'core.hooksPath=/dev/null', '-C', repo, ...args], {
@@ -219,7 +223,7 @@ describe('task-success five-control qualification', () => {
     expect(readFileSync(join(fixture.repo, 'src', 'arithmetic.mjs'), 'utf8')).toBe('user dirty source bytes\n');
     expect(readFileSync(join(fixture.repo, 'operator-notes.txt'), 'utf8')).toBe('untracked operator bytes\n');
     expect((await captureLiveFingerprint(inspected)).digest).toBe(sourceBefore.digest);
-  });
+  }, fullMatrixTimeoutMs);
 
   it('rejects valid executions when pre-patch, gold, or wrong controls mismatch', async () => {
     const prePass = createRepository({ baseExpression: 'a + b' });
@@ -356,5 +360,5 @@ describe('task-success five-control qualification', () => {
     expect(report.tasks[0].repeatedGold.goldSignature).not.toBe(
       report.tasks[0].repeatedGold.repeatedGoldSignature,
     );
-  });
+  }, fullMatrixTimeoutMs);
 });
