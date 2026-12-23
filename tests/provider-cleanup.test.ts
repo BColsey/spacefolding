@@ -82,12 +82,19 @@ describe('finite CLI provider cleanup', () => {
   });
 
   it.each([false, true])('health closes providers before returning or exiting (failure=%s)', async (fails) => {
-    const method = vi.spyOn(PipelineOrchestrator.prototype, 'getAllChunks');
+    const scan = vi.spyOn(SQLiteRepository.prototype, 'getAllChunks');
+    const method = vi.spyOn(SQLiteRepository.prototype, 'getChunkCount');
     if (fails) method.mockImplementation(() => { throw new Error('fixture failure'); });
-    else method.mockReturnValue([]);
+    else method.mockReturnValue(37);
     const result = buildCLI().parseAsync(['--db', db, 'health'], { from: 'user' });
-    if (fails) await expect(result).rejects.toThrow('exit');
-    else await result;
+    if (fails) {
+      await expect(result).rejects.toThrow('exit');
+      expect(console.log).toHaveBeenCalledWith(JSON.stringify({ status: 'error', message: 'Error: fixture failure' }));
+    } else {
+      await result;
+      expect(console.log).toHaveBeenCalledWith(JSON.stringify({ status: 'ok', chunks: 37 }));
+    }
+    expect(scan).not.toHaveBeenCalled();
     expectClosed();
   });
 
