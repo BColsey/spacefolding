@@ -5,20 +5,10 @@ import {
 } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
 import type { ContextChunk, DependencyLink, ExportData } from '../../types/index.js';
-import { initializeDatabase } from '../../storage/schema.js';
+import { SQLiteRepository, type CompressionCacheRow } from '../../storage/repository.js';
 
 // A derived SQLite index does not change the portable JSON format.
 const EXPORT_VERSION = 6;
-
-interface CompressionCacheRow {
-  id: string;
-  taskText: string;
-  summary: string;
-  retainedFacts: string;
-  retainedConstraints: string;
-  sourceChunkIds: string;
-  timestamp: number;
-}
 
 interface ExportFile extends ExportData {
   compressionCache: CompressionCacheRow[];
@@ -90,64 +80,66 @@ export async function exportState(dbPath: string, outputPath: string): Promise<v
   }
 }
 
-export async function importState(dbPath: string, inputPath: string): Promise<void> {
-  const data = JSON.parse(readFileSync(inputPath, 'utf-8')) as Partial<ExportFile>;
-  mkdirSync(dirname(dbPath), { recursive: true });
-
-  const db = new Database(dbPath);
+function stringArrayJson(value: unknown): boolean {
+  if (typeof value !== 'string') return false;
   try {
-    initializeDatabase(db);
+    const parsed: unknown = JSON.parse(value);
+    return Array.isArray(parsed) && parsed.every(item => typeof item === 'string');
+  } catch { return false; }
+}
 
-    const insertChunk = db.prepare(
-      `INSERT OR REPLACE INTO chunks (id, source, type, text, timestamp, path, language, tokensEstimate, parentId, metadata)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
-    );
-    const insertDependency = db.prepare(
-      `INSERT OR REPLACE INTO dependencies (fromId, toId, type, weight)
-       VALUES (?, ?, ?, ?)`
-    );
-    const insertCompression = db.prepare(
-      `INSERT OR REPLACE INTO compression_cache (id, taskText, summary, retainedFacts, retainedConstraints, sourceChunkIds, timestamp)
-       VALUES (?, ?, ?, ?, ?, ?, ?)`
-    );
+function nonEmpty(value: unknown): value is string {
+  return typeof value === 'string' && value.length > 0;
+}
 
-    for (const chunk of data.chunks ?? []) {
-      insertChunk.run(
-        chunk.id,
-        chunk.source,
-        chunk.type,
-        chunk.text,
-        chunk.timestamp,
-        chunk.path ?? null,
-        chunk.language ?? null,
-        chunk.tokensEstimate,
-        chunk.parentId ?? null,
-        JSON.stringify(chunk.metadata ?? {})
-      );
+function readState(input: string): Partial<ExportFile> {
+  let data: Partial<ExportFile>;
+  try {
+    data = JSON.parse(input);
+  } catch {
+    throw new Error('Invalid Spacefolding export JSON.');
+  }
+  // Older exports may omit the version or contain only some collections.
+  const keys = ['chunks', 'dependencies', 'compressionCache'] as const;
+  if (!data || !keys.some(key => Array.isArray(data[key]))
+      || keys.some(key => data[key] !== undefined && !Array.isArray(data[key]))) {
+    throw new Error('Invalid Spacefolding export. Expected arrays of chunks, dependencies or cached summaries.');
+  }
+  if (data.version !== undefined && (!Number.isSafeInteger(data.version) || data.version < 1 || data.version > EXPORT_VERSION)) {
+    throw new Error('Unsupported Spacefolding export version.');
+  }
+  for (const [index, chunk] of (data.chunks ?? []).entries()) {
+    if (!chunk || !nonEmpty(chunk.id) || !nonEmpty(chunk.type) || typeof chunk.source !== 'string'
+        || typeof chunk.text !== 'string' || !Number.isFinite(chunk.timestamp)
+        || !Number.isFinite(chunk.tokensEstimate) || chunk.tokensEstimate < 0
+        || [chunk.path, chunk.language, chunk.parentId].some(v => v != null && typeof v !== 'string')
+        || (chunk.metadata != null && (typeof chunk.metadata !== 'object' || Array.isArray(chunk.metadata)))) {
+      throw new Error(`Invalid chunk at index ${index}.`);
     }
-
-    for (const dependency of data.dependencies ?? []) {
-      insertDependency.run(
-        dependency.fromId,
-        dependency.toId,
-        dependency.type,
-        dependency.weight
-      );
+    chunk.metadata ??= {};
+  }
+  for (const [index, link] of (data.dependencies ?? []).entries()) {
+    if (!link || !nonEmpty(link.fromId) || !nonEmpty(link.toId) || !nonEmpty(link.type) || !Number.isFinite(link.weight)) {
+      throw new Error(`Invalid dependency at index ${index}.`);
     }
-
-    for (const entry of data.compressionCache ?? []) {
-      insertCompression.run(
-        entry.id,
-        entry.taskText,
-        entry.summary,
-        entry.retainedFacts,
-        entry.retainedConstraints,
-        entry.sourceChunkIds,
-        entry.timestamp
-      );
+  }
+  for (const [index, entry] of (data.compressionCache ?? []).entries()) {
+    if (!entry || !nonEmpty(entry.id) || typeof entry.taskText !== 'string' || typeof entry.summary !== 'string'
+        || !Number.isFinite(entry.timestamp)
+        || ![entry.retainedFacts, entry.retainedConstraints, entry.sourceChunkIds].every(stringArrayJson)) {
+      throw new Error(`Invalid cached summary at index ${index}.`);
     }
+  }
+  return data;
+}
+
+export async function importState(dbPath: string, inputPath: string): Promise<void> {
+  const data = readState(readFileSync(inputPath, 'utf8'));
+  const repository = new SQLiteRepository(dbPath);
+  try {
+    repository.mergeState(data.chunks ?? [], data.dependencies ?? [], data.compressionCache ?? []);
   } finally {
-    db.close();
+    repository.close();
   }
 }
 

@@ -19,6 +19,9 @@ All notable changes to Spacefolding are documented here. This project adheres to
 - JSON export takes a consistent snapshot, protects the database and its
   sidecars from accidental overwrite, and replaces the destination only
   after writing the complete file.
+- Imports validate the input and merge atomically. Reimporting unchanged
+  text preserves vectors and full-text matches. The upgrade checks for
+  stale search entries left by older imports and repairs affected indexes.
 - SQLite schema version 7 indexes duplicate lookups by path and content hash.
   Opening and importing now apply migrations atomically and reject databases
   from newer builds. JSON exports remain at version 6.

@@ -87,6 +87,10 @@ assert.equal(status, 200);
 assert.equal(page.match(/data:font\/woff2;base64,/g)?.length, 3);
 assert.ok(page.includes('SpaceFoldingLogo.mount') && page.includes('id="retrieve-budget"'));
 execFileSync(process.execPath, [cli, 'ingest-project', process.argv[2]], { timeout: 30_000, stdio: 'inherit' });
+// Exercise a merge into the original index before both clients retrieve.
+for (const command of ['export', 'import']) {
+  execFileSync(process.execPath, [cli, command, 'roundtrip.json'], { timeout: 30_000 });
+}
 const output = execFileSync(process.execPath, [cli, 'retrieve', '--query', 'InstalledPackageSentinel', '--strategy', 'structural'], {
   timeout: 30_000, encoding: 'utf8',
 });

@@ -125,8 +125,8 @@ export class SQLiteRepository {
 
   storeChunk(chunk: ContextChunk): void {
     const existing = this.db
-      .prepare('SELECT text FROM chunks WHERE id = ?')
-      .get(chunk.id) as { text: string } | undefined;
+      .prepare('SELECT text, path, language FROM chunks WHERE id = ?')
+      .get(chunk.id) as Pick<Row, 'text' | 'path' | 'language'> | undefined;
     const textChanged = existing !== undefined && existing.text !== chunk.text;
 
     this.db
@@ -157,8 +157,8 @@ export class SQLiteRepository {
         JSON.stringify(chunk.metadata)
       );
 
-    if (textChanged) {
-      this.deleteEmbedding(chunk.id);
+    if (textChanged) this.deleteEmbedding(chunk.id);
+    if (existing && (textChanged || existing.path !== (chunk.path ?? null) || existing.language !== (chunk.language ?? null))) {
       this.deleteCodeStructure(chunk.id);
     }
     // A chunk stored without an embedding makes the index incomplete until backfilled.
@@ -299,7 +299,7 @@ export class SQLiteRepository {
   getCompression(id: string): CompressionResult | null {
     const row = this.db
       .prepare('SELECT * FROM compression_cache WHERE id = ?')
-      .get(id) as CompRow | undefined;
+      .get(id) as CompressionCacheRow | undefined;
     if (!row) return null;
     return {
       summary: row.summary,
@@ -314,6 +314,22 @@ export class SQLiteRepository {
       count: number;
     };
     return row.count;
+  }
+
+  /** @internal Import one validated snapshot through the same update path as ingestion. */
+  mergeState(chunks: ContextChunk[], dependencies: DependencyLink[], cache: CompressionCacheRow[]): void {
+    this.writeChunks(() => {
+      for (const chunk of chunks) this.storeChunk(chunk);
+      for (const link of dependencies) this.storeDependency(link);
+      const insert = this.db.prepare(`
+        INSERT OR REPLACE INTO compression_cache
+          (id, taskText, summary, retainedFacts, retainedConstraints, sourceChunkIds, timestamp)
+        VALUES (?, ?, ?, ?, ?, ?, ?)`);
+      for (const entry of cache) {
+        insert.run(entry.id, entry.taskText, entry.summary, entry.retainedFacts, entry.retainedConstraints,
+          entry.sourceChunkIds, entry.timestamp);
+      }
+    });
   }
 
   /** Only a root can represent a complete input, even if a child has identical bytes. */
@@ -985,7 +1001,8 @@ interface DepRow {
   weight: number;
 }
 
-interface CompRow {
+/** @internal */
+export interface CompressionCacheRow {
   id: string;
   taskText: string;
   summary: string;

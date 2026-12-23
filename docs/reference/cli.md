@@ -165,6 +165,12 @@ and refuses to overwrite SQLite databases, active sidecars or symbolic links.
 An export omits vectors, code indexes, routing history and saved project
 selection. Keep a database backup for a full restore.
 
+Import validates the JSON before opening the destination. It merges by ID
+and keeps records missing from the export. The merge is atomic. An unchanged
+chunk keeps its vector. Replacing its text removes outdated search data.
+After moving state to a fresh database, use `backfill-embeddings` to
+recreate vectors and ingest the corresponding project to refresh symbols.
+
 ## download-model
 
 ```bash
