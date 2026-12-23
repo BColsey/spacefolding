@@ -5,6 +5,14 @@ All notable changes to Spacefolding are documented here. This project adheres to
 
 ## [Unreleased]
 
+### Editing evaluation (2026-12-23)
+
+- Added a [local model trial](benchmarks/edit-pilot/README.md#literal-edit-results)
+  with separated prompts, isolated tests and controls on 21 familiar tasks.
+  Only the leading-lines control passed a task using literal replacements.
+  The [roadmap](docs/ROADMAP.md#calibration-decision) records what this
+  leaves unresolved before an independent comparison.
+
 ### Retrieval (2026-12-23)
 
 - Concurrent indexing could replace source after a query ranked it. A

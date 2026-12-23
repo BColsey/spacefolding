@@ -75,11 +75,11 @@ are point-in-time measurements rather than implementation plans:
 - [Large repository held-out snapshot](../benchmarks/LARGE-REPO-HELDOUT.md)
 - [Academic comparison](../benchmarks/ACADEMIC-COMPARISON.md)
 
-The new longitudinal, context-arm, and promotion artifacts are synthetic
-benchmark plumbing with `empiricalClaimMade: false`. A
-[real calibration qualification funnel](../benchmarks/task-success/calibration/qualification-funnel.json)
-is now retained, but there is no paired agent/model run, production validity-aware
-integration, or new novelty/outperformance result.
+The [qualification funnel](../benchmarks/task-success/calibration/qualification-funnel.json)
+records how 21 real tasks passed the controls. The [local editing pilot](../benchmarks/edit-pilot/README.md)
+uses those tasks for calibration. It cannot support a holdout claim.
+The longitudinal and promotion examples remain synthetic. Validity-aware
+context stays experimental.
 
 Historical benchmark snapshots retained for traceability:
 

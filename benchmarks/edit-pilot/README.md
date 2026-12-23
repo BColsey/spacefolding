@@ -6,6 +6,10 @@ the retained tests after seeing one context pack. It exercises the path
 from selection to a tested edit. The tasks have already informed development.
 A win here cannot justify a release claim or a change to retrieval defaults.
 
+See the [literal edit results](#literal-edit-results) for test outcomes and costs.
+The [known-location control](#separate-sensitivity-control-using-known-locations)
+separates some selection errors from editing failures.
+
 ## Protocol fixed before inference
 
 Start each task at its recorded pre-fix Git revision. Read regular blobs
@@ -86,6 +90,70 @@ the guest with the judge, so the protocol cannot certify adversarial code
 or guarantee a tamper-proof score. Use only the reviewed image on a
 dedicated Docker host you trust. There is no host execution fallback.
 
+## Literal edit results
+
+On December 23, 2026, the leading-lines control produced the only passing
+change in the seven original conditions. Structural and text retrieval each
+produced 11 applicable edits. In each condition seven touched a file outside
+the reviewed change and all 11 failed tests. Giving the editor known
+locations removed the extra-file edits, but all 11 applicable changes in
+that separate control also failed. Nine failed tests and two failed to load.
+These results give little information about the relative merits of ranking
+methods. They give a reason to check the editor before comparing rankings.
+
+Every row includes the same 21 tasks. **Same** counts prompts identical to
+structural retrieval. **Outside** counts applicable changes touching at least
+one file outside the reference patch. That flag alone cannot establish that
+the file was irrelevant. **Gain/loss** counts paired test passes relative to
+structural. The last row uses privileged selection and has its own run.
+
+| Selection | Empty | Same | Applied | Outside | Passed | Gain/loss |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Task alone | 21 | 0 | 0 | 0 | 0 | 0/0 |
+| Text | 0 | 4 | 11 | 7 | 0 | 0/0 |
+| Structural | 0 | 21 | 11 | 7 | 0 | 0/0 |
+| Whole files | 13 | 1 | 6 | 5 | 0 | 0/0 |
+| Leading lines | 0 | 1 | 11 | 6 | 1 | 1/0 |
+| Reversed | 0 | 1 | 9 | 5 | 0 | 0/0 |
+| First file window | 0 | 1 | 10 | 5 | 0 | 0/0 |
+| Known locations | 0 | 0 | 11 | 0 | 0 | 0/0 |
+
+These are totals across the 21 attempts in each row. Token counts use the
+editor's tokenizer. **Known output** excludes timed-out completions whose usage
+was unavailable. Times are elapsed seconds summed over calls on a shared CPU.
+Other work overlapped, so timing and deadline misses can depend on load.
+No model request or candidate test was retried.
+
+| Selection | Input | Known output | Timeouts | Inference s | Candidate tests s |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Task alone | 3,757 | 1,170 | 0 | 876.7 | 0.0 |
+| Text | 24,339 | 1,923 | 2 | 3,176.7 | 31.2 |
+| Structural | 24,781 | 1,913 | 0 | 2,138.8 | 34.6 |
+| Whole files | 9,238 | 1,578 | 0 | 1,295.8 | 16.5 |
+| Leading lines | 24,464 | 917 | 1 | 2,009.4 | 32.0 |
+| Reversed | 24,781 | 1,919 | 0 | 2,280.2 | 27.5 |
+| First file window | 24,530 | 1,273 | 1 | 2,106.4 | 31.4 |
+| Known locations | 25,115 | 2,617 | 0 | 1,888.8 | 34.9 |
+
+The original materialization built 21 indexes with 1,742 stored vectors in
+49.9 seconds, reusing embeddings of identical text. Text and structural
+retrieval took 0.29 and 1.41 seconds in total. Each scoring run reproduced
+105 controls before testing any candidates, taking 289.1 and 404.4 seconds
+for controls, respectively. Model loading took roughly 0.7 seconds per run.
+These figures exclude installation, downloads and evaluator setup.
+
+### Run identity
+
+The primary requests have SHA-256
+`5d29b85d384715e827530fa71d853ce4806a51a16d2d6cdd713c6a3aa1f2edc8`.
+Preparation used `b6c5e0c`. The scorer at `325dcd6` added the parser, receipt
+checks and scoring code. It regenerated the exact request bytes, with
+unchanged product build, inference adapter and lockfile. The known-location
+control used `a9b83f7`. Both used the same container image and runner
+fingerprint `f62df7d76199dea02c0506c6a1fbf32369c9163607fd6ae1203fbb490a0d9b82`.
+All prompts, usage records, controls and passing test identities were checked
+again from the private receipts. The aggregates here are exploratory.
+
 ## Reproduce locally
 
 Use a full clone with the reviewed commits, Node 22.17.0, Linux with cgroup
@@ -93,6 +161,9 @@ v2, a local Docker daemon at `/var/run/docker.sock`, and a cached local
 BGE model. Budget several CPU hours for inference and five to ten minutes
 for the isolated checks. Build and fetch models before going offline.
 The Python environment is disposable and separate from product dependencies.
+These commands start a **new** run with the current judge. Use the commits
+above in separate full clones for historical comparisons. Keep their lockfiles,
+images, inputs and outputs separate from new runs.
 
 ```bash
 set -euo pipefail

@@ -3,14 +3,16 @@
 Make Spacefolding a dependable local context tool, then establish whether it
 helps coding agents complete real tasks at an acceptable cost.
 
-**Updated** 2026-12-22
+**Updated** 2026-12-23
 
 **Keep full chunks first** and spend spare capacity on
 [matching source lines](PATTERN-compress-overflow.md). The [public replay](../benchmarks/PACK-COVERAGE.md)
 shows why both retrieval and packing matter. Keep text search as a baseline.
-The next investment is an [isolated, paired editing experiment](#4-run-a-frozen-downstream-comparison)
-that measures working fixes and total cost. Defer additional ranking changes
-until the experiment identifies a reason to make them.
+The [first editing trial](../benchmarks/edit-pilot/README.md#literal-edit-results)
+found that the literal editor passed none of the 21 tasks even with known locations.
+**Check the editor before tuning the ranker.** Establish that it can solve
+calibration tasks with sufficient source and output space. Spend a fresh
+holdout only when the comparison can distinguish the alternatives.
 
 This is the sole authority for project priorities, implementation order, future
 experiments, and release gates. Update this document instead of creating another
@@ -47,8 +49,8 @@ accuracy on Django and TypeScript; BM25F leads that metric on Django and Rust.
 These results do not establish better patches or lower actual agent costs.
 See the [frozen retrieval report](../benchmarks/FROZEN-CLAIM.md).
 
-The retained calibration set contains 21 tasks from this repository. There is
-no frozen downstream holdout, paired agent/model result, or production
+The paired model results use the retained 21 tasks from this repository.
+They are calibration only. There is no frozen downstream holdout or production
 validity-aware memory integration. Some historical compression inputs are
 missing. Passing unit tests or `claims:check` cannot close those evidence gaps.
 
@@ -60,7 +62,8 @@ missing. Passing unit tests or `claims:check` cannot close those evidence gaps.
 | 2 | Replayable evidence bundles and explicit statistical decisions | Claim corrections in 1; current-source experiments also require indexing fixes | Independent replay derives every promoted number and verdict | V2 cache/provenance and single-contrast decision gate implemented; historical custody/replay remains unresolved |
 | 3 | Real, qualified calibration dataset | Relevant correctness fixes and evidence retention in 1–2 | Full qualification funnel, accepted tasks, contamination decisions | 21 real tasks qualified under a separate pinned Vitest policy; all 105 controls matched; both curation versions and full funnel retained |
 | 3a | Verify which source lines survive selection | Stable pre-fix inputs and working retrieval | Repeated calibration runs, paired controls and limits checked on independent projects | Implemented and replayed on 250 public issues. A separate 127-issue experiment rejected a change in allocation. |
-| 4 | Frozen paired agent comparison | 3 and a reviewed agent runner | Retained holdout outcomes, costs, controls, and machine-derived decision | Pending |
+| 3b | Check editing feasibility | 3 and isolated candidate execution | Rebuild the inputs, reproduce all controls, count every attempt and check which edits passed | [Local model pilot](../benchmarks/edit-pilot/README.md) completed for the seven selections and known locations. Too few successes to choose a policy. |
+| 4 | Frozen paired agent comparison | 3b and a reviewed agent runner | Retained holdout outcomes, costs, controls, and machine-derived decision | Blocked on establishing editor sensitivity and selecting independent tasks |
 | 5 | Continue, narrow, or stop decision; conditional temporal experiment/release | 4 | Scoped decision linked to retained evidence | Gated |
 
 Documentation consolidation does not complete these milestones. Work can proceed
@@ -78,7 +81,51 @@ Provider repairs cover paired cross-encoder scoring, shared model download
 caching, sidecar recovery, finite-command teardown and deferred ONNX disposal
 after active calls finish. [Local provider configuration](configuration.md#local-reranking)
 lists the tested optional checkpoints. Real-model and Docker checks remain
-release gates. These checks establish operability only.
+release checks. These checks establish operability only.
+
+### Performance and consistency checks
+
+- A [single search](concepts/retrieval-pipeline.md#concurrent-file-updates)
+  reads scores, shortlisted source and dependency hints together. A second
+  writer can update the index while embedding or reranking. Tests exercise
+  both boundaries and recovery from an interrupted vector cache build.
+  A paired replay on the 51-file fixture matched all 570 full responses
+  across 19 tasks, five strategies, three modes and two reranker settings.
+- The [deterministic reader](concepts/retrieval-pipeline.md#repeated-deterministic-queries)
+  can reuse structural fields. We compared `57d4916` with `1d6b6f7` on
+  one index of 78 compiler files at TypeScript `f3d3968`, using the last
+  20 non-merge compiler commit subjects twice in alternating order.
+  Median time fell from 812 to 438 ms. A rebuild measured 793 to 447 ms.
+  All responses matched in both runs. The warm reader used
+  roughly 14 MiB more JavaScript heap. Measure memory and cold startup
+  separately before increasing the cache limits.
+- With BGE and the optional keyword reranker, preserving ordinary exact
+  symbol matches for direct identifier queries improved first-file hits
+  from 7 to 15 of 18 on the fixture and 11 to 23 of 30 in the compiler.
+  Each probe used a quoted, unambiguous name. Applying the same bonus to
+  ordinary words in longer requests lost a hit with the local cross-encoder.
+  The narrower fix preserved the top path on the 19 fixture questions and
+  20 compiler commit subjects. Keep reranking off by default.
+- Reusing compiled [Git ignore rules](https://git-scm.com/docs/gitignore)
+  reduced median filtering time from 116 to 2.9 seconds on a 21,233-path
+  sample from eight repositories. The larger replay agreed with Git on
+  317,114 tracked and hypothetical paths after project exclusions. Literal
+  POSIX backslashes have a [separate exclusion](configuration.md#index-ownership-and-rebuilding)
+  because they can alias nested files. The timing covers filtering alone.
+
+These are local engineering checks on a shared Linux machine. Absolute times,
+synthetic lookups and retrospective commit subjects cannot predict agent cost.
+
+The [deterministic run at `dfd55b1`](https://github.com/BColsey/spacefolding/actions/runs/51291704382)
+passed the fixed-input non-regression gate. The live comparison missed
+the acceptance target. On ten tasks, focused recall averaged 68.3% against
+a 70% floor and tied the current strategy. On 19 ranking queries, structural
+retrieval and FTS both averaged 81.6% recall at ten. The paired 95% interval
+for the first-result advantage included zero. The older `a9b83f7` engine
+reproduced all ten focused results when given the same source. Preserve
+both checks and rerun them after any change to selection or ranking.
+
+### Index maintenance checks
 
 - Make project ingestion synchronize the current version of each file and
   reconcile deleted files within an identified project root. Keep deliberate
@@ -337,17 +384,52 @@ packs and rerun the frozen gate. No data migration is needed.
 
 ## 4. Run a frozen downstream comparison
 
+### Calibration decision
+
+The [paired trial](../benchmarks/edit-pilot/README.md) used a local
+Qwen2.5-Coder-7B editor, one request per task and condition, and no tools.
+Only the leading-lines control recorded a pass. A single success does not
+justify switching selectors. Two separate constraints matter here.
+
+1. **What can be expressed?** A complete whole-line rendering of the
+   reviewed fix fit the response cap on eight tasks. Text and structural
+   packs each showed all required matches on just one of those tasks.
+   Trimming unchanged edges raised the fitting count to ten and left
+   the visible count at one. Those counts describe specific encodings.
+   Other correct implementations may be shorter.
+2. **What can the model solve?** The known-location control exposed every
+   match for those ten compact fixes and still had no passes. Validate
+   basic editing and deliberate abstention first. Then compare a more
+   capable editor on the same calibration tasks, allowing enough output
+   for the reviewed fixes and charging for every extra read. Freeze that
+   pilot separately. Keep misses and timeouts in the denominator.
+
+[SWE-Edit](https://aclanthology.org/2026.findings-emnlp.485/) motivates
+testing the edit interface with identical source. [Edit, But Verify](https://arxiv.org/abs/2604.05100)
+documents how benchmark defects can look like model failures. Keep the
+five executable controls and test that each request format can carry a
+known small change. Check the files and lines touched even for successful
+edits, following the distinction between test success and edit fidelity in
+[When Models Edit Too Much](https://aclanthology.org/2026.emnlp-main.2092/).
+
+Proceed to holdout design only if the editor can use known locations
+reliably enough to estimate a paired effect and an affordable sample size.
+If the editor still rarely passes, narrow work to the harness and inspection
+tools. Keep the holdout untouched.
+
 ### Runner and frozen protocol
 
-The context-arm materializer is currently a dry-run library with no agent/model
-execution. Add only the runner needed to consume its public `agentPayloads`,
-capture patches and actual usage, and invoke the qualified judges. Keep
-`evaluatorAudit`, gold patches, and hidden evidence outside the agent boundary.
+The context-arm materializer remains a dry-run library. The calibration
+adapter uses the public task projection and selected pre-fix source. Keep
+`evaluatorAudit`, gold patches, revisions and hidden tests outside the model
+boundary. Preserve actual input and output usage alongside the outcomes.
 
-Before exposing agent-generated code to execution, establish a container with
-filesystem/network isolation and resource limits, or a microVM. Existing
-disposable clones and process groups are for operator-trusted code and do not
-provide hostile-code isolation.
+The [local runner](../benchmarks/edit-pilot/isolation.ts) uses disposable,
+unprivileged containers with bounded resources, a read-only root, no host
+mounts and no external network. The judge shares the guest with candidate
+code. Before a holdout, review the trust boundary and protect the judge and
+results from candidate interference. A disposable clone alone is suitable
+only for operator-trusted code.
 
 Freeze holdout task identities with repository/time separation from calibration,
 agent/model version, prompts, seeds/repetitions, context and execution budgets,

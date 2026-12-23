@@ -282,8 +282,11 @@ trusted evaluator must build entries from immutable Git blobs and retain that
 external path/revision provenance; do not accept caller-self-attested entries as
 claim evidence.
 
-The audit has `dryRun: true` and `empiricalClaimMade: false`; no agent/model run
-or production context integration exists.
+The materializer's audit has `dryRun: true` and `empiricalClaimMade: false`.
+The [local editing pilot](../../benchmarks/edit-pilot/README.md) separately
+builds its requests from the public projection and pre-fix source, runs an
+offline model, and tests applicable edits in isolated containers. Keep its
+calibration results separate from any holdout.
 
 ## Evaluate Promotion Protocol Eligibility
 

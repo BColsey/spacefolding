@@ -199,7 +199,7 @@ flowchart TB
 | Compression | Deterministic, local, OpenAI-compatible LLM, or LLMLingua providers |
 | Storage | SQLite persistence, FTS5, vector index cache, code symbols, and dependencies |
 | Integration | Docker, CLI, stdio/SSE MCP transport, web inspector, import/export |
-| Evaluation | Commit-derived drafts, executable qualification, retained ledgers, longitudinal controls, blinded context arms, and promotion gates |
+| Evaluation | Commit-derived drafts, executable qualification, blinded context arms, an [offline editing pilot](benchmarks/edit-pilot/README.md), retained ledgers and promotion gates |
 
 ## Evidence Pipeline
 
@@ -269,12 +269,13 @@ npm run benchmark:promotion-gate -- \
   --out /tmp/promotion-gate-report.json
 ```
 
-> **Evidence boundary.** These modules are experimental benchmark plumbing.
-> Their reports and audits use `empiricalClaimMade: false`; promotion
-> `eligible` means protocol eligibility only. A
-> [real calibration qualification funnel](benchmarks/task-success/calibration/qualification-funnel.json)
-> is retained, but no paired agent/model run, production validity-aware integration,
-> or evidence that Spacefolding outperforms other context systems is claimed.
+> **What the tests show.** On the [21 calibration tasks](benchmarks/task-success/calibration/qualification-funnel.json),
+> a local 7B model using literal replacements produced 11 applicable edits
+> with text retrieval and 11 with structural retrieval. Neither condition
+> passed a task, even though every control
+> reproduced. See the [editing results and limits](benchmarks/edit-pilot/README.md#literal-edit-results).
+> These are familiar tasks. Claims about improved coding outcomes or cost
+> require a separate holdout. Promotion `eligible` means protocol eligibility only.
 
 See [run benchmarks](docs/howto/run-benchmarks.md) for schemas, exit codes,
 trust boundaries, and the complete workflow. See the
