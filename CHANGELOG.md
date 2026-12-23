@@ -5,6 +5,16 @@ All notable changes to Spacefolding are documented here. This project adheres to
 
 ## [Unreleased]
 
+### Snapshot consistency (2026-12-22)
+
+- Repeated ingestion now matches complete inputs and returns the original
+  child IDs for split files and conversations. Reimporting a damaged split
+  restores missing children and preserves surviving IDs. Refreshing a file
+  leaves other versions of the same path alone.
+- The index stores a split snapshot and its containment links in one
+  transaction. User-created graph edges can no longer transfer instruction
+  metadata to unrelated memories.
+
 ### Test runner and replay (2026-12-22)
 
 - Updated the development runner to Vitest 4.1.12 after all 105 calibration

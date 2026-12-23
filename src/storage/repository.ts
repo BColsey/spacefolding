@@ -296,11 +296,11 @@ export class SQLiteRepository {
     return row.count;
   }
 
-  /** Find a previously ingested chunk by content hash, scoped by path for files. */
+  /** Only a root can represent a complete input, even if a child has identical bytes. */
   findChunkByContentHash(contentHash: string, path?: string, projectRoot?: string): ContextChunk | null {
     const rows = this.db
-      .prepare(path ? 'SELECT * FROM chunks WHERE path = ?' : 'SELECT * FROM chunks WHERE path IS NULL')
-      .all(...(path ? [path] : [])) as Row[];
+      .prepare('SELECT * FROM chunks WHERE path IS ? AND parentId IS NULL')
+      .iterate(path ?? null) as Iterable<Row>;
     for (const row of rows) {
       try {
         const meta = JSON.parse(row.metadata);
@@ -308,6 +308,41 @@ export class SQLiteRepository {
       } catch { continue; }
     }
     return null;
+  }
+
+  /** @internal Actual children, independent of user-editable graph links. */
+  splitChildren(parent: ContextChunk): ContextChunk[] {
+    const rows = this.db.prepare('SELECT * FROM chunks WHERE path IS ? AND parentId = ? AND source = ?')
+      .all(parent.path ?? null, parent.id, parent.source) as Row[];
+    return rows.map(rowToChunk).filter(c => c.metadata.projectRoot === parent.metadata.projectRoot)
+      .sort((a, b) => Number(a.metadata.splitIndex) - Number(b.metadata.splitIndex));
+  }
+
+  /** @internal Publish a complete split before awaiting any embedding or parser. */
+  storeSnapshotTree(parent: ContextChunk, children: ContextChunk[], repair?: { parent: ContextChunk; children: ContextChunk[] }): void {
+    try {
+      this.db.transaction(() => {
+        if (repair) {
+          if (!isDeepStrictEqual(this.getChunk(parent.id), repair.parent)
+            || !isDeepStrictEqual(this.splitChildren(repair.parent), repair.children)) {
+            throw new Error('Snapshot changed during repair. Retry ingestion.');
+          }
+          const kept = new Set(children.map(c => c.id));
+          for (const child of repair.children) if (!kept.has(child.id)) this.deleteChunk(child.id);
+        }
+        this.storeChunk(parent);
+        for (const child of children) {
+          this.storeChunk(child);
+          this.storeDependency({ fromId: parent.id, toId: child.id, type: 'contains', weight: 1 });
+        }
+      }).immediate();
+    } catch (error) {
+      // A failed repair may have removed entries from the in-memory vector cache.
+      this.vectorIndex = null;
+      this.vectorDataVersion = -1;
+      this.embeddingCompatCheck = null;
+      throw error;
+    }
   }
 
   // ── Structural Code Index ─────────────────────────────────────

@@ -28,6 +28,98 @@ function fixture() {
 }
 afterEach(() => { for (const {root,pipeline} of fixtures.splice(0)) { pipeline.close(); rmSync(root,{recursive:true,force:true}); } });
 
+describe('split snapshot identity', () => {
+  const path = 'notes.txt';
+  const text = Array.from({ length: 800 }, (_, i) => 'Section ' + i + ' contains a distinct project note.').join('\n');
+
+  it('stores a whole file separately when its bytes equal a child of an older snapshot', async () => {
+    const { pipeline, storage } = fixture();
+    const parent = await pipeline.ingest('file', text, 'reference', path);
+    expect(parent.childrenIds.length).toBeGreaterThan(1);
+    const child = storage.getChunk(parent.childrenIds[0])!;
+    const whole = await pipeline.ingest('file', child.text, 'reference', path);
+    expect(whole.parentId).toBeUndefined();
+    expect(whole.id).not.toBe(child.id);
+    expect((await pipeline.ingest('file', child.text, 'reference', path)).id).toBe(whole.id);
+    expect(storage.getChunk(child.id)?.parentId).toBe(parent.id);
+  });
+
+  it('refreshes language only on the matching tree when multiple versions share a path', async () => {
+    const { pipeline, storage } = fixture();
+    const first = await pipeline.ingest('file', text, 'reference', path, 'text');
+    const other = await pipeline.ingest('file', 'preserve this version', 'reference', path, 'text');
+    const again = await pipeline.ingest('file', text, 'reference', path, 'markdown');
+    expect(again.id).toBe(first.id);
+    expect(again.childrenIds).toEqual(first.childrenIds);
+    expect(storage.getChunk(first.childrenIds[0])?.language).toBe('markdown');
+    expect(storage.getChunk(other.id)?.language).toBe('text');
+  });
+
+  it('restores a missing child without refreshing or removing another snapshot', async () => {
+    const { pipeline, storage } = fixture();
+    const first = await pipeline.ingest('file', text, 'reference', path);
+    const other = await pipeline.ingest('file', 'preserve this version', 'reference', path);
+    storage.storeDependency({ fromId: first.childrenIds[1], toId: other.id, type: 'references', weight: 0.4 });
+    storage.deleteChunk(first.childrenIds[0]);
+    const repaired = await pipeline.ingest('file', text, 'reference', path);
+    expect(repaired.id).toBe(first.id);
+    expect(repaired.childrenIds).toHaveLength(first.childrenIds.length);
+    expect(repaired.childrenIds.slice(1)).toEqual(first.childrenIds.slice(1));
+    expect(storage.getDependencies(other.id)).toHaveLength(1);
+    expect(storage.getChunk(other.id)?.text).toBe('preserve this version');
+    const rows = storage.queryChunks({ path });
+    expect(rows).toHaveLength(first.childrenIds.length + 2);
+    expect(rows.filter(c => c.parentId).every(c => c.parentId === repaired.id)).toBe(true);
+    expect((await pipeline.ingest('file', text, 'reference', path)).id).toBe(repaired.id);
+  });
+
+  it('returns the original child IDs for a repeated split conversation', async () => {
+    const { pipeline } = fixture();
+    const first = await pipeline.ingest('conversation', text);
+    const again = await pipeline.ingest('conversation', text);
+    expect(first.childrenIds.length).toBeGreaterThan(1);
+    expect(again.childrenIds).toEqual(first.childrenIds);
+  });
+
+  it('rolls back a split snapshot when linking a child fails', async () => {
+    const { pipeline, storage } = fixture();
+    vi.spyOn(storage, 'storeDependency').mockImplementationOnce(() => { throw new Error('write failed'); });
+    await expect(pipeline.ingest('file', text, 'reference', path)).rejects.toThrow('write failed');
+    expect(storage.getChunkCount()).toBe(0);
+    const retry = await pipeline.ingest('file', text, 'reference', path);
+    expect(retry.childrenIds.length).toBeGreaterThan(1);
+    expect(storage.getDependencies(retry.id)).toHaveLength(retry.childrenIds.length);
+  });
+
+  it('does not overwrite a competing repair with a stale snapshot', async () => {
+    const { pipeline, storage, root } = fixture();
+    const first = await pipeline.ingest('file', text, 'reference', path);
+    storage.deleteChunk(first.childrenIds[0]);
+    const parent = storage.getChunk(first.id)!;
+    const children = storage.splitChildren(parent);
+    const writer = new SQLiteRepository(join(root, 'index.db'));
+    try {
+      writer.storeChunk({ ...children[0], text: 'concurrent update' });
+    } finally {
+      writer.close();
+    }
+    expect(() => storage.storeSnapshotTree(parent, [], { parent, children })).toThrow('changed during repair');
+    expect(storage.getChunk(children[0].id)?.text).toBe('concurrent update');
+  });
+
+  it('does not transfer instruction metadata over a user-supplied graph edge', async () => {
+    const { project, pipeline, storage } = fixture();
+    writeFileSync(join(project, 'AGENTS.md'), '# Build\nRun the tests.');
+    await pipeline.ingestProject(project);
+    const [instructions] = storage.queryChunks({ path: 'AGENTS.md' });
+    const note = await pipeline.ingest('conversation', 'independent memory');
+    storage.storeDependency({ fromId: instructions.id, toId: note.id, type: 'contains', weight: 1 });
+    await pipeline.ingestProject(project);
+    expect(storage.getChunk(note.id)).toEqual(note);
+    expect(storage.getDependencies(note.id)).toHaveLength(1);
+  });
+});
+
 describe('project synchronization', () => {
   it('replaces modified files and removes deleted files without deleting memories', async () => {
     const {project,pipeline,storage} = fixture();

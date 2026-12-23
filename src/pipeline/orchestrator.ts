@@ -286,12 +286,16 @@ export class PipelineOrchestrator {
       ? explicitLanguage ?? inferLanguageFromPath(normalizedPath)
       : explicitLanguage;
     const existing = this.storage.findChunkByContentHash(contentHash, normalizedPath, projectRoot);
+    let repair: { parent: ContextChunk; children: ContextChunk[] } | undefined;
     if (existing) {
-      if (normalizedPath !== undefined && existing.metadata?.split) {
-        const refreshed = await this.refreshStoredChunksForPath(normalizedPath, resolvedLanguage, projectRoot);
-        return refreshed.find((chunk) => chunk.id === existing.id) ?? existing;
+      if (!existing.metadata.split) return this.refreshStoredChunk(existing, resolvedLanguage);
+      const children = this.storage.splitChildren(existing);
+      if (children.length === existing.metadata.childCount && children.every((c, i) => c.metadata.splitIndex === i)) {
+        existing.childrenIds = children.map(c => c.id);
+        for (const child of children) await this.refreshStoredChunk(child, resolvedLanguage);
+        return this.refreshStoredChunk(existing, resolvedLanguage);
       }
-      return this.refreshStoredChunk(existing, resolvedLanguage);
+      repair = { parent: existing, children };
     }
 
     const result: IngestResult =
@@ -309,22 +313,32 @@ export class PipelineOrchestrator {
     }
     chunk.metadata.contentHash = contentHash;
 
-    // If split occurred, store parent (metadata-only) + children (with embeddings)
-    if (result.split) {
-      result.split.parent.metadata.contentHash = contentHash;
-      this.storage.storeChunk(result.split.parent); // No embedding for parent
-      await this.storeChunkStructure(result.split.parent);
-      for (const child of result.split.children) {
-        child.metadata.contentHash = this.contentHash(child.text);
-        await this.storeChunkWithEmbedding(child);
-        this.storage.storeDependency({
-          fromId: result.split.parent.id,
-          toId: child.id,
-          type: 'contains',
-          weight: 1.0,
-        });
+    if (result.split || repair) {
+      const children = result.split?.children ?? [];
+      if (repair) {
+        // Restore the same logical snapshot. Other snapshots of this path and
+        // graph edges to surviving children must retain their identities.
+        chunk.id = repair.parent.id;
+        chunk.timestamp = repair.parent.timestamp;
+        const prior = new Map(repair.children.map(c => [c.metadata.splitIndex, c]));
+        for (const child of children) {
+          child.parentId = chunk.id;
+          const saved = prior.get(child.metadata.splitIndex);
+          if (saved && saved.text === child.text) {
+            child.id = saved.id;
+            child.timestamp = saved.timestamp;
+          }
+        }
+        chunk.childrenIds = children.map(c => c.id);
       }
-      return result.split.parent;
+      this.storage.storeSnapshotTree(chunk, children, repair);
+      if (result.split) {
+        await this.storeChunkStructure(chunk);
+        for (const child of children) await this.indexStoredChunk(child);
+      } else {
+        await this.indexStoredChunk(chunk);
+      }
+      return chunk;
     }
 
     await this.storeChunkWithEmbedding(chunk);
@@ -730,6 +744,10 @@ export class PipelineOrchestrator {
   /** Store a chunk and await its embedding */
   private async storeChunkWithEmbedding(chunk: ContextChunk): Promise<void> {
     this.storage.storeChunk(chunk);
+    await this.indexStoredChunk(chunk);
+  }
+
+  private async indexStoredChunk(chunk: ContextChunk): Promise<void> {
     if (this.embeddingProvider) {
       let embedding: number[] = [];
       try {
@@ -855,31 +873,9 @@ export class PipelineOrchestrator {
     return chunk;
   }
 
-  private async refreshStoredChunksForPath(
-    path: string,
-    language?: string,
-    projectRoot?: string
-  ): Promise<ContextChunk[]> {
-    const refreshedChunks: ContextChunk[] = [];
-    const chunks = this.hydrateChildIds(this.fileChunks(normalizePath(path), projectRoot));
-    for (const chunk of chunks) {
-      refreshedChunks.push(await this.refreshStoredChunk(chunk, language));
-    }
-    return refreshedChunks;
-  }
-
   private annotateChunkTree(chunk: ContextChunk, metadata: Record<string, unknown>): void {
-    const childIds = new Set(chunk.childrenIds);
-    for (const stored of this.storage.getAllChunks()) {
-      if (stored.parentId === chunk.id) childIds.add(stored.id);
-    }
-    for (const dependency of this.storage.getDependencies(chunk.id)) {
-      if (dependency.type === 'contains' && dependency.fromId === chunk.id) {
-        childIds.add(dependency.toId);
-      }
-    }
-    chunk.childrenIds = [...childIds];
-
+    // ingest returns the snapshot's own children. A graph edge alone does
+    // not make another chunk part of an instruction file.
     const annotate = (chunkId: string) => {
       const stored = this.storage.getChunk(chunkId);
       if (!stored) return;
