@@ -18,6 +18,12 @@ afterEach(() => { for (const p of dirs.splice(0)) rmSync(p, { recursive: true, f
 const implementation = { sourceSha256: 'a'.repeat(64), runtimeSha256: 'b'.repeat(64), lockfileSha256: 'c'.repeat(64) };
 
 describe('benchmark input identity', () => {
+  it('uses the same strict capacity setting in the manifest and the index', () => {
+    expect(resolveIndexingConfiguration({}).maxChunks).toBe(10_000);
+    expect(resolveIndexingConfiguration({ MAX_CHUNKS: ' 123 ' }).maxChunks).toBe(123);
+    expect(() => resolveIndexingConfiguration({ MAX_CHUNKS: '1e6' })).toThrow('MAX_CHUNKS');
+  });
+
   it('hashes file bytes with streaming SHA-256 and preserves exact bytes for both arms', async () => {
     const path = join(dir(), 'input.ts');
     const bytes = Buffer.from([0x61, 0xff, 0x00, 0x0a]);

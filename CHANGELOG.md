@@ -7,6 +7,9 @@ All notable changes to Spacefolding are documented here. This project adheres to
 
 ### Snapshot consistency (2026-12-22)
 
+- **Data-loss fix.** A malformed `MAX_CHUNKS` value could cause ingestion to
+  delete every chunk without a dependency link. Ingestion now rejects invalid
+  settings before writing. Unset the variable to use the default of 10,000.
 - Repeated ingestion now matches complete inputs and returns the original
   child IDs for split files and conversations. Reimporting a damaged split
   restores missing children and preserves surviving IDs. Refreshing a file

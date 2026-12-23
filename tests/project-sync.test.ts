@@ -120,6 +120,27 @@ describe('split snapshot identity', () => {
   });
 });
 
+describe('eviction guard', () => {
+  afterEach(() => { vi.unstubAllEnvs(); });
+
+  it.each(['', '   ', 'no', '0', '-3', '1GB', '1.5', '1e2', '0x10', '9007199254740992'])(
+    'rejects MAX_CHUNKS=%j before inserting, updating or pruning any rows', async value => {
+      const { project, pipeline, storage } = fixture();
+      await pipeline.ingest('conversation', 'unrelated memory');
+      writeFileSync(join(project, 'old.ts'), 'existing file');
+      await pipeline.ingestProject(project);
+      unlinkSync(join(project, 'old.ts'));
+      const before = storage.getAllChunks();
+      vi.stubEnv('MAX_CHUNKS', value);
+      await expect(pipeline.ingest('file', 'new entry', 'reference', 'other.md')).rejects.toThrow('MAX_CHUNKS');
+      await expect(pipeline.reingestFile('old.ts', 'changed', undefined, undefined, project)).rejects.toThrow('MAX_CHUNKS');
+      await expect(pipeline.ingestProject(project)).rejects.toThrow('MAX_CHUNKS');
+      await expect(pipeline.ingestDirectory(project)).rejects.toThrow('MAX_CHUNKS');
+      expect(storage.getAllChunks()).toEqual(before);
+    },
+  );
+});
+
 describe('project synchronization', () => {
   it('replaces modified files and removes deleted files without deleting memories', async () => {
     const {project,pipeline,storage} = fixture();

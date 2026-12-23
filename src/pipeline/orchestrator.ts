@@ -30,6 +30,7 @@ import { HybridRetriever } from '../core/retriever.js';
 import type { RetrievalOptions, RetrievalResult } from '../core/retriever.js';
 import { fillBudget, compressOmitted, originalChunkId } from '../core/budget.js';
 import { codeExcerpt } from '../core/code-excerpt.js';
+import { parseChunkLimit } from '../core/chunk-limit.js';
 import { DeterministicCompressionProvider } from '../providers/deterministic-compression.js';
 import { planQuery } from '../core/query-planner.js';
 import {
@@ -277,6 +278,7 @@ export class PipelineOrchestrator {
     language?: string,
     projectRoot?: string
   ): Promise<ContextChunk> {
+    const maxChunks = parseChunkLimit(process.env.MAX_CHUNKS);
     const normalizedPath = path !== undefined ? normalizePath(path) : undefined;
     // Deduplication: file content is scoped by path so identical files at
     // different paths remain distinct chunks.
@@ -342,7 +344,7 @@ export class PipelineOrchestrator {
     }
 
     await this.storeChunkWithEmbedding(chunk);
-    this.enforceMaxChunks();
+    this.enforceMaxChunks(maxChunks);
     return chunk;
   }
 
@@ -357,6 +359,7 @@ export class PipelineOrchestrator {
     language?: string,
     projectRoot?: string
   ): Promise<FileReingestResult> {
+    const maxChunks = parseChunkLimit(process.env.MAX_CHUNKS);
     const normalizedPath = normalizePath(path);
     const fullContentHash = this.contentHash(text);
     const resolvedLanguage = normalizeLanguage(language) ?? inferLanguageFromPath(normalizedPath);
@@ -481,7 +484,7 @@ export class PipelineOrchestrator {
       .filter((chunk) => !keptIds.has(chunk.id))
       .map((chunk) => chunk.id);
     const deletedChunks = this.deleteChunks(staleIds);
-    this.enforceMaxChunks();
+    this.enforceMaxChunks(maxChunks);
 
     return {
       path: normalizedPath,
@@ -518,6 +521,7 @@ export class PipelineOrchestrator {
     type?: string,
     projectRoot = projectRootFor(dirPath)
   ): Promise<{ files: number; chunks: string[]; skipped: number }> {
+    const maxChunks = parseChunkLimit(process.env.MAX_CHUNKS);
     dirPath = projectRootFor(dirPath);
     const walk = walkDir(dirPath);
     const files = walk.files;
@@ -533,7 +537,7 @@ export class PipelineOrchestrator {
 
       const result = await this.reingestFile(storagePathFor(filePath, projectRoot), content, type, undefined, projectRoot);
       for (const chunk of result.chunks) chunks.push(chunk);
-      this.enforceMaxChunks();
+      this.enforceMaxChunks(maxChunks);
     }
 
     return { files: files.length, chunks, skipped };
@@ -569,6 +573,8 @@ export class PipelineOrchestrator {
 
   /** Synchronize a project. Legacy adoption explicitly asserts ownership of unscoped relative file chunks. */
   async ingestProject(dirPath: string, options: ProjectIngestOptions = {}, adoptLegacyFiles = false): Promise<ProjectIngestResult> {
+    // Check before adopting legacy paths or reconciling deleted files.
+    parseChunkLimit(process.env.MAX_CHUNKS);
     dirPath = projectRootFor(dirPath);
     const legacy = this.storage.getAllChunks().filter(chunk => chunk.source === 'file' && chunk.path !== undefined
       && !isAbsolute(chunk.path) && chunk.metadata.fileSnapshot !== true && (typeof chunk.metadata.projectRoot !== 'string' || !isAbsolute(chunk.metadata.projectRoot)));
@@ -683,8 +689,7 @@ export class PipelineOrchestrator {
   }
 
   /** Enforce max chunk count by evicting oldest non-hot chunks */
-  private enforceMaxChunks(): void {
-    const maxChunks = parseInt(process.env.MAX_CHUNKS ?? '10000', 10);
+  private enforceMaxChunks(maxChunks: number): void {
     const current = this.storage.getChunkCount();
     if (current <= maxChunks) return;
 

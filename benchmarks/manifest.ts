@@ -2,6 +2,7 @@ import { spawnSync } from 'node:child_process';
 import { existsSync, readFileSync, statSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { homedir } from 'node:os';
+import { parseChunkLimit } from '../src/core/chunk-limit.js';
 import {
   corpusCompressionManifestDetails,
   type CorpusCompressionConfig,
@@ -63,7 +64,7 @@ export function resolveIndexingConfiguration(env: NodeJS.ProcessEnv = process.en
       strategy: env.CHUNK_STRATEGY ?? 'auto',
       treeSitter: env.CHUNK_TREE_SITTER ?? null,
     },
-    maxChunks: parseInt(env.MAX_CHUNKS ?? '10000', 10),
+    maxChunks: parseChunkLimit(env.MAX_CHUNKS),
     embeddingRuntime: {
       cudaVisibleDevices: (env.BENCH_EMBEDDING ?? '').toLowerCase() === 'gpu' ? env.CUDA_VISIBLE_DEVICES ?? null : null,
       modelCachePath: (env.BENCH_EMBEDDING ?? '').toLowerCase() === 'local'
