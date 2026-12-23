@@ -1,5 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { fillBudget, compressOmitted } from '../src/core/budget.js';
+import { fitDefinition } from '../src/core/code-excerpt.js';
+import { estimateTokens } from '../src/providers/token-estimator.js';
 import { createRetrievalSelectionPolicy, selectRetrievalCandidates, budgetForSelectedCandidates } from '../src/core/retrieval-policy.js';
 import type { ContextChunk } from '../src/types/index.js';
 import type { RetrievalResult } from '../src/core/retriever.js';
@@ -231,6 +233,60 @@ describe('fillBudget', () => {
     // 3 hot chunks = 6000, remaining = 1000, no more fit
     expect(result.selected.length).toBe(3);
     expect(result.totalTokens).toBe(6000);
+  });
+});
+
+describe('fitDefinition', () => {
+  const header = 'function normalizeSettings() {\n';
+  const line = '  readDefaultValue();\n';
+  const call = 'normalizeSettings();\n';
+  const body = header + line.repeat(32) + '}';
+  const definition = { chunkId: 'target', name: 'normalizeSettings', startLine: 2, endLine: 1 + body.split('\n').length };
+  const caller = line.repeat(10) + call + line.repeat(10);
+
+  async function pack(middle: string) {
+    const windows = new Map([
+      ['earlier', caller], ['target', header + line.repeat(14)], ['middle', middle], ['last', caller],
+    ]);
+    const excerpts = new Map([...windows].map(([id, text]) => [id, `[…]\n${text}[…]`]));
+    const chunks = buildChunksMap([...windows].map(([id, window]) => {
+      const content = id === 'target' ? body : window.trimEnd();
+      const text = `// ${'.'.repeat(3000)}\n${content}\n// end`;
+      return makeChunk({ id, text, tokensEstimate: estimateTokens(text) });
+    }));
+    const ranked = [...chunks.keys()].map((id, i) => makeResult(id, 4 - i));
+    const budget = [...excerpts.values()].reduce((sum, s) => sum + estimateTokens(s), 0);
+    const result = fillBudget(ranked, chunks, budget);
+    await compressOmitted(result, ranked, chunks, {
+      estimateCompressed: () => 1,
+      compress: async id => {
+        const summary = excerpts.get(id)!;
+        return { summary, tokensEstimate: estimateTokens(summary) };
+      },
+    });
+    expect(result.totalTokens).toBe(budget);
+    return { result, chunks };
+  }
+
+  it('borrows from multiple later windows without shrinking an earlier one', async () => {
+    const { result, chunks } = await pack(line.repeat(16) + call + line.repeat(16));
+    const before = structuredClone(result);
+    fitDefinition(result, chunks, definition);
+    expect(result.selected[0]).toEqual(before.selected[0]);
+    expect(result.selected[1].text).toContain(body);
+    for (const i of [2, 3]) {
+      expect(result.selected[i].text).toContain(call);
+      expect(result.selected[i].tokensEstimate).toBeLessThan(before.selected[i].tokensEstimate);
+      expect(result.selected[i].tokensEstimate).toBeGreaterThanOrEqual(64);
+    }
+    expect(result.totalTokens).toBeLessThanOrEqual(result.budget);
+  });
+
+  it('abandons all changes if fitting the body would discard a second call or shrink an earlier window', async () => {
+    const { result, chunks } = await pack(call + line.repeat(32) + call);
+    const before = structuredClone(result);
+    fitDefinition(result, chunks, definition);
+    expect(result).toEqual(before);
   });
 });
 

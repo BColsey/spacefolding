@@ -31,7 +31,7 @@ import type { DependencyAnalyzer } from '../types/index.js';
 import { HybridRetriever } from '../core/retriever.js';
 import type { RetrievalOptions, RetrievalResult } from '../core/retriever.js';
 import { fillBudget, compressOmitted, originalChunkId } from '../core/budget.js';
-import { codeExcerpt, definitionExcerpt } from '../core/code-excerpt.js';
+import { codeExcerpt, fitDefinition, MIN_EXCERPT_TOKENS } from '../core/code-excerpt.js';
 import { parseChunkLimit } from '../core/chunk-limit.js';
 import { DeterministicCompressionProvider } from '../providers/deterministic-compression.js';
 import { planQuery } from '../core/query-planner.js';
@@ -874,7 +874,7 @@ export class PipelineOrchestrator {
           if (deterministic && chunk.type === 'code') {
             // Avoid tiny follow-on fragments. A deliberately small request
             // can still receive its first excerpt.
-            if (remaining < 64 && budgetResult.selected.length) return null;
+            if (remaining < MIN_EXCERPT_TOKENS && budgetResult.selected.length) return null;
             // Reserve half for later candidates while a useful neighborhood
             // still fits. Let the final candidate use all remaining space.
             const allowance = attempts === overflowCount
@@ -883,12 +883,7 @@ export class PipelineOrchestrator {
             const siblings = chunk.parentId
               ? budgetResult.selected.filter(c => c.parentId === chunk.parentId).map(c => c.text)
               : [];
-            let summary = codeExcerpt(query, chunk.text, allowance, siblings);
-            if (definition?.chunkId === chunkId && summary) {
-              // Reuse only the tokens already spent. Even a small increase
-              // could crowd out a later candidate at the 64-token cutoff.
-              summary = definitionExcerpt(chunk.text, definition, estimateTokens(summary), [summary, ...siblings]) ?? summary;
-            }
+            const summary = codeExcerpt(query, chunk.text, allowance, siblings);
             if (summary) return { summary, tokensEstimate: estimateTokens(summary) };
             if (siblings.length) return null; // A file reference would be redundant.
           }
@@ -906,6 +901,7 @@ export class PipelineOrchestrator {
         },
         maxCompress: overflowCount,
       });
+      if (definition) fitDefinition(budgetResult, chunkMap, definition);
     }
 
     return {

@@ -12,7 +12,7 @@ describe('definitionExcerpt', () => {
   it('copies the exact indexed lines, including indentation and CRLF, at every cutoff', () => {
     const minimum = estimateTokens(`[…]\n${body}\n[…]`);
     for (let budget = 1; budget <= estimateTokens(text); budget++) {
-      const value = definitionExcerpt(text, span, budget, []);
+      const value = definitionExcerpt(text, span, budget);
       if (budget < minimum) {
         expect(value).toBeNull();
         continue;
@@ -25,16 +25,19 @@ describe('definitionExcerpt', () => {
 
   it('accounts for the terminal newline when that costs less than a marker', () => {
     const value = `[…]\n${body}\n`;
-    expect(definitionExcerpt(`// before\n${body}\n`, span, estimateTokens(value), [])).toBe(value);
+    const source = `// before\n${body}\n`;
+    const limit = estimateTokens(value);
+    expect(definitionExcerpt(source, span, limit)).toBe(value);
+    expect(definitionExcerpt(source, span, 4, { limit })).toBe(value);
   });
 
   it('leaves visible bodies, stale names and invalid line numbers alone', () => {
-    expect(definitionExcerpt(text, span, 100, [body])).toBeNull();
+    expect(definitionExcerpt(text, span, 100, { siblings: [body] })).toBeNull();
     for (const change of [
       { name: 'refresh' }, { name: 'Key' }, { startLine: 0 }, { startLine: 1.5 },
       { endLine: 2 }, { endLine: NaN }, { endLine: 6 },
     ]) {
-      expect(definitionExcerpt(text, { ...span, ...change }, 100, [])).toBeNull();
+      expect(definitionExcerpt(text, { ...span, ...change }, 100)).toBeNull();
     }
   });
 
@@ -42,7 +45,26 @@ describe('definitionExcerpt', () => {
     const method = 'function save(\n  options: {\n    path: string;\n  }\n) {\n  return options.path;\n}';
     const source = `// before\n${method}\n// after`;
     const partial = { name: 'save', startLine: 2, endLine: 5 };
-    expect(definitionExcerpt(source, partial, 40, [method])).toBeNull();
+    expect(definitionExcerpt(source, partial, 40, { current: method })).toBeNull();
+  });
+
+  it('keeps an existing call and the intervening lines when it shifts to the definition', () => {
+    const call = 'await job.refresh$Key();';
+    const both = `${call}\n// separate helpers\n${body}`;
+    const source = `${padding}\n${both}\n${padding}`;
+    const range = { ...span, startLine: 83, endLine: 85 };
+    const required = estimateTokens(`[…]\n${both}\n[…]`);
+    const current = `[…]\n${call}\n[…]`;
+    expect(definitionExcerpt(source, range, 12, { current, limit: required - 1 })).toBeNull();
+    expect(definitionExcerpt(source, range, 12, { current, limit: required })).toContain(both);
+  });
+
+  it('does not assume a non-final Python chunk contains the end of an indented function', () => {
+    const part = 'def load():\n    read()\n';
+    const range = { name: 'load', startLine: 1, endLine: 2 };
+    expect(definitionExcerpt(part, range, 32, { requireDedent: true })).toBeNull();
+    expect(definitionExcerpt(part + 'def next(): pass', range, 32, { requireDedent: true })).toContain(part);
+    expect(definitionExcerpt(part, range, 32)).toBe(part);
   });
 });
 

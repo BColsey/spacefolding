@@ -940,6 +940,45 @@ describe('PipelineOrchestrator', () => {
     }
   });
 
+  it('makes room for a large definition while keeping the caller, the same IDs and the original source', async () => {
+    const { pipeline, storage } = createTestPipeline();
+    try {
+      const body = functionBlock('normalizeSettings', 'one_really_long_configuration_option');
+      const pad = '// other helpers\n'.repeat(140);
+      const source = pad + body + '\n' + pad;
+      const calls = 'const first = normalizeSettings();\nconst second = normalizeSettings();';
+      const fn = await pipeline.ingest('file', source, 'code', 'src/settings.ts');
+      const use = await pipeline.ingest('file', pad + calls + '\n' + pad, 'code', 'src/use.ts');
+      // Keep ranking fixed so this test checks packing only.
+      vi.spyOn(storage, 'searchByText').mockReturnValue([
+        { chunkId: fn.id, score: 2 }, { chunkId: use.id, score: 1 },
+      ]);
+      vi.spyOn(storage, 'searchByLexical').mockReturnValue([]);
+      const limit = 800;
+      expect(estimateTokens(body)).toBeGreaterThan(limit / 2);
+      const result = await pipeline.retrieve('normalizeSettings', limit, { strategy: 'text' });
+      expect(result.chunks.map(c => c.metadata.compressedFrom)).toEqual([fn.id, use.id]);
+      expect(result.chunks[0].text).toContain(body);
+      expect(result.chunks[1].text).toContain(calls);
+      expect(result.chunks[1].tokensEstimate).toBeGreaterThanOrEqual(64);
+      expect(result.totalTokens).toBeLessThanOrEqual(limit);
+      expect(result.totalTokens).toBe(result.chunks.reduce((sum, c) => sum + estimateTokens(c.text), 0));
+      expect(result.utilization).toBe(result.totalTokens / limit);
+      expect(result.compressed).toEqual(result.chunks.map(c => ({
+        chunkId: c.metadata.compressedFrom, summary: c.text, tokensEstimate: estimateTokens(c.text),
+      })));
+      expect(storage.getChunk(fn.id)?.text).toBe(source);
+
+      // Insufficient margin to keep the call site. Neither excerpt should change.
+      const tight = await pipeline.retrieve('normalizeSettings', estimateTokens(body) + 20, { strategy: 'text' });
+      expect(tight.chunks[0].text).toBe(codeExcerpt('normalizeSettings', source, 384));
+      expect(tight.chunks[1].text).toBe(codeExcerpt('normalizeSettings', use.text,
+        tight.budget - tight.chunks[0].tokensEstimate));
+    } finally {
+      pipeline.close();
+    }
+  });
+
   it('captures definition lines with the source before an asynchronous rerank', async () => {
     let replace: () => void;
     const rerank = async () => {

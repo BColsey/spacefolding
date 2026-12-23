@@ -1,10 +1,16 @@
 import { splitIdentifier } from '../providers/structural-indexer.js';
-import { characterBudget } from '../providers/token-estimator.js';
-import type { CodeSymbol } from '../types/index.js';
+import { characterBudget, estimateTokens } from '../providers/token-estimator.js';
+import type { CodeSymbol, ContextChunk } from '../types/index.js';
+import type { BudgetResult } from './budget.js';
 import { expandQuery } from './query-planner.js';
 
 const CLIP = '[…]';
 const MARKER = CLIP.length + 1; // Including the newline.
+
+/** @internal Avoid spending the allowance on tiny follow-on fragments. */
+export const MIN_EXCERPT_TOKENS = 64;
+
+type Definition = Pick<CodeSymbol, 'name' | 'startLine' | 'endLine'>;
 
 function render(lines: string[], start: number, end: number): string {
   const body = lines.slice(start, end).join('\n');
@@ -15,29 +21,50 @@ function render(lines: string[], start: number, end: number): string {
  * selection in charge when the range is unusable or cannot fit. */
 export function definitionExcerpt(
   text: string,
-  { name, startLine, endLine }: Pick<CodeSymbol, 'name' | 'startLine' | 'endLine'>,
-  maxTokens: number,
-  visible: string[],
+  { name, startLine, endLine }: Definition,
+  allowance: number,
+  { current = '', siblings = [], limit = allowance, requireDedent = false }: {
+    current?: string;
+    siblings?: string[];
+    limit?: number;
+    requireDedent?: boolean;
+  } = {},
 ): string | null {
   if (!Number.isSafeInteger(startLine) || !Number.isSafeInteger(endLine)
     || startLine < 1 || endLine <= startLine) return null;
   const lines = text.split('\n');
   let start = startLine - 1, end = endLine;
   if (end > lines.length || !lines[start].match(/[A-Za-z_$][\w$]*/g)?.includes(name)) return null;
+  // A Python block at the edge of a non-final split may continue in the
+  // next chunk. Don't spend other excerpts on an unconfirmed ending.
+  if (requireDedent && !lines.slice(end).some(line => line.trim())) return null;
   const body = lines.slice(start, end).join('\n');
   // A fallback parser can end a range early at a brace in a type annotation.
   // Never shift a window that already contains all the indexed lines.
-  if (visible.some(excerpt => excerpt.includes(body))) return null;
+  if (current.includes(body) || siblings.some(excerpt => excerpt.includes(body))) return null;
+
+  // The original excerpt may also include a call to the same function.
+  // Keep those lines in the new window, including any intervening source.
+  const lower = name.toLowerCase();
+  const mentions = new Set(current.split('\n').filter(line => line.toLowerCase().includes(lower)));
+  if (mentions.size) {
+    for (let i = 0; i < lines.length; i++) {
+      if (!mentions.has(lines[i])) continue;
+      start = Math.min(start, i);
+      end = Math.max(end, i + 1);
+    }
+  }
 
   // At a file edge, keeping a short line (often the final newline) can
-  // cost less than clipping it. Charge only for the markers we emit.
+  // cost less than clipping it, even when we need the larger limit.
   const markers = (start ? MARKER : 0) + (end < lines.length ? MARKER : 0);
-  let spare = characterBudget(maxTokens) - body.length - markers;
+  let spare = characterBudget(allowance) - markers - (end - start - 1);
+  for (let i = start; i < end; i++) spare -= lines[i].length;
   for (;;) {
     let grew = false;
     if (start > 0) {
       const cost = lines[start - 1].length + 1 - (start === 1 ? MARKER : 0);
-      if (cost <= spare) {
+      if (cost <= Math.max(0, spare)) {
         start--;
         spare -= cost;
         grew = true;
@@ -45,7 +72,7 @@ export function definitionExcerpt(
     }
     if (end < lines.length) {
       const cost = lines[end].length + 1 - (end + 1 === lines.length ? MARKER : 0);
-      if (cost <= spare) {
+      if (cost <= Math.max(0, spare)) {
         end++;
         spare -= cost;
         grew = true;
@@ -53,7 +80,87 @@ export function definitionExcerpt(
     }
     if (!grew) break;
   }
-  return spare < 0 ? null : render(lines, start, end);
+  // Allow the definition itself to grow into spare capacity. Additional
+  // context on either side is limited to the original allowance.
+  const window = render(lines, start, end);
+  return window.length <= characterBudget(limit) ? window : null;
+}
+
+function clipped(text: string): boolean {
+  return text.startsWith(CLIP + '\n') || text.endsWith('\n' + CLIP);
+}
+
+// Trim only the outer lines of an existing excerpt. Protect the entire
+// span between mentions, or its center if it matched only identifier parts.
+function trimMargins(text: string, name: string, target: number): string {
+  const lines = text.split('\n');
+  const matches = lines.map(line => line.toLowerCase().includes(name));
+  const first = matches.indexOf(true);
+  const left = first < 0 ? Math.floor(lines.length / 2) : first;
+  const right = first < 0 ? left : matches.lastIndexOf(true);
+  let start = 0, end = lines.length, size = text.length;
+  const capacity = characterBudget(target);
+  while (size > capacity && (start < left || end > right + 1)) {
+    const before = left - start > end - right - 1;
+    const index = before ? start : end - 1;
+    const marker = index === 0 || index === lines.length - 1 ? MARKER : 0;
+    const next = size - lines[index].length - 1 + marker;
+    if (next <= characterBudget(MIN_EXCERPT_TOKENS - 1)) break;
+    size = next;
+    if (before) start++;
+    else end--;
+  }
+  return render(lines, start, end);
+}
+
+/** @internal Plan edits after packing, so every selected item keeps its place.
+ * Commit together only if the definition fits with the supporting excerpts. */
+export function fitDefinition(
+  result: BudgetResult,
+  chunks: Map<string, ContextChunk>,
+  definition: Definition & { chunkId: string },
+): void {
+  const { compressed, selected } = result;
+  const at = compressed.findIndex(c => c.chunkId === definition.chunkId);
+  const source = chunks.get(definition.chunkId);
+  if (at < 0 || source?.type !== 'code' || !clipped(compressed[at].summary)) return;
+  const current = compressed[at];
+  const { splitIndex, splitTotal } = source.metadata;
+  const text = definitionExcerpt(source.text, definition, current.tokensEstimate, {
+    current: current.summary,
+    siblings: source.parentId
+      ? selected.filter(c => c.parentId === source.parentId && c.text !== current.summary).map(c => c.text)
+      : [],
+    limit: result.budget,
+    requireDedent: source.language === 'python' && typeof splitIndex === 'number'
+      && typeof splitTotal === 'number' && splitIndex + 1 < splitTotal,
+  });
+  if (!text) return;
+
+  const name = definition.name.toLowerCase();
+  const changes = new Map([[at, text]]);
+  let total = result.totalTokens + estimateTokens(text) - current.tokensEstimate;
+  for (let i = compressed.length - 1; i > at && total > result.budget; i--) {
+    const c = compressed[i];
+    if (chunks.get(c.chunkId)?.type !== 'code' || !clipped(c.summary)) continue;
+    const shorter = trimMargins(c.summary, name, c.tokensEstimate - (total - result.budget));
+    const saved = c.tokensEstimate - estimateTokens(shorter);
+    if (saved <= 0) continue;
+    total -= saved;
+    changes.set(i, shorter);
+  }
+  if (total > result.budget) return;
+
+  // compressOmitted appends synthetic views in the same order as its report.
+  // Never edit the original chunks or their stored token counts.
+  const offset = selected.length - compressed.length;
+  for (const [index, summary] of changes) {
+    const tokensEstimate = estimateTokens(summary);
+    Object.assign(compressed[index], { summary, tokensEstimate });
+    Object.assign(selected[offset + index], { text: summary, tokensEstimate });
+  }
+  result.totalTokens = total;
+  result.utilization = total / result.budget;
 }
 
 function terms(text: string): Set<string> {
