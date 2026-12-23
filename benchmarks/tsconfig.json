@@ -14,6 +14,7 @@
   "include": [
     "*.ts",
     "context-arms/**/*.ts",
+    "edit-pilot/**/*.ts",
     "promotion-gate/**/*.ts",
     "task-success/**/*.ts",
     "validity-aware/**/*.ts",

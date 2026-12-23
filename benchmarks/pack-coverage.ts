@@ -68,7 +68,7 @@ const utf8 = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true });
 
 // Read regular source blobs by object ID. Never follow paths from a task or
 // inspect the live working tree, test files, fix history or benchmark artifacts.
-function baseSources(base: string, cache: Map<string, string>, repo: string, project?: Project): Map<string, string> {
+export function baseSources(base: string, cache: Map<string, string>, repo: string, project?: Project): Map<string, string> {
   if (!/^[a-f0-9]{40}$/.test(base)) throw new Error('Expected a full base commit ID');
   const objects = new Map<string, string>();
   const entries = utf8.decode(git(repo, ['ls-tree', '-rz', base, '--', ...(project ? [] : ['src'])])).split('\0');
@@ -330,7 +330,7 @@ export function summarize(rows: Observation[]) {
 
 // Adjacent revisions share most of their code. Reuse only exact embedding
 // inputs in this process. Each index is still built from scratch.
-async function calibrationEmbedding(): Promise<EmbeddingProvider> {
+export async function calibrationEmbedding(): Promise<EmbeddingProvider> {
   const provider = process.env.BENCH_EMBEDDING ?? 'deterministic';
   if (provider === 'deterministic') return new DeterministicEmbeddingProvider();
   if (provider !== 'local') throw new Error('BENCH_EMBEDDING must be deterministic or local');
@@ -359,7 +359,7 @@ class CalibrationRepository extends SQLiteRepository {
   }
 }
 
-function pipelineFor(embedding: EmbeddingProvider) {
+export function pipelineFor(embedding: EmbeddingProvider) {
   const storage = new CalibrationRepository(':memory:');
   const pipeline = new PipelineOrchestrator(
     storage,
