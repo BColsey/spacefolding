@@ -6,7 +6,6 @@ import { embeddingIdentity, PipelineOrchestrator } from '../pipeline/orchestrato
 import { ContextScorer } from '../core/scorer.js';
 import { ContextRouter, DEFAULT_ROUTING_CONFIG } from '../core/router.js';
 import { ContextIngester } from '../core/ingester.js';
-import { FileWatcher } from '../core/watcher.js';
 import {
   hasLiteralBackslash, owningProjectRoot, projectRootFor, readTextFileForIngest, storagePathFor,
 } from '../core/watch-paths.js';
@@ -22,9 +21,7 @@ import { LocalEmbeddingProvider, downloadModel } from '../providers/local-embedd
 import { GpuEmbeddingProvider } from '../providers/gpu-embedding.js';
 import { CrossEncoderRerankerProvider } from '../providers/cross-encoder-reranker.js';
 import { DeterministicRerankerProvider } from '../providers/deterministic-reranker.js';
-import { startMCPServer } from '../mcp/server.js';
 import { createIngestPolicy } from '../security/ingest-policy.js';
-import { startWebServer } from '../web/server.js';
 import { exportState, importState } from './commands/export-import.js';
 import { lstatSync, readFileSync } from 'node:fs';
 import { extname, relative } from 'node:path';
@@ -314,8 +311,11 @@ async function startServe(
   const webHost = process.env.WEB_HOST ?? '127.0.0.1';
   let webServer: HttpServer | undefined;
   try {
-    webServer = Number.isFinite(webPort) && webPort > 0
-      ? startWebServer({ port: webPort, host: webHost, pipeline }) : undefined;
+    const { startMCPServer } = await import('../mcp/server.js');
+    if (Number.isFinite(webPort) && webPort > 0) {
+      const { startWebServer } = await import('../web/server.js');
+      webServer = startWebServer({ port: webPort, host: webHost, pipeline });
+    }
     await startMCPServer(pipeline, { transport, port });
     registerShutdown(pipeline, webServer);
   } catch (error) {
@@ -647,6 +647,7 @@ export function buildCLI(): Command {
     .option('--include-benchmarks', 'Include benchmarks', false)
     .action(async (watchPath, opts, cmd) => {
       assertIngestAllowed(watchPath, cmd);
+      const { FileWatcher } = await import('../core/watcher.js');
       const dbPath = cmd.parent?.opts().db ?? process.env.DB_PATH ?? './data/spacefolding.db';
       const pipeline = createPipeline(dbPath);
       const watcher = new FileWatcher(watchPath, pipeline, { includeDocs: opts.docs, includeTests: opts.includeTests, includeBenchmarks: opts.includeBenchmarks });
