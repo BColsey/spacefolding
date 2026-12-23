@@ -91,7 +91,7 @@ export class PipelineOrchestrator {
     private readonly reranker?: RerankerProvider | null,
   ) {
     this.embeddingModel = embeddingIdentity(embeddingProvider, embeddingModel ?? defaultEmbeddingModelForProvider(embeddingProvider));
-    this.structuralIndexer = new StructuralIndexer();
+    this.structuralIndexer = new StructuralIndexer({ reuseSubprocess: true });
     // Opt-in: the keyword-overlap reranker degrades ranking wherever it runs (local
     // regime: structural Hits@1 0.053 with it vs 0.316 without); see CHANGELOG 2026-12-04.
     this.retriever = new HybridRetriever(storage, embeddingProvider ?? {
@@ -618,7 +618,7 @@ export class PipelineOrchestrator {
     // Preserve the previous try/finally behavior. Always close storage last
     // and propagate the last failure, even if an earlier provider also threw.
     const failures: unknown[] = [];
-    for (const resource of [this.embeddingProvider, this.compressionProvider, this.reranker, this.storage]) {
+    for (const resource of [this.structuralIndexer, this.embeddingProvider, this.compressionProvider, this.reranker, this.storage]) {
       try {
         if (resource && 'close' in resource && typeof resource.close === 'function') resource.close();
       } catch (error) {

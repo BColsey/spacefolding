@@ -1,6 +1,7 @@
 import { spawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { existsSync } from 'node:fs';
+import { createInterface } from 'node:readline';
 import { fileURLToPath } from 'node:url';
 import type {
   CodeReference,
@@ -18,6 +19,8 @@ export interface StructuralExtraction {
 export interface StructuralIndexerOptions {
   timeoutMs?: number;
   disableSubprocess?: boolean;
+  /** @internal The owning pipeline closes its parser on shutdown. */
+  reuseSubprocess?: boolean;
 }
 
 const SUPPORTED_LANGUAGES = new Set([
@@ -115,8 +118,16 @@ export class StructuralIndexer {
   private subprocessAvailable: boolean | undefined;
   /** @internal A cold grammar is independent of the other supported languages. */
   private readonly missingGrammars = new Set<string>();
+  /** @internal */
+  private worker?: PythonExtractor;
 
   constructor(private options: StructuralIndexerOptions = {}) {}
+
+  /** @internal */
+  close(): void {
+    this.worker?.close();
+    this.worker = undefined;
+  }
 
   async extract(text: string, language?: string, filePath?: string): Promise<StructuralExtraction> {
     if (!isSupportedCodeLanguage(language)) {
@@ -149,14 +160,18 @@ export class StructuralIndexer {
     }
 
     try {
-      const result = await runPythonStructuralExtractor(
-        process.env.PYTHON ?? 'python3',
-        script,
-        text,
-        language,
-        filePath,
-        this.options.timeoutMs ?? 2000
-      );
+      const python = process.env.PYTHON ?? 'python3';
+      // Keep one warm interpreter. Concurrent callers still get independent
+      // processes and timeouts, without queueing behind a slow file.
+      const reuse = this.options.reuseSubprocess && !this.worker?.busy;
+      if (reuse && this.worker && (this.worker.closed || this.worker.python !== python)) this.close();
+      const worker = reuse ? (this.worker ??= new PythonExtractor(python, script)) : new PythonExtractor(python, script);
+      let result: PythonExtractorResponse;
+      try {
+        result = await worker.extract(text, language, filePath, this.options.timeoutMs ?? 2000);
+      } finally {
+        if (!reuse) worker.close();
+      }
       this.subprocessAvailable = true;
       const fallback = extractStructureFallback(text, language, filePath);
       const symbols = mergeSymbols(
@@ -686,71 +701,80 @@ interface PythonExtractorResponse {
   references: CodeReference[];
 }
 
-function runPythonStructuralExtractor(
-  python: string,
-  script: string,
-  text: string,
-  language: string,
-  filePath: string | undefined,
-  timeoutMs: number
-): Promise<PythonExtractorResponse> {
-  return new Promise((resolve, reject) => {
-    const child = spawn(python, [script], { stdio: ['pipe', 'pipe', 'pipe'] });
-    const id = randomUUID();
-    let stdout = '';
-    let stderr = '';
-    const fail = (error: Error) => {
-      clearTimeout(timer);
-      if (child.pid && !child.killed && child.exitCode === null && child.signalCode === null) {
-        child.kill('SIGKILL');
-      }
-      reject(error);
-    };
-    const timer = setTimeout(() => fail(new Error('structural extractor timed out')), timeoutMs);
+/** One request at a time. Never route a late or mismatched response to a new file. */
+class PythonExtractor {
+  private readonly child;
+  private timer?: NodeJS.Timeout;
+  private pending?: {
+    id: string;
+    resolve: (result: PythonExtractorResponse) => void;
+    reject: (error: Error) => void;
+  };
+  closed = false;
+  get busy(): boolean { return this.pending !== undefined; }
 
-    // The optional parser may exit during import, before reading its input.
-    // Pipe errors are emitted by the streams independently of child errors.
+  constructor(readonly python: string, script: string) {
+    const child = this.child = spawn(python, [script, '--stream'], { stdio: ['pipe', 'pipe', 'ignore'] });
+    const lines = createInterface({ input: child.stdout });
+    const fail = (error: Error) => this.close(error);
+    // The optional parser can exit during import, while stdin is still writing.
     child.on('error', fail);
     child.stdin.on('error', fail);
-    child.stdout.on('error', fail);
-    child.stderr.on('error', fail);
-    child.stdout.setEncoding('utf-8');
-    child.stderr.setEncoding('utf-8');
-    child.stdout.on('data', (chunk) => { stdout += chunk; });
-    child.stderr.on('data', (chunk) => { stderr += chunk; });
-    child.on('close', (code) => {
-      clearTimeout(timer);
-      if (code !== 0) {
-        reject(new Error(stderr || `structural extractor exited ${code}`));
-        return;
-      }
-      try {
-        const response = JSON.parse(stdout) as {
-          id?: string;
-          result?: PythonExtractorResponse;
-          error?: { code?: number; message?: string };
-        };
-        if (response.id === id && response.error?.code === -32001) {
-          reject(new GrammarUnavailable(response.error.message));
-          return;
-        }
-        if (response.id !== id || !response.result) {
-          reject(new Error(response.error?.message ?? 'invalid structural extractor response'));
-          return;
-        }
-        resolve(response.result);
-      } catch (error) {
-        reject(error);
-      }
+    lines.on('error', fail);
+    lines.on('line', line => this.receive(line));
+    child.on('close', () => {
+      this.close(new Error('structural extractor exited'));
+      clearTimeout(this.timer);
     });
+  }
 
-    child.stdin.end(JSON.stringify({
-      jsonrpc: '2.0',
-      id,
-      method: 'extract',
-      params: { text, language, path: filePath },
-    }));
-  });
+  extract(text: string, language: string, path: string | undefined, timeoutMs: number): Promise<PythonExtractorResponse> {
+    const id = randomUUID();
+    const request = JSON.stringify({ jsonrpc: '2.0', id, method: 'extract', params: { text, language, path } });
+    clearTimeout(this.timer);
+    return new Promise((resolve, reject) => {
+      this.pending = { id, resolve, reject };
+      this.timer = setTimeout(() => this.close(new Error('structural extractor timed out')), timeoutMs);
+      this.child.stdin.write(request + '\n');
+    });
+  }
+
+  private receive(line: string): void {
+    const pending = this.pending;
+    try {
+      const response = JSON.parse(line);
+      if (!pending || response.id !== pending.id) throw new Error('unexpected structural extractor response');
+      if (response.error?.code === -32001) {
+        pending.reject(new GrammarUnavailable(response.error.message));
+      } else if (Array.isArray(response.result?.symbols) && Array.isArray(response.result?.references)) {
+        pending.resolve(response.result);
+      } else {
+        throw new Error('invalid structural extractor response');
+      }
+      this.pending = undefined;
+      clearTimeout(this.timer);
+      this.timer = setTimeout(() => this.close(), 1000).unref();
+    } catch (err) {
+      this.close(err instanceof Error ? err : new Error('invalid structural extractor response'));
+    }
+  }
+
+  close(error?: Error): void {
+    if (this.closed) return;
+    this.closed = true;
+    clearTimeout(this.timer);
+    const kill = () => {
+      if (this.child.pid && this.child.exitCode === null && this.child.signalCode === null) this.child.kill('SIGKILL');
+    };
+    if (error || this.pending) {
+      this.pending?.reject(error ?? new Error('structural extractor closed'));
+      this.pending = undefined;
+      kill();
+    } else {
+      this.child.stdin.end();
+      this.timer = setTimeout(kill, 1000).unref();
+    }
+  }
 }
 
 function normalizeSymbol(symbol: CodeSymbol, filePath: string | undefined, language: string): CodeSymbol {

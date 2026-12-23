@@ -362,26 +362,37 @@ def handle(request: dict[str, Any]) -> dict[str, Any]:
     }
 
 
-def main() -> int:
-    raw = sys.stdin.read()
+def respond(raw: str) -> int:
     try:
         request = json.loads(raw)
-        print(json.dumps(handle(request)))
+        print(json.dumps(handle(request)), flush=True)
         return 0
     except GrammarUnavailable as exc:
         print(json.dumps({
             "jsonrpc": "2.0",
             "id": request.get("id"),
             "error": {"code": -32001, "message": f"grammar unavailable: {exc}"},
-        }))
+        }), flush=True)
         return 0
     except Exception as exc:
         print(json.dumps({
             "jsonrpc": "2.0",
             "id": None,
             "error": {"code": -32000, "message": str(exc)},
-        }))
+        }), flush=True)
         return 1
+
+
+def main() -> int:
+    if sys.argv[1:] != ["--stream"]:
+        return respond(sys.stdin.read())
+    # One independent JSON request per line. Do not keep source, trees or
+    # parser instances between requests. Only the Python imports stay warm.
+    for raw in sys.stdin:
+        if respond(raw):
+            return 1
+        del raw
+    return 0
 
 
 if __name__ == "__main__":

@@ -1,5 +1,5 @@
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { existsSync, mkdirSync, mkdtempSync, rmSync, unlinkSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, unlinkSync, writeFileSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
@@ -113,6 +113,90 @@ ${mode === 'bundled' ? bundled : lookup}
       }
     },
   );
+
+  function parserFixture() {
+    const dir = mkdtempSync(join(tmpdir(), 'sf-parser-'));
+    vi.stubEnv('PYTHON', python);
+    vi.stubEnv('PYTHONPATH', dir);
+    vi.stubEnv('SPACEFOLDING_DISABLE_AST_SUBPROCESS', '0');
+    writeFileSync(join(dir, 'tree_sitter_language_pack.py'), `
+import atexit, os, time
+from pathlib import Path
+from types import SimpleNamespace
+def event(kind):
+    with Path(__file__).with_name("events").open("a") as log:
+        print(f"{os.getpid()} {kind}", file=log)
+event("start")
+atexit.register(event, "exit")
+def parse(text):
+    event("parse")
+    if b"timeout" in text: time.sleep(30)
+    if b"crash" in text: os._exit(1)
+    if b"wrong_id" in text: print('{"id":"other","result":{}}', flush=True)
+    return SimpleNamespace(root_node=SimpleNamespace(type="module", children=[]))
+def get_parser(name):
+    if name != "python": raise ValueError("missing")
+    return SimpleNamespace(parse=parse)
+`);
+    return {
+      events: () => readFileSync(join(dir, 'events'), 'utf8').trim().split('\n').map(s => s.split(' ')[1]),
+      cleanup: () => {
+        vi.unstubAllEnvs();
+        rmSync(dir, { recursive: true, force: true });
+      },
+    };
+  }
+
+  it.runIf(havePython)('reuses a parser across files, keeps parsing edits and closes it with the pipeline', async () => {
+    const { events, cleanup } = parserFixture();
+    const pipeline = createTestPipeline();
+    try {
+      await pipeline.reingestFile('missing.ts', 'export const missing = 1;');
+      for (const name of ['first', 'second', 'third']) {
+        const file = name === 'second' ? 'other.py' : 'main.py';
+        const { chunks: [id] } = await pipeline.reingestFile(file, `# é\n\ndef ${name}():\n    pass\n`);
+        expect(pipeline.getSymbolsForChunk(id)).toMatchObject([{ name, path: file, metadata: { backend: 'tree-sitter' } }]);
+      }
+      expect(events()).toEqual(['start', 'parse', 'parse', 'parse']);
+    } finally {
+      pipeline.close();
+      try { await vi.waitFor(() => expect(events().at(-1)).toBe('exit')); }
+      finally { cleanup(); }
+    }
+  });
+
+  it.runIf(havePython)('isolates overlapping parses and retires an idle worker', async () => {
+    const { events, cleanup } = parserFixture();
+    const indexer = new StructuralIndexer({ reuseSubprocess: true });
+    try {
+      const names = ['one', 'two'];
+      const results = await Promise.all(names.map(name => indexer.extract(`def ${name}(): pass`, 'python', name)));
+      for (const [i, result] of results.entries()) {
+        expect(result.backend).toBe('tree-sitter');
+        expect(result.symbols).toMatchObject([{ name: names[i], path: names[i] }]);
+      }
+      await vi.waitFor(() => expect(events().filter(e => e === 'exit')).toHaveLength(2), { timeout: 4000 });
+      expect((await indexer.extract('def later(): pass', 'python')).backend).toBe('tree-sitter');
+      expect(events().filter(e => e === 'start')).toHaveLength(3);
+    } finally {
+      indexer.close();
+      try { await vi.waitFor(() => expect(events().at(-1)).toBe('exit')); }
+      finally { cleanup(); }
+    }
+  });
+
+  it.runIf(havePython).each(['timeout', 'crash', 'wrong_id'])('discards a failed parser after %s', async failure => {
+    const { events, cleanup } = parserFixture();
+    const indexer = new StructuralIndexer({ reuseSubprocess: true, timeoutMs: 1000 });
+    try {
+      expect((await indexer.extract('def first(): pass', 'python')).backend).toBe('tree-sitter');
+      const failed = await indexer.extract(`def ${failure}(): pass`, 'python');
+      expect(failed.backend).toBe('regex-fallback');
+      expect(failed.symbols.map(s => s.name)).toEqual([failure]);
+      expect((await indexer.extract('def later(): pass', 'python')).backend).toBe('regex-fallback');
+      expect(events()).toEqual(['start', 'parse', 'parse']);
+    } finally { indexer.close(); cleanup(); }
+  });
 
   it('keeps indexing when the optional extractor exits before reading a large request', async () => {
     // Node rejects the Python script at startup without reading stdin. Use

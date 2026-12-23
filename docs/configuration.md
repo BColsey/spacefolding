@@ -369,6 +369,12 @@ parsers in [0.13.0](https://pypi.org/project/tree-sitter-language-pack/0.13.0/).
 The benchmark fingerprint includes the versioned external grammar cache
 when applicable. Changing those files can invalidate a saved benchmark.
 
+When indexing consecutive files, the pipeline keeps one Python interpreter
+open for up to a second between calls. It parses each chunk afresh.
+Overlapping calls use separate processes. A stalled parser times out and
+indexing continues with regular expressions. Closing the pipeline also
+closes its interpreter.
+
 Set `SPACEFOLDING_DISABLE_AST_SUBPROCESS=1` to force the built-in extractor.
 The separate `CHUNK_TREE_SITTER=1` option lets the chunker use syntax
 boundaries when the parser is available.
