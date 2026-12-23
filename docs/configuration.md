@@ -144,7 +144,10 @@ that ownership explicitly:
 node dist/main.js --db ./data/spacefolding.db ingest-project . --adopt-legacy-files
 ```
 
-The flag assigns all such legacy file chunks to this root, then synchronizes it.
+The flag assigns all such legacy file chunks to this root in one transaction.
+If another writer changes the legacy files during the directory walk, adoption
+stops without assigning any of them. Check ownership before retrying. After
+adoption, synchronization proceeds file by file.
 Do not use it on an index mixing unidentified projects. MCP ingestion deliberately
 does not offer automatic adoption. Absolute-path items and non-file memories are
 not adopted. Fresh CLI/MCP filesystem ingestion receives project ownership;

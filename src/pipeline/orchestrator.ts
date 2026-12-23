@@ -1,6 +1,6 @@
 import { randomUUID, createHash } from 'node:crypto';
 import { lstatSync, readFileSync, readdirSync } from 'node:fs';
-import { basename, extname, isAbsolute, join, relative } from 'node:path';
+import { basename, extname, join, relative } from 'node:path';
 import { createProjectIgnore, projectRootFor, storagePathFor } from '../core/watch-paths.js';
 import type {
   ChunkType,
@@ -508,8 +508,7 @@ export class PipelineOrchestrator {
     // Check before adopting legacy paths or reconciling deleted files.
     parseChunkLimit(process.env.MAX_CHUNKS);
     dirPath = projectRootFor(dirPath);
-    const legacy = this.storage.getAllChunks().filter(chunk => chunk.source === 'file' && chunk.path !== undefined
-      && !isAbsolute(chunk.path) && chunk.metadata.fileSnapshot !== true && (typeof chunk.metadata.projectRoot !== 'string' || !isAbsolute(chunk.metadata.projectRoot)));
+    const { owned: before, legacy } = this.storage.projectFileSnapshot(dirPath);
     if (legacy.length > 0 && !adoptLegacyFiles) {
       throw new Error('Legacy unscoped file chunks require a fresh database or ingest-project --adopt-legacy-files after backup.');
     }
@@ -518,13 +517,10 @@ export class PipelineOrchestrator {
       includeTests: options.includeTests ?? false,
       includeBenchmarks: options.includeBenchmarks ?? false,
     };
-    const before = this.storage.getAllChunks().filter(chunk => chunk.source === 'file' && chunk.metadata.projectRoot === dirPath);
     const walk = walkProjectFiles(dirPath, resolvedOptions);
     // Walk successfully before changing legacy ownership.
-    for (const chunk of legacy) {
-      chunk.metadata.projectRoot = dirPath;
-      this.storage.storeChunk(chunk);
-      before.push(chunk);
+    if (adoptLegacyFiles) {
+      for (const chunk of this.storage.adoptLegacyFiles(dirPath, legacy)) before.push(chunk);
     }
     const chunks: string[] = [];
     let skipped = walk.skipped;

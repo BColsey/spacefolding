@@ -84,11 +84,37 @@ export class SQLiteRepository {
     });
   }
 
+  /** @internal Capture the pre-walk rows in one read transaction. Inspect
+   * ownership without loading unrelated projects' source or conversations. */
+  projectFileSnapshot(root: string): { owned: ContextChunk[]; legacy: ContextChunk[] } {
+    return this.db.transaction(() => {
+      const { owned, legacy } = projectFileIds(this.db, root);
+      return { owned: this.getSelectedChunks(owned), legacy: this.getSelectedChunks(legacy) };
+    })();
+  }
+
+  /** @internal A successful directory walk may have taken long enough for
+   * another writer to edit, delete or claim one of these files. */
+  adoptLegacyFiles(root: string, legacy: ContextChunk[]): ContextChunk[] {
+    if (!legacy.length) return [];
+    return this.writeChunks(() => {
+      // Check the whole set. A newly inserted child must not be left unowned.
+      const current = this.getSelectedChunks(projectFileIds(this.db, root).legacy);
+      if (!isDeepStrictEqual(current, legacy)) {
+        throw new Error('Legacy files changed during indexing. Check ownership and retry.');
+      }
+      for (const chunk of current) {
+        chunk.metadata.projectRoot = root;
+        this.storeChunk(chunk);
+      }
+      return current;
+    });
+  }
+
   /** @internal Project scans cannot adopt unscoped snapshots implicitly. */
   fileChunks(path: string, projectRoot?: string): ContextChunk[] {
     const chunks = (this.chunks.byPath.all(path) as Row[]).map(rowToChunk);
-    if (projectRoot !== undefined && chunks.some(chunk => chunk.source === 'file' && chunk.metadata.fileSnapshot !== true
-      && (typeof chunk.metadata.projectRoot !== 'string' || !isAbsolute(chunk.metadata.projectRoot)))) {
+    if (projectRoot !== undefined && chunks.some(chunk => chunk.source === 'file' && isLegacyFile(chunk.metadata))) {
       throw new Error('Legacy unscoped file chunks require a fresh database or ingest-project --adopt-legacy-files after backup.');
     }
     return chunks.filter(chunk => chunk.source === 'file' && (projectRoot === undefined
@@ -1002,6 +1028,25 @@ export class SQLiteRepository {
   close(): void {
     this.db.close();
   }
+}
+
+function projectFileIds(db: Database.Database, root: string) {
+  const owned: string[] = [];
+  const legacy: string[] = [];
+  const rows = db.prepare(`SELECT id, path, metadata FROM chunks
+    WHERE source = 'file' AND path IS NOT NULL ORDER BY rowid`).iterate() as
+    Iterable<{ id: string; path: string; metadata: string }>;
+  for (const row of rows) {
+    const metadata: ContextChunk['metadata'] = JSON.parse(row.metadata);
+    if (metadata.projectRoot === root) owned.push(row.id);
+    else if (!isAbsolute(row.path) && isLegacyFile(metadata)) legacy.push(row.id);
+  }
+  return { owned, legacy };
+}
+
+function isLegacyFile(metadata: ContextChunk['metadata']): boolean {
+  return metadata.fileSnapshot !== true
+    && (typeof metadata.projectRoot !== 'string' || !isAbsolute(metadata.projectRoot));
 }
 
 // Use the exact same column order and null handling for comparison and insertion.

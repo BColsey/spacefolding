@@ -463,6 +463,65 @@ describe('project synchronization', () => {
     finally { await restarted.stop(); }
   });
 
+  it('rolls back all ownership assignments if a later legacy row cannot be updated', async () => {
+    const { root, project, pipeline, storage } = fixture();
+    for (const name of ['first', 'second', 'third']) {
+      const path = name + '.ts';
+      const text = 'export const ' + name + ' = true;';
+      writeFileSync(join(project, path), text);
+      await pipeline.reingestFile(path, text);
+    }
+    const before = storage.getAllChunks();
+    const reader = new Database(join(root, 'index.db'));
+    try {
+      reader.exec(`CREATE TRIGGER fail_adoption BEFORE UPDATE ON chunks WHEN old.path = 'second.ts'
+        BEGIN SELECT RAISE(ABORT, 'interrupted ownership change'); END`);
+      await expect(pipeline.ingestProject(project, {}, true)).rejects.toThrow('interrupted ownership change');
+      expect(storage.getAllChunks()).toEqual(before);
+      expect(reader.prepare("SELECT count(*) FROM chunks WHERE json_extract(metadata, '$.projectRoot') IS NOT NULL").pluck().get()).toBe(0);
+      reader.exec('DROP TRIGGER fail_adoption');
+      await pipeline.ingestProject(project, {}, true);
+      expect(storage.getAllChunks().map(c => c.metadata.projectRoot)).toEqual([project, project, project]);
+      expect(storage.searchByText('first').map(c => c.chunkId)).toEqual([before[0].id]);
+    } finally { reader.close(); }
+  });
+
+  it.each(['claimed', 'inserted', 'removed'])('rejects a stale legacy set when another writer %s a file', async change => {
+    const { root, project, pipeline, storage } = fixture();
+    const other = connect(root);
+    try {
+      await pipeline.reingestFile('first.ts', 'export const first = 1;');
+      await pipeline.reingestFile('second.ts', 'export const second = 2;');
+      const { legacy } = storage.projectFileSnapshot(project);
+      expect(legacy).toHaveLength(2);
+      const newer = { ...legacy[1], text: 'export const current = 3;', metadata: { projectRoot: join(root, 'other') } };
+      if (change === 'claimed') other.storage.storeChunk(newer);
+      if (change === 'inserted') await other.pipeline.reingestFile('new.ts', 'export const added = 4;');
+      if (change === 'removed') other.storage.deleteChunk(legacy[1].id);
+      const expected = other.storage.getAllChunks();
+      expect(() => storage.adoptLegacyFiles(project, legacy)).toThrow(/changed during/i);
+      expect(storage.getAllChunks()).toEqual(expected);
+    } finally { other.pipeline.close(); }
+  });
+
+  it('scans file ownership without loading unrelated source or conversations', async () => {
+    const { root, project, pipeline, storage } = fixture();
+    const other = join(root, 'other');
+    mkdirSync(other);
+    await pipeline.ingest('conversation', 'unrelated');
+    await pipeline.ingest('file', 'deliberate snapshot', 'code', 'inline.ts');
+    await pipeline.reingestFile(join(root, 'absolute.ts'), 'unscoped absolute file');
+    await pipeline.reingestFile('other.ts', 'unrelated project', undefined, undefined, other);
+    const current = await pipeline.reingestFile('removed.ts', 'old', undefined, undefined, project);
+    const before = storage.getAllChunks();
+    const fullScan = vi.spyOn(storage, 'getAllChunks');
+    const selected = vi.spyOn(storage, 'getSelectedChunks');
+    await pipeline.ingestProject(project);
+    expect(fullScan).not.toHaveBeenCalled();
+    expect(selected.mock.calls.flatMap(([ids]) => ids)).toEqual(current.chunks);
+    expect(storage.getAllChunks()).toEqual(before.filter(row => !current.chunks.includes(row.id)));
+  });
+
   it.each([undefined, null, '.'])('requires explicit ownership before migrating legacy relative file chunks (root=%s)', async legacyRoot => {
     const {project,pipeline,storage}=fixture();
     const legacy = await pipeline.ingest('file','old legacy data','code','app.ts');
