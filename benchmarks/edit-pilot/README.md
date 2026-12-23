@@ -524,3 +524,70 @@ inputs used 289–377 tokens (10,232 total), with 989 output tokens over
 pin both request streams. An independent check reconstructed every
 flipped example and prompt and verified which attempts passed. This
 deliberately specified task gives no estimate of real issue resolution.
+
+## Does an explicit choice prevent unnecessary edits?
+
+On a second set of 16 files, making the editor choose `keep` or `edit`
+prevented two unnecessary changes. Both formats repaired the same 14
+flipped comparisons. Only two of the 16 pairs passed both checks.
+
+| Output format | Exact repairs | Explicit skips on clean files | Both checks | Clean files changed |
+| --- | ---: | ---: | ---: | ---: |
+| Literal | 14 | 0 | 0 | 7 |
+| Explicit choice | 14 | 2 | 2 | 5 |
+
+We specified the comparison before generating answers on these files.
+We used every remaining eligible file in the fixture, one site each,
+with the same selection and ordering rule. Five required `!==` and
+eleven required `===`. Both conditions received exactly the same tasks
+and excerpts. The [choice adapter](infer_choice.py) changed the system
+instructions and grammar together. It accepts `{"action":"keep"}` or
+`{"action":"edit","edits":[…]}` with one to six literal replacements.
+The model, seed, limits and validator stayed fixed. No retries or candidate
+execution were allowed.
+
+The primary outcome was an exact repair **and** an explicit skip at the
+same site. We required more such pairs, at least as many exact repairs
+and no increase in clean files changed. Two pairs improved and none
+regressed. All five clean files changed under the new format also
+changed under the original. Neither format explicitly skipped a broken
+input. On broken inputs each had one no-op and one missing match.
+On clean inputs the original had eight no-ops and a missing match.
+The choice format had seven no-ops, a missing match and one response
+that reached the 512-token limit. We counted the truncated response as
+a failure and kept the clean file intact.
+
+| Output format | Input tokens (range per call) | Output tokens | Inference time |
+| --- | ---: | ---: | ---: |
+| Literal | 9,240 (243–343) | 1,266 | 653.7 s |
+| Explicit choice | 10,104 (270–370) | 1,735 | 1,347.6 s |
+
+Usage was available for all 64 attempts. The truncated response took
+355.2 seconds. Both arms ran on a shared CPU, literal first, so the
+times include differences in load. The native sampler accepted all 64
+reference replies with their end tokens. A separate checker initially
+treated the literal baseline as numbered edits. After correcting that
+dispatch, we reconstructed each file and checked every verdict against
+the unchanged score report.
+
+This clears the small control's decision rule. Five unnecessary changes
+and the extra output cost argue for keeping the format experimental.
+The two groups come from the same familiar repository. Compare formats
+within each group only.
+
+To repeat with the same [local environment](#reproduce-locally), run
+the following from the project root. The commands need the editor model
+and Python environment only. Keep the responses private.
+
+```bash
+pair="$(node_modules/.bin/tsx benchmarks/edit-pilot/operator-control.ts prepare-choice)"
+for format in baseline choice; do
+  adapter=benchmarks/edit-pilot/infer.py
+  if [ "$format" = choice ]; then adapter=benchmarks/edit-pilot/infer_choice.py; fi
+  "$python" -IB "$adapter" --count-only "$work/$model" \
+    < "$pair/$format-requests.jsonl" > "$pair/$format-counts.jsonl"
+  "$python" -IB "$adapter" "$work/$model" \
+    < "$pair/$format-requests.jsonl" > "$pair/$format-answers.jsonl"
+done
+node_modules/.bin/tsx benchmarks/edit-pilot/operator-control.ts score-choice "$pair" > "$pair/score.json"
+```

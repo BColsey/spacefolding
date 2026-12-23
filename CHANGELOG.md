@@ -20,9 +20,24 @@ All notable changes to Spacefolding are documented here. This project adheres to
 - Added [paired operator controls](benchmarks/edit-pilot/README.md#operator-results)
   to check whether an editor can make a named correction and leave an
   already-correct file alone. These checks run entirely in memory.
+- On 16 other files, [asking the editor to choose](benchmarks/edit-pilot/README.md#does-an-explicit-choice-prevent-unnecessary-edits)
+  preserved the same 14 repairs and avoided two unnecessary changes.
+  Five clean files still changed. The format remains experimental.
 
 ### Retrieval (2026-12-23)
 
+- Selecting the cross-encoder without naming a checkpoint now reads
+  the legacy tokenizer and model from the local cache only. Set an
+  [explicit model ID](docs/configuration.md#local-reranking) to allow
+  the first download. The benchmark follows the same rule.
+- Ranking, focused retrieval and profiling now stop before scoring if
+  the benchmark index lost a file or a piece of a split file. The
+  [benchmark guide](docs/howto/run-benchmarks.md#profile-indexing-and-search)
+  covers peak memory and separate timings for first and later queries.
+  Benchmark workers only load the source fields their baseline needs.
+- Large [deterministic searches](docs/concepts/retrieval-pipeline.md#repeated-deterministic-queries)
+  can reuse repeated reference names even when the full symbol cache
+  would exceed its limit. Prose queries skip a redundant lookup.
 - Fixed [focused benchmark decisions](docs/howto/run-benchmarks.md#check-acceptance)
   near a cutoff. A rounding error could turn a tie into a win or make a
   rate exactly at the required minimum fail.

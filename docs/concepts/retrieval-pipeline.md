@@ -72,14 +72,25 @@ the source text as it goes and fetches the selected chunks on the
 same snapshot. It combines lexical, exact and sparse matches in that
 order to preserve ties. When a target occurs many times, SQLite can
 check the name once and retrieve each matching reference in row order.
-Each occurrence still contributes its original weight.
+Each occurrence still contributes its original weight. A successful
+scan can skip the separate exact-match lookup when the query contains
+neither a strong identifier nor a path fragment.
 
 Reuse stops on writes from this process or another connection. A lookup
 inside a caller's transaction bypasses reuse because its writes may roll
-back. Partial reads and large indexes use the single-query path. The
-retention limits are 100,000 combined symbol, reference and chunk entries
-and three million UTF-16 code units of input fields. They do not limit
-which chunks are scored. Close the pipeline to release the index.
+back. Incomplete metadata batches cannot populate the cache.
+
+The full cache holds at most 100,000 combined symbol, reference and chunk
+entries and three million UTF-16 code units of input fields. When a tree
+exceeds that budget, the reader can retain only the distinct reference
+names for each chunk in their original order. It reads symbols again on
+the next search. This smaller representation has its own limits of
+128,000 combined target names and chunk IDs, four million code units of
+those strings and 500,000 links. A single chunk with 100,000 or more
+reference rows also rules it out.
+
+These limits control what the connection retains between searches. Every
+eligible chunk is still scored. Close the pipeline to release the index.
 
 ## Query Planning
 

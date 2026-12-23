@@ -148,6 +148,27 @@ and `src/vs` (TypeScript) with the deterministic chunker. Django and
 Rust used the latest non-merge commit subjects for those directories.
 The shallow VS Code checkout used evenly spaced file paths.
 
+We then compared `e045aca` with `7e947a2` on the same inputs. The
+[reader](concepts/retrieval-pipeline.md#repeated-deterministic-queries)
+skips an extra exact-match search on prose and can share a bounded set
+of reference names when the full symbol index exceeds the cache limit.
+All 72 paired responses matched on each build. The table uses the same
+timing method as above. Compare versions within a column.
+
+| Input | Later searches, ms | Later searches after rebuild, ms |
+| --- | ---: | ---: |
+| Django | 309 → 160 | 344 → 241 |
+| Rust compiler | 2,579 → 1,623 | 3,032 → 1,754 |
+| VS Code | 7,537 → 5,453 | 7,411 → 5,591 |
+
+First searches can still cost more. On VS Code, the first search took
+7.11 → 8.45 seconds and 6.79 → 6.82 seconds on the rebuild. On the
+TypeScript sample, both 40-pair runs matched exactly. Median time fell
+from 283 to 187 ms and from 325 to 228 ms. The p95 rose from 416 to
+435 ms and from 492 to 548 ms. Measure the [first search and the tail](howto/run-benchmarks.md#profile-indexing-and-search)
+separately before expanding reuse. To roll back this optimization, revert
+`7e947a2` and rebuild. It has no on-disk format change.
+
 These are local engineering checks on a shared Linux machine. Absolute times,
 synthetic lookups and retrospective commit subjects cannot predict agent cost.
 
@@ -251,7 +272,30 @@ now checks the ordered candidate chunks and recomputes scores. On the
 51-file fixture, a relevant file ranked first on 18 of 19 tasks with
 the oracle, up from 10 without it. Single-worker and two-worker runs agreed.
 The oracle uses the answer key. This measures the available improvement
-in a 20-chunk window, leaving the cross-encoder claim open.
+in a 20-chunk window.
+
+With local BGE Small embeddings, the oracle reached 17 of 19 tasks.
+The [MS MARCO MiniLM reranker](configuration.md#local-reranking) changed
+first-file hits from six to nine. The paired interval for this difference
+included zero. Mean recall at ten fell by 13.2 percentage points (paired
+95% interval −26.3 to −3.5). Repeating the run reproduced every ranked
+row. Keep this model opt-in. The fixture is too small to settle claims
+about other repositories or embedding providers.
+
+We also found a case where every remaining chunk had a vector after
+eviction removed whole files. A limit of one retained 14 of the 51
+fixture paths. Ranking, focused evaluation and profiling now reject
+missing paths and incomplete splits. Deleting one child from a disposable
+cache also failed validation with all 51 paths still present. Fresh and
+cached runs with intact inputs agreed on all 171 task and strategy pairs.
+
+On the Rust compiler index above, we held the engine at `02b58b8` and
+compared its benchmark workers with `061ecb0`. Each fresh process ran
+one worker on three queries, twice in reversed order. The highest process
+memory fell from 235 to 164 MiB for FTS, 431 to 262 MiB for BM25F and
+225 to 134 MiB for keyword search. All per-task results matched. Keyword
+search shares a pass across up to eight questions to avoid reading an
+entire database per question.
 
 - Retain exact corpus revisions and content hashes, task identities, source
   revision, model/checkpoint identities, dependency versions, seeds, commands,
@@ -461,11 +505,16 @@ justify switching selectors. Four separate questions matter here.
    cases respectively. Always distinguish explicit skips, invalid edits and
    edits that actually change a clean file.
 
-Next, test whether stating the choice to keep or edit the file improves
-abstention while preserving repairs on separate examples. Compare a more
-capable editor on the same calibration tasks, allowing enough output for
-the reviewed fixes and charging for every extra read. Freeze that pilot
-separately. Keep misses and timeouts in the denominator.
+5. **Does a separate decision help?** On the
+   [other 16 files](../benchmarks/edit-pilot/README.md#does-an-explicit-choice-prevent-unnecessary-edits),
+   both literal formats repaired the same 14 comparisons. Making the
+   model choose `keep` or `edit` increased pairs passing both checks from
+   zero to two and cut unnecessary edits from seven to five. Output rose
+   from 1,266 to 1,735 tokens. Keep this as an experimental control.
+
+Compare a more capable editor on the same calibration tasks, allowing
+enough output for the reviewed fixes and charging for every extra read.
+Freeze that pilot separately. Keep misses and timeouts in the denominator.
 
 [SWE-Edit](https://aclanthology.org/2026.findings-emnlp.485/) motivates
 testing the edit interface with identical source. [Edit, But Verify](https://arxiv.org/abs/2604.05100)
