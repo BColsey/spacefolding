@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import Database from 'better-sqlite3';
 import { FileWatcher } from '../src/core/watcher.js';
 import { mkdtempSync, mkdirSync, rmSync, unlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -35,6 +36,22 @@ function fixture() {
 afterEach(() => { for (const {root,pipeline} of fixtures.splice(0)) { pipeline.close(); rmSync(root,{recursive:true,force:true}); } });
 
 describe('file publication across writers', () => {
+  it.each(['short note', 'a full paragraph.\n'.repeat(2400)])('leaves an unchanged text file read-only (%#)', async text => {
+    const { root, pipeline } = fixture();
+    const before = await pipeline.reingestFile('notes.txt', text);
+    const reader = new Database(join(root, 'index.db'), { readonly: true });
+    const version = () => reader.pragma('data_version', { simple: true });
+    try {
+      const start = version();
+      const same = await pipeline.reingestFile('notes.txt', text);
+      expect(same.changed).toBe(false);
+      expect(new Set(same.chunks)).toEqual(new Set(before.chunks));
+      expect(version()).toBe(start);
+      await pipeline.reingestFile('notes.txt', text + 'edit');
+      expect(version()).not.toBe(start);
+    } finally { reader.close(); }
+  });
+
   it('rejects a slow split after another connection has published a newer file', async () => {
     const { root, pipeline, ingester, storage } = fixture();
     const other = connect(root);

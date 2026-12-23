@@ -21,6 +21,7 @@ import { BruteForceVectorIndex, tryCreateSqliteVecIndex, VEC_META_TABLE } from '
 
 export class SQLiteRepository {
   private db: Database.Database;
+  private readonly chunks: ReturnType<typeof prepareChunkStatements>;
   private vectorIndex: VectorIndex | null = null;
   private vectorDataVersion = -1;
   // searchByVector's compatibility scan joins every chunk against its embedding,
@@ -34,6 +35,7 @@ export class SQLiteRepository {
     this.db = new Database(dbPath);
     try {
       initializeDatabase(this.db);
+      this.chunks = prepareChunkStatements(this.db);
     } catch (error) {
       this.db.close();
       throw error;
@@ -83,7 +85,7 @@ export class SQLiteRepository {
 
   /** @internal Project scans cannot adopt unscoped snapshots implicitly. */
   fileChunks(path: string, projectRoot?: string): ContextChunk[] {
-    const chunks = this.queryChunks({ path });
+    const chunks = (this.chunks.byPath.all(path) as Row[]).map(rowToChunk);
     if (projectRoot !== undefined && chunks.some(chunk => chunk.source === 'file' && chunk.metadata.fileSnapshot !== true
       && (typeof chunk.metadata.projectRoot !== 'string' || !isAbsolute(chunk.metadata.projectRoot)))) {
       throw new Error('Legacy unscoped file chunks require a fresh database or ingest-project --adopt-legacy-files after backup.');
@@ -100,11 +102,18 @@ export class SQLiteRepository {
         throw new Error('File changed during indexing. Read the current file and retry.');
       }
       const kept = new Set(next.map(chunk => chunk.id));
+      const previous = new Map(before.map(chunk => [chunk.id, chunk]));
       const stale = before.filter(chunk => !kept.has(chunk.id));
       for (const chunk of stale) this.deleteChunk(chunk.id);
-      for (const chunk of next) this.storeChunk(chunk);
+      for (const chunk of next) {
+        // Children are represented by parentId on disk. A no-op UPDATE would
+        // still fire both sides of the FTS update trigger.
+        const prior = previous.get(chunk.id);
+        if (prior && isDeepStrictEqual(prior, { ...chunk, childrenIds: [] })) continue;
+        this.storeChunk(chunk);
+      }
       for (const parent of next) {
-        if (!parent.metadata.split || before.some(c => c.id === parent.id)) continue;
+        if (!parent.metadata.split || previous.has(parent.id)) continue;
         for (const id of parent.childrenIds) {
           this.storeDependency({ fromId: parent.id, toId: id, type: 'contains', weight: 1 });
         }
@@ -170,38 +179,13 @@ export class SQLiteRepository {
   }
 
   storeChunk(chunk: ContextChunk): void {
-    const existing = this.db
-      .prepare('SELECT text, path, language FROM chunks WHERE id = ?')
-      .get(chunk.id) as Pick<Row, 'text' | 'path' | 'language'> | undefined;
+    const existing = this.chunks.previous.get(chunk.id) as Pick<Row, 'text' | 'path' | 'language'> | undefined;
     const textChanged = existing !== undefined && existing.text !== chunk.text;
 
-    this.db
-      .prepare(
-        `INSERT INTO chunks (id, source, type, text, timestamp, path, language, tokensEstimate, parentId, metadata)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-         ON CONFLICT(id) DO UPDATE SET
-           source = excluded.source,
-           type = excluded.type,
-           text = excluded.text,
-           timestamp = excluded.timestamp,
-           path = excluded.path,
-           language = excluded.language,
-           tokensEstimate = excluded.tokensEstimate,
-           parentId = excluded.parentId,
-           metadata = excluded.metadata`
-      )
-      .run(
-        chunk.id,
-        chunk.source,
-        chunk.type,
-        chunk.text,
-        chunk.timestamp,
-        chunk.path ?? null,
-        chunk.language ?? null,
-        chunk.tokensEstimate,
-        chunk.parentId ?? null,
-        JSON.stringify(chunk.metadata)
-      );
+    this.chunks.upsert.run(
+      chunk.id, chunk.source, chunk.type, chunk.text, chunk.timestamp, chunk.path ?? null,
+      chunk.language ?? null, chunk.tokensEstimate, chunk.parentId ?? null, JSON.stringify(chunk.metadata)
+    );
 
     if (textChanged) this.deleteEmbedding(chunk.id);
     if (existing && (textChanged || existing.path !== (chunk.path ?? null) || existing.language !== (chunk.language ?? null))) {
@@ -212,9 +196,7 @@ export class SQLiteRepository {
   }
 
   getChunk(id: string): ContextChunk | null {
-    const row = this.db
-      .prepare('SELECT * FROM chunks WHERE id = ?')
-      .get(id) as Row | undefined;
+    const row = this.chunks.byId.get(id) as Row | undefined;
     return row ? rowToChunk(row) : null;
   }
 
@@ -380,10 +362,7 @@ export class SQLiteRepository {
 
   /** Only a root can represent a complete input, even if a child has identical bytes. */
   findChunkByContentHash(contentHash: string, path?: string, projectRoot?: string): ContextChunk | null {
-    const rows = this.db
-      .prepare(`SELECT * FROM chunks WHERE path IS ? AND parentId IS NULL
-        AND json_valid(metadata) AND json_extract(metadata, '$.contentHash') = ?`)
-      .iterate(path ?? null, contentHash) as Iterable<Row>;
+    const rows = this.chunks.byHash.iterate(path ?? null, contentHash) as Iterable<Row>;
     for (const row of rows) {
       try {
         const meta = JSON.parse(row.metadata);
@@ -494,6 +473,12 @@ export class SQLiteRepository {
   deleteCodeStructure(chunkId: string): void {
     this.db.prepare('DELETE FROM code_symbols WHERE chunkId = ?').run(chunkId);
     this.db.prepare('DELETE FROM code_references WHERE chunkId = ?').run(chunkId);
+  }
+
+  /** @internal Skip a write transaction when there is no stale structure to remove. */
+  clearStaleStructure(chunk: ContextChunk): void {
+    if (!this.chunks.hasStructure.get(chunk.id, chunk.id)) return;
+    this.writeForCurrentChunks([chunk], () => this.deleteCodeStructure(chunk.id));
   }
 
   getCodeSymbols(chunkId: string): CodeSymbol[] {
@@ -764,9 +749,7 @@ export class SQLiteRepository {
       !item.embedding.every(value => Number.isFinite(value) && Number.isFinite(Math.fround(value))))) {
       throw new Error('Embedding batch must contain finite vectors with matching nonzero dimensions');
     }
-    const insert = this.db.prepare(
-      'INSERT OR REPLACE INTO chunk_embeddings(chunkId, embedding, model, dimensions, timestamp) VALUES (?, ?, ?, ?, ?)'
-    );
+    const insert = this.chunks.putVector;
     try {
       this.db.transaction(() => {
         const now = Date.now();
@@ -1024,6 +1007,28 @@ export class SQLiteRepository {
   close(): void {
     this.db.close();
   }
+}
+
+/** Bounded, connection-local statements for the operations repeated per chunk. */
+function prepareChunkStatements(db: Database.Database) {
+  return {
+    byId: db.prepare('SELECT * FROM chunks WHERE id = ?'),
+    byPath: db.prepare('SELECT * FROM chunks WHERE path = ?'),
+    byHash: db.prepare(`SELECT * FROM chunks WHERE path IS ? AND parentId IS NULL
+      AND json_valid(metadata) AND json_extract(metadata, '$.contentHash') = ?`),
+    previous: db.prepare('SELECT text, path, language FROM chunks WHERE id = ?'),
+    upsert: db.prepare(`
+      INSERT INTO chunks (id, source, type, text, timestamp, path, language, tokensEstimate, parentId, metadata)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      ON CONFLICT(id) DO UPDATE SET
+        source = excluded.source, type = excluded.type, text = excluded.text,
+        timestamp = excluded.timestamp, path = excluded.path, language = excluded.language,
+        tokensEstimate = excluded.tokensEstimate, parentId = excluded.parentId, metadata = excluded.metadata`),
+    putVector: db.prepare(`INSERT OR REPLACE INTO chunk_embeddings (chunkId, embedding, model, dimensions, timestamp)
+      VALUES (?, ?, ?, ?, ?)`),
+    hasStructure: db.prepare(`SELECT 1 WHERE EXISTS (SELECT 1 FROM code_symbols WHERE chunkId = ?)
+      OR EXISTS (SELECT 1 FROM code_references WHERE chunkId = ?)`),
+  };
 }
 
 // Internal row types

@@ -742,7 +742,7 @@ export class PipelineOrchestrator {
       ? await this.structuralIndexer.extract(chunk.text, chunk.language, chunk.path).catch(() => null)
       : null;
     if (!extraction) {
-      this.storage.writeForCurrentChunks([chunk], () => this.storage.deleteCodeStructure(chunk.id));
+      this.storage.clearStaleStructure(chunk);
       return;
     }
 
