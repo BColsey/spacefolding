@@ -176,3 +176,46 @@ Each cell counts tasks out of 21. A match requires the full literal
 `before` string, including whitespace, inside one item at the right path.
 An unrepresented fix contributes zero matches. The model may infer missing
 text. These counts neither determine task success nor exclude any tasks.
+
+## Separate sensitivity control using known locations
+
+The original pilot asks about selection and editing together. This control
+asks whether the editor can use code from the right locations. We designed
+it after the reference analysis and before inspecting model edits. Keep
+its 21 new requests separate from the 147 original requests. It uses
+information unavailable at deployment and is ineligible for promotion.
+
+[Select](locations.ts) complete old-side hunks from the reviewed patch in
+recorded order. Skip a hunk that does not fit. Expand each retained range
+one whole line on the left and then one on the right, in turn, until no
+more lines fit. Never share a line between two ranges. Allow ten excerpts
+and 1,024 estimated source tokens. Keep a task even when nothing fits.
+Read the text only from the original base revision. No new-side text, hunk
+headers, offsets, tests, identifiers or scores go into the prompt.
+
+The frozen request SHA-256 is
+`46cfde86b675ba2a2c49849ea20ab4b2209584b74ed8caac86ab026d4de0015a`.
+There are 99 excerpts in 21 prompts with 1,058 to 1,395 input tokens.
+The reference diagnostic above also checks this selection. It shows
+all touched paths on 20 tasks, at least one literal match on 19 and every
+match on 14. All eight encodings below 512 tokens have all their matches.
+
+Sort by the same seeded rule with the label `locations`. Run only after
+the original generation finishes. Keep the identical model, prompt frame,
+decoding, tool restrictions, budgets, timeout and single-attempt rule.
+Rebuild the inputs and replay the 105 isolation controls before grading.
+Use the same passing criteria and retain every miss, error and timeout.
+Report applicability, passing tasks, paired gains and losses against
+structural context, usage and unrelated edits separately. Changes in
+success here can guide another calibration experiment. They cannot show
+what a deployable selector would achieve.
+
+```bash
+control="$(node_modules/.bin/tsx benchmarks/edit-pilot/location-control.ts prepare)"
+"$python" -I benchmarks/edit-pilot/infer.py --count-only "$work/$model" \
+  < "$control/requests.jsonl" > "$control/counts.jsonl"
+"$python" -I benchmarks/edit-pilot/infer.py "$work/$model" \
+  < "$control/requests.jsonl" > "$control/answers.jsonl"
+node_modules/.bin/tsx benchmarks/edit-pilot/location-control.ts score \
+  "$control" "$(cat "$work/image")" > "$control/score.json"
+```

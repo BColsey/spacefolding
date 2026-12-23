@@ -9,6 +9,7 @@ import { baseSources } from '../pack-coverage.js';
 import { parseTaskSuccessDiffContent } from '../task-success/diff-parser.js';
 import { calibrationInputs } from '../task-success/replay-calibration.js';
 import type { TaskSuccessTask } from '../task-success/types.js';
+import { locationInputs } from './locations.js';
 import type { request } from './prepare.js';
 import { referenceEdits, visibleEdits } from './reference-edits.js';
 import { arms } from './selection.js';
@@ -63,9 +64,7 @@ function report(dir: string, python: string, model: string) {
     assert.ok(edits ? Number.isSafeInteger(n) && n > 0 : n === null);
     return { edits: edits?.length ?? null, tokens: n, fits: n !== null && n < limit };
   });
-  const rows = order.map(({ index, arm }, i) => {
-    const { text, context } = requests[i];
-    assert.ok(text === tasks[index].task.text && counts[i].request === sha256(JSON.stringify(requests[i])));
+  const observe = (index: number, arm: string, context: ReturnType<typeof request>['context']) => {
     const { paths, edits } = known[index];
     const shown = new Set(context.map(item => item.path));
     const visible = edits ? visibleEdits(edits, context) : 0;
@@ -73,8 +72,18 @@ function report(dir: string, python: string, model: string) {
       arm, allFiles: paths.every(p => shown.has(p)), anyEdit: visible > 0,
       allEdits: visible === edits?.length, fitsAndVisible: references[index].fits && visible === edits?.length,
     };
+  };
+  const rows = order.map(({ index, arm }, i) => {
+    const { text, context } = requests[i];
+    assert.ok(text === tasks[index].task.text && counts[i].request === sha256(JSON.stringify(requests[i])));
+    return observe(index, arm, context);
   });
-  const coverage = arms.map(arm => {
+  const locations = locationInputs();
+  assert.equal(header.inference, locations.audit.inference);
+  for (const { id, arm, body } of locations.rows) {
+    rows.push(observe(tasks.findIndex(t => t.id === id), arm, body.context));
+  }
+  const coverage = [...arms, 'locations'].map(arm => {
     const subset = rows.filter(row => row.arm === arm);
     assert.equal(subset.length, tasks.length);
     return {
@@ -85,7 +94,8 @@ function report(dir: string, python: string, model: string) {
   });
   // No task text, paths, reference contents, prompts or candidate outputs in this report.
   return {
-    scope: 'calibration', requests: original, model: digest, runtime, limit, prompts: requests.length,
+    scope: 'calibration', requests: original, locationControl: locations.audit.sha256,
+    model: digest, runtime, limit, prompts: requests.length,
     rendered: edits.filter(Boolean).length, fits: references.filter(r => r.fits).length, references, coverage,
   };
 }
