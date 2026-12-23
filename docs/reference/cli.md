@@ -151,14 +151,19 @@ node dist/main.js symbols src/core/router.ts
 
 Supported language detection includes TypeScript, JavaScript, Python, Rust, Go, and Java file extensions.
 
-## export And import
+## export and import
 
 ```bash
 node dist/main.js export /tmp/spacefolding-state.json
 node dist/main.js import /tmp/spacefolding-state.json
 ```
 
-Generated exports can be large. Keep scratch exports under `/tmp` unless they are intentionally versioned fixtures.
+An export contains the stored text, metadata, dependency links and compression
+cache from one database snapshot. It can contain private source code. Use a
+private directory. The CLI writes a new file before replacing the destination
+and refuses to overwrite SQLite databases, active sidecars or symbolic links.
+An export omits vectors, code indexes, routing history and saved project
+selection. Keep a database backup for a full restore.
 
 ## download-model
 

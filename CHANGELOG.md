@@ -16,6 +16,9 @@ All notable changes to Spacefolding are documented here. This project adheres to
 
 ### Snapshot consistency (2026-12-22)
 
+- JSON export takes a consistent snapshot, protects the database and its
+  sidecars from accidental overwrite, and replaces the destination only
+  after writing the complete file.
 - SQLite schema version 7 indexes duplicate lookups by path and content hash.
   Opening and importing now apply migrations atomically and reject databases
   from newer builds. JSON exports remain at version 6.
