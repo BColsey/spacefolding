@@ -66,14 +66,13 @@ fi
 grep -qi "unknown command" "$TMP_DIR/unknown.out"
 
 mkdir -p project
-node -e 'process.stdout.write("// unrelated line\n".repeat(80))' > project/app.ts
-printf 'export function InstalledPackageSentinel() { return true; }\n' >> project/app.ts
 export EMBEDDING_PROVIDER=deterministic COMPRESSION_PROVIDER=deterministic RERANKER_PROVIDER='' SPACEFOLDING_DISABLE_AST_SUBPROCESS=1
 export DB_PATH="$APP_DIR/index.db" MODEL_PATH="$TMP_DIR/models"
 # Check usable native bindings and command teardown without a platform-specific timeout CLI.
 node --input-type=module - "$APP_DIR/project" <<'JS'
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
+import { writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { resolve } from 'node:path';
 const cli = 'node_modules/spacefolding/dist/main.js';
@@ -88,6 +87,17 @@ await handler({ method: 'GET', headers: { host: 'inspector.test' }, url: '/' }, 
 assert.equal(status, 200);
 assert.equal(page.match(/data:font\/woff2;base64,/g)?.length, 3);
 assert.ok(page.includes('SpaceFoldingLogo.mount') && page.includes('id="retrieve-budget"'));
+// A centered 64-token window can show the name but miss the return value.
+const definition = `export function InstalledPackageSentinel() {
+  const sample = [
+    'first entry',
+    'second entry',
+    'third entry',
+    'last entry',
+  ];
+  return sample.join(' / ');
+}`;
+writeFileSync(resolve(process.argv[2], 'app.ts'), '// unrelated line\n'.repeat(80) + definition + '\n');
 execFileSync(process.execPath, [cli, 'ingest-project', process.argv[2]], { timeout: 30_000, stdio: 'inherit' });
 // Exercise a merge into the original index before both clients retrieve.
 for (const command of ['export', 'import']) {
@@ -99,9 +109,8 @@ const output = execFileSync(process.execPath, [cli, 'retrieve', '--query', 'Inst
 if (!output.includes('app.ts')) throw new Error('Installed package did not retrieve the indexed file');
 const pack = execFileSync(process.execPath, [cli, 'retrieve', '--query', 'InstalledPackageSentinel',
   '--strategy', 'structural', '--max-tokens', '64', '--format', 'pack'], { timeout: 30_000, encoding: 'utf8' });
-if (!pack.includes('app.ts [compressed]') || !pack.includes('Original chunk:')
-  || !pack.includes('export function InstalledPackageSentinel()')) {
-  throw new Error('Installed package lost the source excerpt or original ID');
+if (!pack.includes('app.ts [compressed]') || !pack.includes('Original chunk:') || !pack.includes(definition)) {
+  throw new Error('Installed package lost the complete definition or original ID');
 }
 
 // Open the CLI index from a separate MCP process, with no HTTP listener.
@@ -134,9 +143,9 @@ try {
   assert.equal(excerpt.tier, 'compressed');
   assert.equal(excerpt.compressedFrom, original.id);
   assert(pack.includes(excerpt.text) && pack.includes(original.id));
-  assert(excerpt.text.includes('export function InstalledPackageSentinel()'));
+  assert(excerpt.text.includes(definition));
   assert(original.text.length > excerpt.text.length);
-  assert(original.text.includes('export function InstalledPackageSentinel()'));
+  assert(original.text.includes(definition));
 } finally {
   await client.close();
 }
