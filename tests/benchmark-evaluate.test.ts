@@ -23,6 +23,7 @@ import {
   recallAtBudget,
   oracleRerankOutput,
   resolveStrategies,
+  resolveTaskQueries,
   resolveWorkerCount,
   scoreBm25f,
   walkDir,
@@ -100,6 +101,28 @@ function summary(
     results,
   };
 }
+
+describe('symbol-removed ablation', () => {
+  it('requires explicit variants on every task before indexing', () => {
+    const first = { ...bmTask('trace aMethod'), taskSymbolRemoved: 'trace the relevant function' };
+    const second = { ...bmTask('trace bMethod'), id: 'missing-variant' };
+    const tasks = [first, second];
+    expect(resolveTaskQueries(tasks, false)).toEqual(tasks);
+    for (const taskSymbolRemoved of [undefined, '', '   ']) {
+      expect(() => resolveTaskQueries([first, { ...second, taskSymbolRemoved }], true))
+        .toThrow(/--symbol-removed.*task_symbol_removed.*missing-variant/);
+    }
+  });
+
+  it('preserves unchanged controls with no identifiers and leaves original queries intact', () => {
+    const tasks = [
+      { ...bmTask('trace aMethod'), taskSymbolRemoved: 'trace the relevant function' },
+      { ...bmTask('avoid delays'), id: 'control', taskSymbolRemoved: 'avoid delays' },
+    ];
+    expect(resolveTaskQueries(tasks, true).map(t => t.task)).toEqual(['trace the relevant function', 'avoid delays']);
+    expect(tasks[0].task).toBe('trace aMethod');
+  });
+});
 
 describe('retrieval benchmark report', () => {
   it('defaults the benchmark corpus to project context instead of src only', () => {

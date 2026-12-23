@@ -16,6 +16,9 @@ For each qualifying commit:
   the working tree (so they are actually indexed), as repo-root-relative paths
   matching how `evaluate.ts --corpus` ingests.
 - **task_symbol_removed** = a symbol-removed ablation of the query (see below).
+  With `--symbol-removed`, every task must supply this field. The generator
+  keeps the original wording when it finds no identifiers. Missing or blank
+  variants stop the run before indexing.
 
 ## Credibility guards
 

@@ -480,6 +480,17 @@ export function parseBenchmarkDataset(data: unknown, datasetPath: string): Bench
   };
 }
 
+/** Require the generated variant even when no identifiers changed. */
+export function resolveTaskQueries(tasks: BenchmarkTask[], symbolRemoved: boolean): BenchmarkTask[] {
+  if (!symbolRemoved) return tasks;
+  return tasks.map(task => {
+    if (!task.taskSymbolRemoved?.trim()) {
+      throw new Error(`--symbol-removed requires a non-empty task_symbol_removed for every task (missing on ${task.id})`);
+    }
+    return { ...task, task: task.taskSymbolRemoved };
+  });
+}
+
 export function loadBenchmarkDataset(datasetPath: string, input?: Buffer): BenchmarkDataset {
   let raw: string;
   try {
@@ -2267,9 +2278,7 @@ async function runEvaluation(options: CliOptions) {
   // identifier-stripped query (task_symbol_removed) so the structural Hits@1 /
   // tokens-to-first-correct-file edge can be published alongside its collapse, from
   // the same compiled harness + same corpus (not a separate ad-hoc pass).
-  const effectiveTasks = options.symbolRemoved
-    ? dataset.tasks.map((t) => (t.taskSymbolRemoved ? { ...t, task: t.taskSymbolRemoved } : t))
-    : dataset.tasks;
+  const effectiveTasks = resolveTaskQueries(dataset.tasks, options.symbolRemoved);
   const previousMaxChunks = process.env.MAX_CHUNKS;
   if (options.maxChunks !== null) {
     process.env.MAX_CHUNKS = String(options.maxChunks);
