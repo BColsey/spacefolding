@@ -5,6 +5,15 @@ All notable changes to Spacefolding are documented here. This project adheres to
 
 ## [Unreleased]
 
+### Local model reliability (2026-12-22)
+
+- Pipeline shutdown now releases embedding, generation and reranking models
+  after active inference completes. Concurrent requests share one load.
+  A failed embedding or generation load can retry after 30 seconds.
+- Optional compression and reranking warn once when falling back. The
+  [configuration guide](docs/configuration.md#local-reranking) gives working
+  examples with explicit checkpoints. The default settings are unchanged.
+
 ### Snapshot consistency (2026-12-22)
 
 - **Data-loss fix.** A malformed `MAX_CHUNKS` value could cause ingestion to

@@ -1,6 +1,7 @@
 import type { EmbeddingProvider } from '../types/index.js';
 import { pipeline, env } from '@huggingface/transformers';
 import { configureModelCache } from './model-cache.js';
+import { ModelSession } from './model-session.js';
 
 // Configure local model caching. The default is a SHARED GLOBAL cache
 // ($XDG_CACHE_HOME/spacefolding/models) so the ~100MB embedding model downloads
@@ -11,36 +12,35 @@ type EmbeddingPipeline = Awaited<ReturnType<typeof pipeline<'feature-extraction'
 
 export class LocalEmbeddingProvider implements EmbeddingProvider {
   readonly quality = 'local' as const;
-  private pipe: EmbeddingPipeline | null = null;
-  private loading: Promise<EmbeddingPipeline> | null = null;
+  private readonly session = new ModelSession<EmbeddingPipeline>(() => this.load(), pipe => pipe.dispose());
 
   constructor(private modelId: string = 'Xenova/bge-small-en-v1.5') {}
 
-  private async getPipeline(): Promise<EmbeddingPipeline> {
-    if (this.pipe) return this.pipe;
-    if (this.loading) return this.loading;
-
-    this.loading = pipeline('feature-extraction', this.modelId, {
+  private async load(): Promise<EmbeddingPipeline> {
+    return pipeline('feature-extraction', this.modelId, {
       dtype: 'fp32',
       progress_callback: (progress: { status: string; progress?: number; file?: string }) => {
         if (progress.status === 'progress' && progress.progress !== undefined) {
           process.stderr?.write?.(
-            `\rDownloading model ${this.modelId}: ${progress.file ?? ''} ${Math.round(progress.progress)}%`
+            `\rLoading model ${this.modelId}: ${progress.file ?? ''} ${Math.round(progress.progress)}%`
           );
         } else if (progress.status === 'done') {
           process.stderr?.write?.('\n');
         }
       },
     });
+  }
 
-    this.pipe = await this.loading;
-    return this.pipe;
+  /** @internal */
+  close(): void {
+    this.session.close();
   }
 
   async embed(text: string): Promise<number[]> {
-    const pipe = await this.getPipeline();
-    const output = await pipe(text, { pooling: 'mean', normalize: true });
-    return Array.from(output.data as Float32Array);
+    return this.session.run(async pipe => {
+      const output = await pipe(text, { pooling: 'mean', normalize: true });
+      return Array.from(output.data as Float32Array);
+    });
   }
 
   async embedBatch(texts: string[]): Promise<number[][]> {

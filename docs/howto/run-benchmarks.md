@@ -31,6 +31,13 @@ benchmark-only research modules, which are intentionally outside the product
 build configuration. Run `npm run smoke:package` to install a fresh tarball
 and check retrieval through the CLI and an MCP client over stdio. Both must
 identify the same original chunk when the budget forces an excerpt.
+
+For an optional real-model check, run `node scripts/smoke-local-models.mjs`
+after building. It disables downloads and fails if generation or reranking
+falls back. To populate an empty cache, run it once with `--download`
+(about 600 MB of FP32 weights across BGE Small, FLAN-T5 Small and MS MARCO
+MiniLM). Run again without that flag to verify offline operation.
+
 A [retained local operational receipt](../../benchmarks/evidence/runtime-validation/2026-10-28/manifest.json)
 contains hashes and logs for the suite, package, default local model, frozen
 deterministic gate, and Docker isolation/persistence checks. It is not model-quality

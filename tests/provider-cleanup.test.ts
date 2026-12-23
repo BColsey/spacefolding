@@ -9,6 +9,7 @@ import { buildCLI, createPipeline } from '../src/cli/index.js';
 import { PipelineOrchestrator } from '../src/pipeline/orchestrator.js';
 import { SQLiteRepository } from '../src/storage/repository.js';
 import { GpuEmbeddingProvider } from '../src/providers/gpu-embedding.js';
+import { CrossEncoderRerankerProvider } from '../src/providers/cross-encoder-reranker.js';
 import { LlmLinguaCompressionProvider } from '../src/providers/llmlingua-compression.js';
 
 let dir: string;
@@ -228,11 +229,14 @@ describe('PipelineOrchestrator.close provider disposal', () => {
     expect(storageClose).toHaveBeenCalledTimes(1);
   });
 
-  it.each(['embedding', 'compression'])('closes remaining resources even when %s disposal throws', (failing) => {
+  it.each(['embedding', 'compression', 'reranker'] as const)('closes remaining resources even when %s disposal throws', (failing) => {
+    vi.stubEnv('RERANKER_PROVIDER', 'cross-encoder');
+    const rerankerClose = vi.spyOn(CrossEncoderRerankerProvider.prototype, 'close');
     const pipeline = createPipeline(db);
-    const close = failing === 'embedding' ? embeddingClose : compressionClose;
+    const close = { embedding: embeddingClose, compression: compressionClose, reranker: rerankerClose }[failing];
     close.mockImplementation(() => { throw new Error('disposal failure'); });
     expect(() => pipeline.close()).toThrow('disposal failure');
+    expect(rerankerClose).toHaveBeenCalledTimes(1);
     expectClosed();
   });
 });

@@ -6,6 +6,7 @@ import type {
 } from '../types/index.js';
 import { env, pipeline } from '@huggingface/transformers';
 import { configureModelCache } from './model-cache.js';
+import { ModelSession } from './model-session.js';
 
 // Shared global model cache (see model-cache.ts). Downloads once per machine.
 configureModelCache(env);
@@ -53,18 +54,23 @@ function extractKeywords(task: TaskDescription, chunks: ContextChunk[]): string[
 
 export class LocalCompressionProvider implements CompressionProvider {
   private useLocalModel = process.env.COMPRESSION_PROVIDER === 'local';
-  private modelPipeline: unknown | null = null;
-  private loading: Promise<unknown> | null = null;
+  private warned = false;
+  private readonly session = new ModelSession(
+    () => pipeline('text2text-generation', this.modelId, { dtype: 'fp32' }),
+    pipe => pipe.dispose(),
+  );
 
   constructor(private modelId: string = process.env.COMPRESSION_MODEL ?? 'Xenova/bge-small-en-v1.5') {}
 
-  private async getPipeline(): Promise<unknown> {
-    if (this.modelPipeline) return this.modelPipeline;
-    if (this.loading) return this.loading;
+  /** @internal */
+  close(): void {
+    this.session.close();
+  }
 
-    this.loading = pipeline('text2text-generation', this.modelId, { dtype: 'fp32' });
-    this.modelPipeline = await this.loading;
-    return this.modelPipeline;
+  private warnFallback(): void {
+    if (this.warned) return;
+    this.warned = true;
+    process.stderr?.write?.('Local compression used an extractive fallback. Set COMPRESSION_MODEL to a compatible text2text-generation model.\n');
   }
 
   private buildDeterministicSummary(task: TaskDescription, chunks: ContextChunk[]): CompressionResult {
@@ -106,21 +112,22 @@ export class LocalCompressionProvider implements CompressionProvider {
       return fallback;
     }
 
+    // The legacy default is a feature extractor with no generation head.
+    // Avoid downloading an unusable model or silently switching checkpoints.
+    if (this.modelId === 'Xenova/bge-small-en-v1.5') {
+      this.warnFallback();
+      return fallback;
+    }
     try {
-      const model = await this.getPipeline();
       const prompt = [
         'Summarize the following engineering context into constraints, facts, and code references.',
         `Task: ${task.text}`,
         fallback.summary,
       ].join('\n\n');
-      const result = await (model as (input: string, options?: Record<string, unknown>) => Promise<unknown>)(
-        prompt,
-        { max_new_tokens: 180 }
-      );
-      const generatedText = Array.isArray(result)
-        ? String((result[0] as { generated_text?: string }).generated_text ?? '')
-        : '';
-      if (!generatedText.trim()) {
+      const result = await this.session.run(model => model(prompt, { max_new_tokens: 180 }));
+      const generatedText = result?.[0]?.generated_text;
+      if (typeof generatedText !== 'string' || !generatedText.trim()) {
+        this.warnFallback();
         return fallback;
       }
       return {
@@ -128,6 +135,7 @@ export class LocalCompressionProvider implements CompressionProvider {
         summary: `${generatedText.trim()}\n\n${fallback.summary}`,
       };
     } catch {
+      this.warnFallback();
       return fallback;
     }
   }

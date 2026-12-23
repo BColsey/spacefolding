@@ -9,9 +9,12 @@ const transformers = vi.hoisted(() => {
   const model = vi.fn(async (inputs: { query: string; document: string }) => ({
     logits: { dims: [1, 1], data: new Float32Array([inputs.document === inputs.query ? 2 : -2]) },
   }));
+  const dispose = vi.fn(async () => {});
+  Object.assign(model, { dispose });
   return {
     tokenizer,
     model,
+    dispose,
     loadTokenizer: vi.fn(async () => tokenizer),
     loadModel: vi.fn(async () => model),
     env: {},
@@ -60,12 +63,27 @@ describe('CrossEncoderRerankerProvider', () => {
   });
 
   it('synchronizes concurrent loading and permanently falls back on load failure', async () => {
+    const warning = vi.spyOn(process.stderr, 'write').mockImplementation(() => true);
     transformers.loadModel.mockRejectedValueOnce(new Error('not cached'));
     const reranker = new CrossEncoderRerankerProvider();
     const documents = ['unrelated', 'query'];
     const results = await Promise.all([reranker.rerank('query', documents), reranker.rerank('query', documents)]);
     expect(results.every((result) => result[0].index === 1)).toBe(true);
     await reranker.rerank('query', documents);
+    expect(transformers.loadModel).toHaveBeenCalledTimes(1);
+    expect(warning).toHaveBeenCalledTimes(1);
+    expect(warning.mock.calls[0][0]).toContain('RERANKER_MODEL');
+    expect(transformers.dispose).not.toHaveBeenCalled();
+  });
+
+  it('disposes a successfully loaded encoder once and never reloads it after close', async () => {
+    const reranker = new CrossEncoderRerankerProvider();
+    await reranker.rerank('query', ['query']);
+    reranker.close();
+    reranker.close();
+    const result = await reranker.rerank('query', ['query']);
+    expect(result[0].reason).not.toBe('cross-encoder relevance');
+    expect(transformers.dispose).toHaveBeenCalledTimes(1);
     expect(transformers.loadModel).toHaveBeenCalledTimes(1);
   });
 
@@ -90,6 +108,7 @@ describe('CrossEncoderRerankerProvider', () => {
     expect(results.every((out) => out[0].index === 1 && out[0].reason !== 'cross-encoder relevance')).toBe(true);
     await reranker.rerank('query', documents);
     expect(transformers.model).toHaveBeenCalledTimes(2);
+    expect(transformers.dispose).toHaveBeenCalledTimes(1);
     expect(warning).toHaveBeenCalledTimes(1);
     expect(warning.mock.calls[0][0]).toContain('requires one finite relevance logit ([1,1]); falling back to deterministic reranking');
   });

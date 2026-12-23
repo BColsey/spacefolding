@@ -88,17 +88,16 @@ export class PipelineOrchestrator {
     private ingester: ContextIngester,
     private embeddingProvider?: EmbeddingProvider,
     embeddingModel?: string,
-    reranker?: RerankerProvider | null,
+    private readonly reranker?: RerankerProvider | null,
   ) {
     this.embeddingModel = embeddingIdentity(embeddingProvider, embeddingModel ?? defaultEmbeddingModelForProvider(embeddingProvider));
     this.structuralIndexer = new StructuralIndexer();
     // Opt-in: the keyword-overlap reranker degrades ranking wherever it runs (local
     // regime: structural Hits@1 0.053 with it vs 0.316 without); see CHANGELOG 2026-12-04.
-    const effectiveReranker = reranker ?? null;
     this.retriever = new HybridRetriever(storage, embeddingProvider ?? {
       embed: async () => [],
       embedBatch: async () => [],
-    }, effectiveReranker, this.embeddingModel);
+    }, reranker ?? null, this.embeddingModel);
   }
 
   /** Run the full pipeline: score, route, compress, persist */
@@ -695,15 +694,17 @@ export class PipelineOrchestrator {
   }
 
   close(): void {
-    try {
-      this.embeddingProvider?.close?.();
-    } finally {
+    // Preserve the previous try/finally behavior. Always close storage last
+    // and propagate the last failure, even if an earlier provider also threw.
+    const failures: unknown[] = [];
+    for (const resource of [this.embeddingProvider, this.compressionProvider, this.reranker, this.storage]) {
       try {
-        this.compressionProvider.close?.();
-      } finally {
-        this.storage.close();
+        if (resource && 'close' in resource && typeof resource.close === 'function') resource.close();
+      } catch (error) {
+        failures.push(error);
       }
     }
+    if (failures.length) throw failures.at(-1);
   }
 
   /** Get dependencies for a chunk */

@@ -26,9 +26,9 @@ Spacefolding is configured with environment variables. The default Docker setup 
 | `PYTHON_PATH` | `python3` | Python executable for GPU embeddings and LLMLingua. |
 | `PYTHON` | `python3` | Python executable for structural-index subprocesses. |
 | `RERANKER_PROVIDER` | unset (off) | Optional second-stage reranker applied to the fused top-20: `deterministic` (keyword overlap) or `cross-encoder`. Off by default since 2026-12-04: the keyword-overlap reranker measurably degrades ranking wherever it runs (with the `local` bge-small model on the frozen self-corpus, `structural` Hits@1 0.053 with it vs 0.316 without; deterministic `text` recall@10 0.632 vs 0.851) and is unreachable for `structural` on deterministic embeddings. Unrecognised values are ignored with a warning. |
-| `RERANKER_MODEL` | `Xenova/bge-reranker-v2-m3` | Model id for `RERANKER_PROVIDER=cross-encoder`. |
+| `RERANKER_MODEL` | `Xenova/bge-reranker-v2-m3` | For `cross-encoder`, select an accessible single-logit checkpoint. See [local reranking](#local-reranking). |
 | `COMPRESSION_PROVIDER` | `deterministic` | `deterministic`, `local`, `llm`, or `llmlingua`. |
-| `COMPRESSION_MODEL` | `Xenova/bge-small-en-v1.5` | Local compression model ID. |
+| `COMPRESSION_MODEL` | `Xenova/bge-small-en-v1.5` | The legacy value is an embedder. For generation, set a [local compression](#local-compression) model explicitly. |
 | `LLM_COMPRESSION_ENDPOINT` | unset | OpenAI-compatible chat completions endpoint. |
 | `LLM_COMPRESSION_API_KEY` | unset | API key for LLM compression. |
 | `LLM_COMPRESSION_MODEL` | unset | Model name for LLM compression. |
@@ -169,25 +169,47 @@ certify checkpoint bytes.
 
 ### Local Embeddings
 
-Local (transformers.js) embeddings are the zero-dependency default. They run in-process
-with ONNX models and do not require cloud access or Python. `Xenova/bge-small-en-v1.5`
-is a lightweight, general-English model. The `gpu` provider offers a code-specific
-alternative; evaluate quality on your tasks rather than assuming model parity.
+Local embeddings use Transformers.js and ONNX in the Node process. The default
+[BGE Small](https://huggingface.co/Xenova/bge-small-en-v1.5) checkpoint is a
+general English model. The first download needs network access. After that,
+the same cache can serve offline requests without Python.
 
 ```bash
-EMBEDDING_PROVIDER=local
-EMBEDDING_MODEL=Xenova/bge-small-en-v1.5
+export EMBEDDING_PROVIDER=local
+export EMBEDDING_MODEL=Xenova/bge-small-en-v1.5
 node dist/main.js download-model
 node dist/main.js serve
 ```
 
-Common local models:
+Common local models
 
 | Model | Approximate size | Use |
 | --- | ---: | --- |
 | `Xenova/bge-small-en-v1.5` | 130 MB | Default local model. |
 | `Xenova/all-MiniLM-L6-v2` | 80 MB | Smaller and faster. |
 | `Xenova/gte-small` | 130 MB | General-purpose alternative. |
+
+If a local embedding or generation model fails to load, concurrent requests
+share the failure. A request after 30 seconds can retry. Closing a pipeline
+stops new model work and schedules ONNX disposal after active calls finish.
+
+### Local reranking
+
+Reranking is off by default. The following example uses
+[MS MARCO MiniLM](https://huggingface.co/Xenova/ms-marco-MiniLM-L-6-v2)
+(about 91 MB of FP32 weights). Its ONNX model returns one relevance score
+per query and passage. An anonymous request for the legacy model ID in
+the table returned HTTP 401 during testing. Choose a checkpoint you can load.
+
+```bash
+RERANKER_PROVIDER=cross-encoder \
+RERANKER_MODEL=Xenova/ms-marco-MiniLM-L-6-v2 \
+node dist/main.js serve
+```
+
+If loading or scoring fails, or the model returns anything other than one
+finite logit per pair, the provider warns once on stderr and uses deterministic
+reranking for the rest of its lifetime. Restart after fixing the configuration.
 
 ### GPU / Sidecar Embeddings (recommended high-quality path)
 
@@ -219,8 +241,7 @@ remain optional user-installed dependencies.
 ### Deterministic Fallback
 
 ```bash
-EMBEDDING_PROVIDER=deterministic
-node dist/main.js serve
+EMBEDDING_PROVIDER=deterministic node dist/main.js serve
 ```
 
 This mode uses deterministic hash-based vectors. It is useful for offline bootstrapping, but retrieval quality is much lower than real embeddings.
@@ -241,8 +262,7 @@ Embeddings are persisted in `chunk_embeddings`. The vector index is a derived ca
 ### Deterministic Compression
 
 ```bash
-COMPRESSION_PROVIDER=deterministic
-node dist/main.js serve
+COMPRESSION_PROVIDER=deterministic node dist/main.js serve
 ```
 
 This is the default. It extracts constraints, facts, and code signatures without model calls.
@@ -250,12 +270,17 @@ This is the default. It extracts constraints, facts, and code signatures without
 ### Local Compression
 
 ```bash
-COMPRESSION_PROVIDER=local
-COMPRESSION_MODEL=Xenova/bge-small-en-v1.5
+COMPRESSION_PROVIDER=local \
+COMPRESSION_MODEL=Xenova/flan-t5-small \
 node dist/main.js serve
 ```
 
-Local compression uses the configured local model when available and falls back to deterministic behavior when needed.
+[FLAN-T5 Small](https://huggingface.co/Xenova/flan-t5-small) is a tested
+`text2text-generation` checkpoint (about 374 MB of FP32 weights). The generated
+summary precedes the extracted facts, constraints and code references. This
+can increase the total size. On a failed or empty generation, the provider
+keeps the extracted summary and warns once on stderr. The legacy BGE value
+cannot generate text and goes straight to that fallback without a download.
 
 ### LLM Compression
 

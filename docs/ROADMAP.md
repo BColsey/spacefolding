@@ -75,9 +75,10 @@ see [index ownership and rebuilding](configuration.md#index-ownership-and-rebuil
 Ownership also covers fresh filesystem ingestion, snapshot separation, concurrent
 scan deletion, persisted hook selection, and cross-connection vector backfills.
 Provider repairs cover paired cross-encoder scoring, shared model download
-caching, sidecar recovery/timer cleanup, and finite-command teardown. Real-model
-and Docker checks remain release gates; passing offline regressions is not evidence
-of empirical improvement. Async ONNX provider/reranker disposal remains deferred.
+caching, sidecar recovery, finite-command teardown and deferred ONNX disposal
+after active calls finish. [Local provider configuration](configuration.md#local-reranking)
+lists the tested optional checkpoints. Real-model and Docker checks remain
+release gates. These checks establish operability only.
 
 - Make project ingestion synchronize the current version of each file and
   reconcile deleted files within an identified project root. Keep deliberate

@@ -1944,6 +1944,7 @@ async function createEvaluationRuntime(dbPath: string): Promise<BenchmarkRuntime
   const plainPipeline = new PipelineOrchestrator(
     storage, scorer, router, compressionProvider, dependencyAnalyzer, ingester, embeddingProvider, embeddingModel, null
   );
+  const benchmarkRerankers = new Map<string, RerankerProvider & { close?(): void }>();
 
   return {
     storage,
@@ -1953,11 +1954,16 @@ async function createEvaluationRuntime(dbPath: string): Promise<BenchmarkRuntime
     parseStructuralQuery,
     tokenEstimator,
     grep: { corpusDir: null, tokensPath: null, budget: GREP_BUDGET_DEFAULT, rounds: GREP_ROUNDS_DEFAULT },
-    benchmarkRerankers: new Map(),
+    benchmarkRerankers,
     strategyMetadata: new Map(),
     close: () => {
-      pipeline.close();
-      (embeddingProvider as { close?: () => void }).close?.();
+      // Both pipelines share the embedder and storage. The experimental
+      // rerankers are owned separately by this run.
+      try {
+        for (const reranker of benchmarkRerankers.values()) reranker.close?.();
+      } finally {
+        pipeline.close();
+      }
     },
   };
 }
