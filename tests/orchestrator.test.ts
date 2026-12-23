@@ -6,6 +6,7 @@ import { PipelineOrchestrator } from '../src/pipeline/orchestrator.js';
 import { ContextScorer } from '../src/core/scorer.js';
 import { ContextRouter, DEFAULT_ROUTING_CONFIG } from '../src/core/router.js';
 import { ContextIngester } from '../src/core/ingester.js';
+import { codeExcerpt } from '../src/core/code-excerpt.js';
 import type { ChunkingConfig } from '../src/core/chunker.js';
 import { estimateTokens } from '../src/providers/token-estimator.js';
 import { DeterministicEmbeddingProvider } from '../src/providers/deterministic-embedding.js';
@@ -888,6 +889,76 @@ describe('PipelineOrchestrator', () => {
       expect(spare.chunks.map(c => c.id)).toEqual([small.id]);
       expect(spare.omitted.map(c => c.chunkId)).toEqual([large.id]);
     } finally {
+      pipeline.close();
+    }
+  });
+
+  it('keeps a named definition through its last line without replacing a complete chunk', async () => {
+    const { pipeline, storage } = createTestPipeline();
+    try {
+      const body = functionBlock('normalizeSettings', 'option');
+      const padding = '// separate helpers\n'.repeat(75);
+      const source = padding + body + '\n' + padding;
+      const target = await pipeline.ingest('file', source, 'code', 'src/settings.ts');
+      const caller = await pipeline.ingest('file', 'normalizeSettings();', 'code', 'src/init.ts');
+      const excerpt = `[…]\n${body}\n[…]`;
+      const allowance = estimateTokens(excerpt);
+      expect(codeExcerpt('normalizeSettings', source, allowance)).not.toContain(body);
+      for (const query of ['normalizeSettings', '"normalizeSettings"', '`normalizeSettings`']) {
+        const result = await pipeline.retrieve(query, caller.tokensEstimate + allowance, { strategy: 'structural' });
+        expect(result.chunks.map(c => c.text)).toEqual([caller.text, excerpt]);
+        expect(result.chunks[1].metadata.compressedFrom).toBe(target.id);
+        expect(result.compressed).toEqual([{ chunkId: target.id, summary: excerpt, tokensEstimate: allowance }]);
+        expect(result.totalTokens).toBe(caller.tokensEstimate + allowance);
+        expect(result.omitted).toEqual([]);
+      }
+      expect(storage.getChunk(target.id)?.text).toBe(source);
+    } finally {
+      pipeline.close();
+    }
+  });
+
+  it('preserves the ordinary window for prose, ambiguous names and an oversized definition', async () => {
+    const { pipeline } = createTestPipeline();
+    try {
+      const body = functionBlock('normalizeSettings', 'option');
+      const source = '// unrelated\n'.repeat(150) + body + '\n' + '// unrelated\n'.repeat(150);
+      await pipeline.ingest('file', source, 'code', 'src/a.ts');
+      const budget = estimateTokens(body) + 10;
+      const check = async (query: string, limit = budget) => {
+        const result = await pipeline.retrieve(query, limit, { strategy: 'structural', topK: 1 });
+        expect(result.chunks[0].text).toBe(codeExcerpt(query, source, limit));
+        expect(result.totalTokens).toBeLessThanOrEqual(limit);
+      };
+      await check('where is normalizeSettings called');
+      await check('normalizesettings');
+      await check('normalizeSettings', estimateTokens(body) - 1);
+      await pipeline.ingest('file', source, 'code', 'src/b.ts');
+      await check('normalizeSettings');
+    } finally {
+      pipeline.close();
+    }
+  });
+
+  it('captures definition lines with the source before an asynchronous rerank', async () => {
+    let replace: () => void;
+    const rerank = async () => {
+      await Promise.resolve();
+      replace();
+      return [{ index: 0, score: 1, reason: 'match' }];
+    };
+    const { pipeline, dbPath } = createTestPipeline(undefined, undefined, undefined, { rerank });
+    const writer = new SQLiteRepository(dbPath);
+    try {
+      const body = functionBlock('normalizeSettings', 'option');
+      const pad = '// more source\n'.repeat(100);
+      const target = await pipeline.ingest('file', pad + body + '\n' + pad, 'code', 'src/settings.ts');
+      replace = () => writer.deleteChunk(target.id);
+      const result = await pipeline.retrieve('normalizeSettings', estimateTokens(body) + 10, { strategy: 'text' });
+      expect(writer.getChunk(target.id)).toBeNull();
+      expect(result.chunks[0].text).toContain(body);
+    } finally {
+      writer.close();
       pipeline.close();
     }
   });

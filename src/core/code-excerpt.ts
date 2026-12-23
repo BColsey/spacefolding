@@ -1,8 +1,60 @@
 import { splitIdentifier } from '../providers/structural-indexer.js';
 import { characterBudget } from '../providers/token-estimator.js';
+import type { CodeSymbol } from '../types/index.js';
 import { expandQuery } from './query-planner.js';
 
 const CLIP = '[…]';
+const MARKER = CLIP.length + 1; // Including the newline.
+
+function render(lines: string[], start: number, end: number): string {
+  const body = lines.slice(start, end).join('\n');
+  return (start ? CLIP + '\n' : '') + body + (end < lines.length ? '\n' + CLIP : '');
+}
+
+/** @internal Start with the complete indexed definition. Leave ordinary
+ * selection in charge when the range is unusable or cannot fit. */
+export function definitionExcerpt(
+  text: string,
+  { name, startLine, endLine }: Pick<CodeSymbol, 'name' | 'startLine' | 'endLine'>,
+  maxTokens: number,
+  visible: string[],
+): string | null {
+  if (!Number.isSafeInteger(startLine) || !Number.isSafeInteger(endLine)
+    || startLine < 1 || endLine <= startLine) return null;
+  const lines = text.split('\n');
+  let start = startLine - 1, end = endLine;
+  if (end > lines.length || !lines[start].match(/[A-Za-z_$][\w$]*/g)?.includes(name)) return null;
+  const body = lines.slice(start, end).join('\n');
+  // A fallback parser can end a range early at a brace in a type annotation.
+  // Never shift a window that already contains all the indexed lines.
+  if (visible.some(excerpt => excerpt.includes(body))) return null;
+
+  // At a file edge, keeping a short line (often the final newline) can
+  // cost less than clipping it. Charge only for the markers we emit.
+  const markers = (start ? MARKER : 0) + (end < lines.length ? MARKER : 0);
+  let spare = characterBudget(maxTokens) - body.length - markers;
+  for (;;) {
+    let grew = false;
+    if (start > 0) {
+      const cost = lines[start - 1].length + 1 - (start === 1 ? MARKER : 0);
+      if (cost <= spare) {
+        start--;
+        spare -= cost;
+        grew = true;
+      }
+    }
+    if (end < lines.length) {
+      const cost = lines[end].length + 1 - (end + 1 === lines.length ? MARKER : 0);
+      if (cost <= spare) {
+        end++;
+        spare -= cost;
+        grew = true;
+      }
+    }
+    if (!grew) break;
+  }
+  return spare < 0 ? null : render(lines, start, end);
+}
 
 function terms(text: string): Set<string> {
   const words = new Set<string>();
@@ -21,7 +73,6 @@ function terms(text: string): Set<string> {
  */
 export function codeExcerpt(query: string, text: string, maxTokens: number, siblings: string[] = []): string | null {
   const capacity = characterBudget(maxTokens);
-  const marker = CLIP.length + 1; // Including the newline.
   if (capacity < 1) return null;
   const queryTerms = new Set(expandQuery([...terms(query)].join(' ')));
   if (!queryTerms.size) return null;
@@ -53,8 +104,8 @@ export function codeExcerpt(query: string, text: string, maxTokens: number, sibl
   for (let start = 0; start < lines.length; start++) {
     // An edge window only needs one marker. Account for a trailing newline
     // that may cost less than the marker it replaces.
-    const available = capacity - (start ? marker : 0);
-    const room = tail <= available ? available : available - marker;
+    const available = capacity - (start ? MARKER : 0);
+    const room = tail <= available ? available : available - MARKER;
     tail -= lines[start].length + 1;
     while (end < lines.length && length + lines[end].length <= room) {
       length += lines[end].length + 1;
@@ -82,6 +133,5 @@ export function codeExcerpt(query: string, text: string, maxTokens: number, sibl
     moment -= start * weights[start];
   }
   if (!bestScore) return null;
-  const body = lines.slice(bestStart, bestEnd).join('\n');
-  return (bestStart ? CLIP + '\n' : '') + body + (bestEnd < lines.length ? '\n' + CLIP : '');
+  return render(lines, bestStart, bestEnd);
 }

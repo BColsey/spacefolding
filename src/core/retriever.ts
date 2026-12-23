@@ -92,15 +92,27 @@ export class HybridRetriever {
 
   /** @internal Capture the shortlisted sources while their scores are still current.
    * Embedding and reranking can yield to a writer. Never hold a transaction across either. */
-  async retrieveSnapshot(query: string, options: RetrievalOptions, include?: 'sources' | 'pack') {
+  async retrieveSnapshot(
+    query: string,
+    options: RetrievalOptions,
+    include?: 'sources' | 'pack',
+    includeDefinition = false,
+  ) {
     const { topK = 50, strategy = 'hybrid' } = options;
+    // A word inside a longer request may be a caller, import or example.
+    const symbolName = includeDefinition || this.reranker
+      ? /^(["'`]?)([A-Za-z_$][\w$]*)\1$/.exec(query.trim())?.[2]
+      : undefined;
     const snapshot = <T>(work: (revision?: object) => T) =>
       typeof this.storage.withRetrievalSnapshot === 'function' ? this.storage.withRetrievalSnapshot(work) : work();
     const load = (ids: string[]) => {
       const rows = include ? this.storage.getSelectedChunks(ids) : [];
       const chunks = new Map(rows.map(chunk => [chunk.id, chunk]));
       const hotIds = include === 'pack' ? this.storage.hotChunkIds(ids) : new Set<string>();
-      return { chunks, hotIds };
+      const definition = includeDefinition && symbolName && rows.length
+        ? this.storage.uniqueDefinition(symbolName)
+        : undefined;
+      return { chunks, hotIds, definition };
     };
 
     if (strategy === 'structural' && !this.vectorReliable) {
@@ -120,14 +132,14 @@ export class HybridRetriever {
       }
     }
     const retrievalWarnings: string[] = [];
-    const { sorted, documents, chunks, hotIds } = snapshot(() => {
+    const { sorted, documents, chunks, hotIds, definition } = snapshot(() => {
       const sorted = this.fuse(query, { topK, strategy, maxHops }, vector, retrievalWarnings);
-      const { chunks, hotIds } = load(sorted.map(([id]) => id));
+      const selected = load(sorted.map(([id]) => id));
       const documents = this.reranker ? sorted.slice(0, RERANKER_MAX_CANDIDATES).map(([id]) => {
-        const chunk = include ? chunks.get(id) : this.storage.getChunk(id);
+        const chunk = include ? selected.chunks.get(id) : this.storage.getChunk(id);
         return chunk ? `${chunk.path ?? ''}\n${chunk.text}` : '';
       }) : [];
-      return { sorted, documents, chunks, hotIds };
+      return { sorted, documents, ...selected };
     });
 
     let reranked = sorted;
@@ -144,9 +156,6 @@ export class HybridRetriever {
           }
         }
 
-        // Ordinary words in a long request can also be symbol names. Reserve
-        // the symbol bonus for direct lookups, including quoted identifiers.
-        const symbolLookup = /^(["'`]?)[A-Za-z_$][\w$]*\1$/.test(query.trim());
         const rerankedCandidates = candidates.map(([chunkId, data], idx) => {
           const rerank = rerankScoreMap.get(idx);
           const rerankerScore = rerank?.score ?? 0;
@@ -158,7 +167,7 @@ export class HybridRetriever {
           // Typed exact-match flag (uncapped) replaces reason-string prefix matching,
           // so the exact-identifier boost survives a structural-indexer reason reword
           // or the 6/8-entry reason cap.
-          const exactStructuralBoost = rerank && (data.pathExact || (symbolLookup && data.symbolExact))
+          const exactStructuralBoost = rerank && (data.pathExact || (symbolName && data.symbolExact))
             ? RRF_TOP_CONTRIBUTION * 2 : 0;
           const rerankReasons = [];
           if (rerank) rerankReasons.push(`reranker ${rerank.reason}: ${rerankerScore.toFixed(3)}`);
@@ -204,7 +213,7 @@ export class HybridRetriever {
 
       return { chunkId, score: sourceScores.final, sources, sourceScores, reasons };
     });
-    return { retrieval, chunks, hotIds };
+    return { retrieval, chunks, hotIds, definition };
   }
 
   /** @internal Only synchronous database reads belong in the ranking snapshot. */

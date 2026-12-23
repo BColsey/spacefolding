@@ -31,7 +31,7 @@ import type { DependencyAnalyzer } from '../types/index.js';
 import { HybridRetriever } from '../core/retriever.js';
 import type { RetrievalOptions, RetrievalResult } from '../core/retriever.js';
 import { fillBudget, compressOmitted, originalChunkId } from '../core/budget.js';
-import { codeExcerpt } from '../core/code-excerpt.js';
+import { codeExcerpt, definitionExcerpt } from '../core/code-excerpt.js';
 import { parseChunkLimit } from '../core/chunk-limit.js';
 import { DeterministicCompressionProvider } from '../providers/deterministic-compression.js';
 import { planQuery } from '../core/query-planner.js';
@@ -828,12 +828,13 @@ export class PipelineOrchestrator {
     const plan = { ...planned, strategy: effectiveStrategy, maxHops: effectiveMaxHops };
     const hardBudget = maxTokens ?? Math.floor(200_000 * plan.tokenBudgetRatio);
     const requestedTopK = options?.topK ?? plan.recommendedTopK;
-    const { retrieval, chunks: chunkMap, hotIds } = await this.retriever.retrieveSnapshot(query, {
+    const deterministic = this.compressionProvider.compress === DeterministicCompressionProvider.prototype.compress;
+    const { retrieval, chunks: chunkMap, hotIds, definition } = await this.retriever.retrieveSnapshot(query, {
       ...options,
       topK: requestedTopK,
       maxHops: plan.maxHops,
       strategy: effectiveStrategy,
-    }, 'pack');
+    }, 'pack', deterministic);
 
     const contextLimit = options?.returnLimit ?? requestedTopK;
     const basePolicy = createRetrievalSelectionPolicy({
@@ -859,7 +860,6 @@ export class PipelineOrchestrator {
     // The built-in deterministic compressor only names code files. Spend
     // spare space on source when possible, without displacing any full chunk.
     if (budgetResult.omitted.length > 0 && budgetResult.totalTokens < effectiveBudget) {
-      const deterministic = this.compressionProvider.compress === DeterministicCompressionProvider.prototype.compress;
       const overflowCount = Math.min(5, budgetResult.omitted.length);
       let attempts = 0;
       await compressOmitted(budgetResult, rankedForBudget, chunkMap, {
@@ -883,7 +883,12 @@ export class PipelineOrchestrator {
             const siblings = chunk.parentId
               ? budgetResult.selected.filter(c => c.parentId === chunk.parentId).map(c => c.text)
               : [];
-            const summary = codeExcerpt(query, chunk.text, allowance, siblings);
+            let summary = codeExcerpt(query, chunk.text, allowance, siblings);
+            if (definition?.chunkId === chunkId && summary) {
+              // Reuse only the tokens already spent. Even a small increase
+              // could crowd out a later candidate at the 64-token cutoff.
+              summary = definitionExcerpt(chunk.text, definition, estimateTokens(summary), [summary, ...siblings]) ?? summary;
+            }
             if (summary) return { summary, tokensEstimate: estimateTokens(summary) };
             if (siblings.length) return null; // A file reference would be redundant.
           }

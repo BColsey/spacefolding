@@ -527,6 +527,16 @@ export class SQLiteRepository {
     return rows.map(rowToCodeSymbol);
   }
 
+  /** @internal Resolve an exact name across the index, even if topK hides a second definition. */
+  uniqueDefinition(name: string) {
+    const rows = this.db.prepare(`
+      SELECT chunkId, name, startLine, endLine FROM code_symbols
+      WHERE normalizedName = ? AND name = ? AND kind IN ('function', 'method')
+      LIMIT 2
+    `).all(name.toLowerCase(), name) as Pick<CodeSymbolRow, 'chunkId' | 'name' | 'startLine' | 'endLine'>[];
+    return rows.length === 1 ? rows[0] : undefined;
+  }
+
   getCodeReferences(chunkId: string): CodeReference[] {
     const rows = this.db
       .prepare('SELECT * FROM code_references WHERE chunkId = ? ORDER BY startLine, target')

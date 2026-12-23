@@ -1,8 +1,50 @@
 import { describe, expect, it } from 'vitest';
-import { codeExcerpt } from '../src/core/code-excerpt.js';
+import { codeExcerpt, definitionExcerpt } from '../src/core/code-excerpt.js';
 import { estimateTokens } from '../src/providers/token-estimator.js';
 
 const padding = Array.from({ length: 80 }, (_, i) => `const output${i} = cache.value;`).join('\n');
+
+describe('definitionExcerpt', () => {
+  const body = '  async refresh$Key() {\r\n    return "🔑";\r\n  }\r';
+  const span = { name: 'refresh$Key', startLine: 2, endLine: 4 };
+  const text = `// before\n${body}\n// after`;
+
+  it('copies the exact indexed lines, including indentation and CRLF, at every cutoff', () => {
+    const minimum = estimateTokens(`[…]\n${body}\n[…]`);
+    for (let budget = 1; budget <= estimateTokens(text); budget++) {
+      const value = definitionExcerpt(text, span, budget, []);
+      if (budget < minimum) {
+        expect(value).toBeNull();
+        continue;
+      }
+      expect(value).toContain(body);
+      expect(estimateTokens(value!)).toBeLessThanOrEqual(budget);
+      expect(text).toContain(value!.replace(/^\[…\]\n/, '').replace(/\n\[…\]$/, ''));
+    }
+  });
+
+  it('accounts for the terminal newline when that costs less than a marker', () => {
+    const value = `[…]\n${body}\n`;
+    expect(definitionExcerpt(`// before\n${body}\n`, span, estimateTokens(value), [])).toBe(value);
+  });
+
+  it('leaves visible bodies, stale names and invalid line numbers alone', () => {
+    expect(definitionExcerpt(text, span, 100, [body])).toBeNull();
+    for (const change of [
+      { name: 'refresh' }, { name: 'Key' }, { startLine: 0 }, { startLine: 1.5 },
+      { endLine: 2 }, { endLine: NaN }, { endLine: 6 },
+    ]) {
+      expect(definitionExcerpt(text, { ...span, ...change }, 100, [])).toBeNull();
+    }
+  });
+
+  it('does not recenter on an object parameter when the ordinary window already has the function', () => {
+    const method = 'function save(\n  options: {\n    path: string;\n  }\n) {\n  return options.path;\n}';
+    const source = `// before\n${method}\n// after`;
+    const partial = { name: 'save', startLine: 2, endLine: 5 };
+    expect(definitionExcerpt(source, partial, 40, [method])).toBeNull();
+  });
+});
 
 describe('codeExcerpt', () => {
   it('keeps a rare identifier and its neighborhood amid repeated query terms', () => {
