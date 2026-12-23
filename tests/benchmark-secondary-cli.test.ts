@@ -1,6 +1,6 @@
-import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import {
   loadAblationDataset,
@@ -190,6 +190,28 @@ describe('secondary benchmark CLI parsing', () => {
     } finally {
       artifact.cleanup();
       removeSqliteArtifacts(artifact.path);
+    }
+  });
+
+  it('isolates concurrent SQLite runs even with identical labels and leaves existing files untouched', () => {
+    const label = 'test-concurrent-' + Date.now();
+    const prior = benchmarkSqlitePath(label);
+    writeFileSync(prior, 'unrelated', { flag: 'wx' });
+    const first = createBenchmarkSqliteArtifact(label);
+    const second = createBenchmarkSqliteArtifact(label);
+    try {
+      expect(dirname(first.path)).not.toBe(dirname(second.path));
+      if (process.platform !== 'win32') expect(statSync(dirname(first.path)).mode & 0o077).toBe(0);
+      writeFileSync(first.path + '-journal', 'journal');
+      writeFileSync(second.path, 'active');
+      first.cleanup();
+      expect(existsSync(dirname(first.path))).toBe(false);
+      expect(readFileSync(second.path, 'utf8')).toBe('active');
+      expect(readFileSync(prior, 'utf8')).toBe('unrelated');
+    } finally {
+      first.cleanup();
+      second.cleanup();
+      rmSync(prior, { force: true });
     }
   });
 });

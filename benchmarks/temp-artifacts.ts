@@ -14,14 +14,15 @@ export function benchmarkSqlitePath(label: string): string {
 }
 
 export function createBenchmarkSqliteArtifact(label: string): BenchmarkSqliteArtifact {
-  const path = benchmarkSqlitePath(label);
-  removeSqliteArtifacts(path);
+  const safeLabel = label.replace(/[^a-z0-9_-]+/gi, '-').toLowerCase();
+  const dir = mkdtempSync(join(tmpdir(), `spacefolding-${safeLabel}-`));
+  const path = join(dir, 'index.db');
 
   let cleaned = false;
   const cleanupOnExit = () => {
     if (cleaned) return;
     cleaned = true;
-    removeSqliteArtifacts(path);
+    rmSync(dir, { recursive: true, force: true });
   };
 
   process.once('exit', cleanupOnExit);
@@ -36,7 +37,7 @@ export function createBenchmarkSqliteArtifact(label: string): BenchmarkSqliteArt
 }
 
 export function removeSqliteArtifacts(dbPath: string): void {
-  for (const path of [dbPath, `${dbPath}-wal`, `${dbPath}-shm`]) {
+  for (const path of [dbPath, `${dbPath}-wal`, `${dbPath}-shm`, `${dbPath}-journal`]) {
     try {
       unlinkSync(path);
     } catch {}
