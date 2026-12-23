@@ -70,12 +70,26 @@ async function pythonFingerprint(executable: string, required: string[], root: s
   if (env.PYTHONPATH) return unknown(); // Unregistered/precedence-changing modules need a pinned environment.
   // Read distribution metadata without importing torch/transformers or invoking pip.
   const code = `import importlib.metadata as m, json, pathlib, sys, sysconfig
+if sys.path and sys.path[0]=='': sys.path.pop(0)
 sys.path.insert(0, sys.argv[1])
 dists=list(m.distributions())
 norm=lambda n:n.lower().replace('_','-')
 names={norm(d.metadata['Name']) for d in dists if d.metadata['Name']}
-if not set(json.loads(sys.argv[2])).issubset(names): sys.exit(2)
+required=set(json.loads(sys.argv[2]))
+if not required.issubset(names): sys.exit(2)
 files={str(pathlib.Path(sys.executable).resolve())}
+# Only structural indexing has no mandatory Python distributions. Recent
+# language packs keep grammar libraries and their ledgers outside the wheel.
+if not required and 'tree-sitter-language-pack' in names:
+ import tree_sitter_language_pack as pack
+ cache=pack.Pack.default().cache_dir() if hasattr(pack,'Pack') else (
+  pack.cache_dir() if hasattr(pack,'get_language_cache_only') else None)
+ if cache is not None:
+  libs=pathlib.Path(cache)
+  if not libs.is_absolute() or libs.name!='libs' or not libs.is_dir() or not libs.parent.name.startswith('v'): sys.exit(2)
+  for p in libs.parent.rglob('*'):
+   if p.is_symlink(): sys.exit(2)
+   if p.is_file(): files.add(str(p))
 for d in dists:
  direct=d.read_text('direct_url.json')
  if not d.files or (direct and json.loads(direct).get('dir_info',{}).get('editable')): sys.exit(2)

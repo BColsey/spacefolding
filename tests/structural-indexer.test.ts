@@ -1,5 +1,6 @@
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { existsSync, unlinkSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, rmSync, unlinkSync, writeFileSync } from 'node:fs';
+import { spawnSync } from 'node:child_process';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { SQLiteRepository } from '../src/storage/repository.js';
@@ -63,6 +64,56 @@ afterAll(() => {
 });
 
 describe('structural extraction fallback', () => {
+  const python = process.env.PYTHON || 'python3';
+  const havePython = spawnSync(python, ['-c', 'import sys; sys.exit(sys.version_info < (3, 10))']).status === 0;
+  it.runIf(havePython).each(['bundled', 'module-cache', 'pack-cache'])(
+    'uses the packaged extractor with a %s language pack, without fetching grammars', async mode => {
+      const dir = mkdtempSync(join(tmpdir(), 'sf-parser-'));
+      const cwd = vi.spyOn(process, 'cwd').mockReturnValue(dir);
+      try {
+        vi.stubEnv('PYTHON', python);
+        vi.stubEnv('PYTHONPATH', dir);
+        vi.stubEnv('SPACEFOLDING_DISABLE_AST_SUBPROCESS', '0');
+        mkdirSync(join(dir, 'scripts'));
+        writeFileSync(join(dir, 'scripts', 'structural-indexer.py'), '# Unrelated project file\n');
+        writeFileSync(join(dir, 'tree_sitter.py'), `
+from types import SimpleNamespace
+class Parser:
+    def __init__(self, grammar):
+        assert grammar == "python"
+    def parse(self, text):
+        assert isinstance(text, bytes)
+        return SimpleNamespace(root_node=SimpleNamespace(type="module", children=[]))
+`);
+        const bundled = 'def get_parser(name): return Parser(name)';
+        const lookup = mode === 'module-cache' ? 'get_language_cache_only = cached' : `
+class Pack:
+    @staticmethod
+    def default(): return Pack()
+    language_cache_only = staticmethod(cached)
+`;
+        writeFileSync(join(dir, 'tree_sitter_language_pack.py'), `
+from tree_sitter import Parser
+def cached(name):
+    if name != "python": raise ValueError("uncached language")
+    return name
+def get_parser(name): raise AssertionError("automatic download")
+${mode === 'bundled' ? bundled : lookup}
+`);
+        const indexer = new StructuralIndexer();
+        const miss = await indexer.extract('export function test() {}', 'typescript');
+        expect(miss.backend).toBe('regex-fallback');
+        const hit = await indexer.extract('def example():\n    pass', 'python');
+        expect(hit.backend).toBe('tree-sitter');
+        expect(hit.symbols.map(s => s.name)).toContain('example');
+      } finally {
+        cwd.mockRestore();
+        vi.unstubAllEnvs();
+        rmSync(dir, { recursive: true, force: true });
+      }
+    },
+  );
+
   it('keeps indexing when the optional extractor exits before reading a large request', async () => {
     // Node rejects the Python script at startup without reading stdin. Use
     // more data than the OS pipe can buffer to exercise a pending write.

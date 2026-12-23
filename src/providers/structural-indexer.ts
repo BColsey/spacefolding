@@ -1,7 +1,6 @@
 import { spawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { existsSync } from 'node:fs';
-import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type {
   CodeReference,
@@ -114,6 +113,7 @@ export function splitIdentifier(value: string): string[] {
 
 export class StructuralIndexer {
   private subprocessAvailable: boolean | undefined;
+  private readonly missingGrammars = new Set<string>();
 
   constructor(private options: StructuralIndexerOptions = {}) {}
 
@@ -139,10 +139,10 @@ export class StructuralIndexer {
     language: string,
     filePath?: string
   ): Promise<StructuralExtraction | null> {
-    if (this.subprocessAvailable === false) return null;
+    if (this.subprocessAvailable === false || this.missingGrammars.has(language)) return null;
 
-    const script = findPythonScript();
-    if (!script) {
+    const script = fileURLToPath(new URL('../../scripts/structural-indexer.py', import.meta.url));
+    if (!existsSync(script)) {
       this.subprocessAvailable = false;
       return null;
     }
@@ -174,8 +174,9 @@ export class StructuralIndexer {
         references,
         backend: 'tree-sitter',
       };
-    } catch {
-      this.subprocessAvailable = false;
+    } catch (error) {
+      if (error instanceof GrammarUnavailable) this.missingGrammars.add(language);
+      else this.subprocessAvailable = false;
       return null;
     }
   }
@@ -677,16 +678,7 @@ function leadingSpaces(value: string): number {
   return value.length - value.trimStart().length;
 }
 
-function findPythonScript(): string | null {
-  const here = dirname(fileURLToPath(import.meta.url));
-  const candidates = [
-    join(process.cwd(), 'scripts', 'structural-indexer.py'),
-    join(here, '..', '..', 'scripts', 'structural-indexer.py'),
-    join(here, '..', '..', '..', 'scripts', 'structural-indexer.py'),
-  ];
-  // ponytail: .find(existsSync) short-circuits on first hit, same order as the prior triple probe
-  return candidates.find(existsSync) ?? null;
-}
+class GrammarUnavailable extends Error {}
 
 interface PythonExtractorResponse {
   symbols: CodeSymbol[];
@@ -735,8 +727,12 @@ function runPythonStructuralExtractor(
         const response = JSON.parse(stdout) as {
           id?: string;
           result?: PythonExtractorResponse;
-          error?: { message?: string };
+          error?: { code?: number; message?: string };
         };
+        if (response.id === id && response.error?.code === -32001) {
+          reject(new GrammarUnavailable(response.error.message));
+          return;
+        }
         if (response.id !== id || !response.result) {
           reject(new Error(response.error?.message ?? 'invalid structural extractor response'));
           return;

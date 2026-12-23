@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, unlinkSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { tmpdir } from 'node:os';
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 import Database from 'better-sqlite3';
 import {
   benchmarkCacheKey, freezeBenchmarkInputs, hashFile, measureEmbeddingCompleteness,
@@ -164,6 +164,41 @@ describe('benchmark input identity', () => {
       .toMatchObject({ storedVectors: 2, missingVectors: 0, incompatibleVectors: 2, complete: false });
     expect(measureEmbeddingCompleteness([{ id: 'parent', metadata: { split: true } }], () => null, expected).eligibleChunks).toBe(0);
   });
+
+  it.runIf(process.platform !== 'win32' && spawnSync('python3', ['-S', '-c', 'import importlib.metadata']).status === 0)(
+    'tracks grammar bytes stored outside the installed Python packages', async () => {
+      const root = dir();
+      const scripts = join(root, 'scripts');
+      const info = join(scripts, 'tree_sitter_language_pack-2.2.0.dist-info');
+      const libs = join(root, 'v2.2.0', 'libs');
+      mkdirSync(info, { recursive: true });
+      mkdirSync(libs, { recursive: true });
+      // Keep the fixture independent of any user-installed Python packages.
+      const python = join(root, 'python');
+      writeFileSync(python, '#!/bin/sh\nexec python3 -S "$@"\n', { mode: 0o700 });
+      writeFileSync(join(info, 'METADATA'), 'Name: tree-sitter-language-pack\nVersion: 2.2.0\n');
+      writeFileSync(join(info, 'RECORD'), 'tree_sitter_language_pack.py,,\n');
+      writeFileSync(join(scripts, 'tree_sitter_language_pack.py'), `
+class Pack:
+    @staticmethod
+    def default(): return Pack()
+    def cache_dir(self): return ${JSON.stringify(libs)}
+`);
+      const file = join(libs, 'grammar.so');
+      const env = { PYTHON: python, PATH: process.env.PATH, BENCH_EMBEDDING: 'deterministic' };
+      const compression = { enabled: false, rate: null, provider: null, modelId: null, useLlmLingua2: null };
+      const read = async () => (await readRuntimeArtifacts(root, resolveIndexingConfiguration(env), compression, {}, env)).indexing;
+      writeFileSync(file, 'grammar A');
+      const first = await read();
+      expect(first.complete).toBe(true);
+      writeFileSync(file, 'grammar B');
+      const second = await read();
+      expect(second.complete).toBe(true);
+      expect(knownArtifactsUnchanged(first, second)).toBe(false);
+      rmSync(libs, { recursive: true });
+      expect((await read()).complete).toBe(false);
+    }, 30_000,
+  );
 
   it('detects model/runtime replacement at unchanged paths and mixed vector dimensions', async () => {
     const root = dir();

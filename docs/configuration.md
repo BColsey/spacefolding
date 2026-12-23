@@ -341,6 +341,38 @@ and choose a causal-LM checkpoint through `LLMLINGUA_MODEL`.
 
 See [retrieval pipeline](./concepts/retrieval-pipeline.md) for the full selection model.
 
+### Optional local syntax parsing
+
+Spacefolding can extract symbols from TypeScript, JavaScript, Python, Rust,
+Go and Java with Tree-sitter. The default installation also works with the
+built-in regular expressions. To use Tree-sitter, set `PYTHON` to the
+interpreter with the language pack installed. `PYTHON_PATH` controls other
+providers.
+
+This example uses Python 3.12 and the
+[2.2.0 language pack](https://pypi.org/project/tree-sitter-language-pack/2.2.0/).
+Run the download once as the account that will run Spacefolding. Select only
+the languages you need.
+
+```bash
+python3.12 -m venv "$HOME/.local/share/spacefolding-parser"
+export PYTHON="$HOME/.local/share/spacefolding-parser/bin/python"
+"$PYTHON" -m pip install tree-sitter-language-pack==2.2.0 tree-sitter==0.27.0
+"$PYTHON" -c 'from tree_sitter_language_pack import Pack; Pack.default().download(["typescript", "python"])'
+```
+
+Indexing uses the [cache-only API](https://github.com/xberg-io/tree-sitter-language-pack/blob/main/docs-site/src/content/docs/reference/api-python.md#language_cache_only).
+An uncached language uses the regular expressions. Other cached languages
+remain available. Restart the process after adding a missing grammar.
+Spacefolding also supports the module-level cache in 1.29.0 and the bundled
+parsers in [0.13.0](https://pypi.org/project/tree-sitter-language-pack/0.13.0/).
+The benchmark fingerprint includes the versioned external grammar cache
+when applicable. Changing those files can invalidate a saved benchmark.
+
+Set `SPACEFOLDING_DISABLE_AST_SUBPROCESS=1` to force the built-in extractor.
+The separate `CHUNK_TREE_SITTER=1` option lets the chunker use syntax
+boundaries when the parser is available.
+
 ## Chunking
 
 ```bash

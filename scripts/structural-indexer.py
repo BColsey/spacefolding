@@ -15,7 +15,20 @@ from typing import Any
 
 
 try:
-    from tree_sitter_language_pack import get_parser  # type: ignore
+    import tree_sitter_language_pack as languages  # type: ignore
+
+    # The newer packages acquire grammars separately. Indexing must never
+    # trigger a download. Only the older bundled wheels need get_parser().
+    if hasattr(languages, "Pack"):
+        cached_language = languages.Pack.default().language_cache_only
+    elif hasattr(languages, "get_language_cache_only"):
+        cached_language = languages.get_language_cache_only
+    elif hasattr(languages, "get_parser") and not hasattr(languages, "download"):
+        cached_language = None
+    else:
+        raise ImportError("expected bundled grammars or a cache-only language API")
+    if cached_language is not None:
+        from tree_sitter import Parser  # type: ignore
 except Exception as exc:  # pragma: no cover - depends on local Python env
     print(json.dumps({
         "jsonrpc": "2.0",
@@ -23,6 +36,10 @@ except Exception as exc:  # pragma: no cover - depends on local Python env
         "error": {"code": -32000, "message": f"tree-sitter-language-pack unavailable: {exc}"},
     }))
     sys.exit(1)
+
+
+class GrammarUnavailable(Exception):
+    """Only this language needs to use the fallback."""
 
 
 SYMBOL_NODES = {
@@ -113,7 +130,10 @@ def exported(source: bytes, node: Any, language: str) -> bool:
 
 
 def extract_symbols(text: str, language: str, path: str | None) -> list[dict[str, Any]]:
-    parser = get_parser(language)
+    try:
+        parser = Parser(cached_language(language)) if cached_language else languages.get_parser(language)
+    except Exception as exc:
+        raise GrammarUnavailable(language) from exc
     source = text.encode("utf-8")
     tree = parser.parse(source)
     kinds = SYMBOL_NODES.get(language, {})
@@ -347,6 +367,13 @@ def main() -> int:
     try:
         request = json.loads(raw)
         print(json.dumps(handle(request)))
+        return 0
+    except GrammarUnavailable as exc:
+        print(json.dumps({
+            "jsonrpc": "2.0",
+            "id": request.get("id"),
+            "error": {"code": -32001, "message": f"grammar unavailable: {exc}"},
+        }))
         return 0
     except Exception as exc:
         print(json.dumps({
