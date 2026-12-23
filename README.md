@@ -287,9 +287,19 @@ intentionally excludes benchmark sources.
 
 ## Large Repository Benchmarks
 
-The benchmark is designed around the workflow Spacefolding is meant to improve:
-before a coding agent edits, can the context engine put the file it will need in
-the first few results?
+These benchmarks check which files rank first and how much of the relevant
+code reaches the agent.
+
+### Looking up a function or method by name
+
+At a limit of 1,024 estimated content tokens, Space Folding returned the
+complete definition in **798 of 1,371 exact-name lookups**, up from 348.
+It kept every earlier hit but shortened 373 supporting excerpts, so some
+useful detail can disappear. This offline test measured context coverage
+in TypeScript and Python. It did not evaluate edits.
+
+[Download the report, CSVs and verification archive](https://github.com/BColsey/spacefolding/releases/tag/benchmark-definition-coverage-e53da23)
+or [replay the benchmark](docs/howto/run-benchmarks.md#replay-direct-name-lookups).
 
 ### File ranking in the historical GPU configuration
 

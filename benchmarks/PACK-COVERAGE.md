@@ -75,6 +75,10 @@ results once.
 
 ## Direct name lookups
 
+The [published results](https://github.com/BColsey/spacefolding/releases/tag/benchmark-definition-coverage-e53da23)
+include a one-page report, CSVs for all four budgets and the paired
+measurements. You can verify the archive offline with Python 3.10 or later.
+
 The [offline replay](../docs/howto/run-benchmarks.md#replay-direct-name-lookups)
 compares `731f05a` with `da569b5`. A hit requires the whole reference
 declaration and body, verbatim in one result from the right path. The
