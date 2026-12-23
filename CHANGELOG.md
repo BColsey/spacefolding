@@ -5,6 +5,12 @@ All notable changes to Spacefolding are documented here. This project adheres to
 
 ## [Unreleased]
 
+### Retrieval (2026-12-23)
+
+- The optional reranker now receives exact path and symbol matches even
+  when the displayed explanations are full. The ordinary symbol bonus
+  applies to direct identifier lookups. Reranking remains off by default.
+
 ### Installation, project scans and inspection (2026-12-23)
 
 - Updated the existing SQLite driver to 12.11.1 for Node 26 compatibility.

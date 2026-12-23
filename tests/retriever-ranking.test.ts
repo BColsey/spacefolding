@@ -329,6 +329,86 @@ describe('HybridRetriever structural ranking', () => {
     expect(scoreBreakdown!).toMatch(/final=\d+\.\d{3}/);
   });
 
+  it.each([
+    { query: 'login', symbolExact: true, pathExact: false },
+    { query: ' "login" ', symbolExact: true, pathExact: false },
+    { query: "'login'", symbolExact: true, pathExact: false },
+    { query: '`login`', symbolExact: true, pathExact: false },
+    { query: 'open src/b.ts', symbolExact: false, pathExact: true },
+    { query: 'src/b.ts', symbolExact: true, pathExact: true },
+  ])('keeps direct matches through reranking with capped reasons for $query', async ({ query, ...flags }) => {
+    const chunks = [makeChunk('broad', 'src/a.ts', 5), makeChunk('match', 'src/b.ts', 5)];
+    const storage = {
+      ...makeStorage(chunks, {}, {}),
+      searchByStructure: () => [
+        { ...makeStructuralResult('match', 1, 0, Array.from({ length: 6 }, (_, i) => 'token ' + i)), ...flags },
+      ],
+      searchByVector: () => [{ chunkId: 'broad', score: 1 }],
+    };
+    const embedding = new ReliableEmbeddingProvider();
+    const options = { strategy: 'structural' as const };
+    const before = await new HybridRetriever(storage as any, embedding).retrieve(query, options);
+    expect(before.map(r => r.chunkId)).toEqual(['broad', 'match']);
+    const neutral: RerankerProvider = {
+      rerank: async (_, docs) => docs.map((_, index) => ({ index, score: 0, reason: 'tie' })),
+    };
+    const after = await new HybridRetriever(storage as any, embedding, neutral).retrieve(query, options);
+    expect(after.map(r => r.chunkId)).toEqual(['match', 'broad']);
+    expect(after[0].score - before[1].score).toBeCloseTo(2 / 61, 12);
+    expect(after[0].sourceScores?.final).toBe(after[0].score);
+    expect(after[0].reasons).toContain('rerank exact structural boost: 0.033');
+    expect(after[1].score).toBe(before[0].score);
+  });
+
+  it('does not treat an ordinary word in a longer question as a direct symbol lookup', async () => {
+    const storage = {
+      ...makeStorage([makeChunk('a', 'src/a.ts', 5)], {}, {}),
+      searchByStructure: () => [makeStructuralResult('a', 1, 0, ['symbol exact match: login'])],
+      searchByVector: () => [],
+    };
+    const neutral: RerankerProvider = { rerank: async () => [{ index: 0, score: 0, reason: 'tie' }] };
+    const retriever = new HybridRetriever(storage as any, new ReliableEmbeddingProvider(), neutral);
+    for (const query of ['why did login fail?', 'why did "login" fail?', 'login.ts', '"login\'']) {
+      const [result] = await retriever.retrieve(query, { strategy: 'structural' });
+      expect(result.score).toBe(result.sourceScores?.structural);
+    }
+  });
+
+  it('does not infer rerank boosts from reason strings or non-structural sources', async () => {
+    const chunks = [makeChunk('a', 'src/a.ts', 5), makeChunk('b', 'src/b.ts', 5)];
+    const storage = {
+      ...makeStorage(chunks, {}, {}),
+      searchByStructure: () => [
+        { ...makeStructuralResult('a', 1, 0, ['path exact match: a.ts']), pathExact: false },
+        { ...makeStructuralResult('b', 0, 0.1, []), symbolExact: true },
+      ],
+      searchByVector: () => [{ chunkId: 'b', score: 1, symbolExact: true }],
+    };
+    const reranker: RerankerProvider = {
+      rerank: async (_, docs) => docs.map((_, index) => ({ index, score: 0, reason: 'tie' })),
+    };
+    const results = await new HybridRetriever(storage as any, new ReliableEmbeddingProvider(), reranker)
+      .retrieve('login', { strategy: 'structural' });
+    expect(results).toHaveLength(2);
+    expect(results.flatMap(r => r.reasons).some(s => s.includes('exact structural boost'))).toBe(false);
+  });
+
+  it('leaves an exact match unchanged when the reranker returns no usable score for it', async () => {
+    const storage = {
+      ...makeStorage([makeChunk('a', 'src/a.ts', 5)], {}, {}),
+      searchByStructure: () => [makeStructuralResult('a', 1, 0, ['path exact match: src/a.ts'])],
+      searchByVector: () => [],
+    };
+    const embedding = new ReliableEmbeddingProvider();
+    const options = { strategy: 'structural' as const };
+    const original = await new HybridRetriever(storage as any, embedding).retrieve('src/a.ts', options);
+    for (const scores of [[], [{ index: 0, score: NaN, reason: 'invalid' }]]) {
+      const reranker = { rerank: async () => scores };
+      const retriever = new HybridRetriever(storage as any, embedding, reranker);
+      expect(await retriever.retrieve('src/a.ts', options)).toEqual(original);
+    }
+  });
+
   it('reports reranked final scores consistently with result ordering', async () => {
     const chunks = [
       makeChunk('a', 'src/auth/session.ts', 900),

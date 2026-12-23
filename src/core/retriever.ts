@@ -117,6 +117,8 @@ export class HybridRetriever {
             chunkId: result.chunkId,
             score: result.structuralScore,
             reasons: result.reasons,
+            symbolExact: result.symbolExact,
+            pathExact: result.pathExact,
           })),
           weights.structural
         );
@@ -239,7 +241,9 @@ export class HybridRetriever {
           }
         }
 
-        // Re-sort candidates by combined score (fused + small reranker boost)
+        // Ordinary words in a long request can also be symbol names. Reserve
+        // the symbol bonus for direct lookups, including quoted identifiers.
+        const symbolLookup = /^(["'`]?)[A-Za-z_$][\w$]*\1$/.test(query.trim());
         const rerankedCandidates = candidates.map(([chunkId, data], idx) => {
           const rerank = rerankScoreMap.get(idx);
           const rerankerScore = rerank?.score ?? 0;
@@ -251,7 +255,7 @@ export class HybridRetriever {
           // Typed exact-match flag (uncapped) replaces reason-string prefix matching,
           // so the exact-identifier boost survives a structural-indexer reason reword
           // or the 6/8-entry reason cap.
-          const exactStructuralBoost = (data.symbolExact || data.pathExact)
+          const exactStructuralBoost = rerank && (data.pathExact || (symbolLookup && data.symbolExact))
             ? RRF_TOP_CONTRIBUTION * 2 : 0;
           const rerankReasons = [];
           if (rerank) rerankReasons.push(`reranker ${rerank.reason}: ${rerankerScore.toFixed(3)}`);
@@ -386,9 +390,6 @@ export class HybridRetriever {
       existing.fusedScore += boost;
       existing.sources.add('structural');
       existing.sourceScores.structural = (existing.sourceScores.structural ?? 0) + boost;
-      // Propagate the typed exact-match flags (uncapped) into the fused candidate.
-      if (result.symbolExact) existing.symbolExact = true;
-      if (result.pathExact) existing.pathExact = true;
       for (const reason of result.reasons) {
         if (!existing.reasons.includes(reason) && existing.reasons.length < 8) existing.reasons.push(reason);
       }
@@ -652,7 +653,7 @@ function searchTextSources(
   };
 }
 
-interface SourceResult {
+interface SourceResult extends Pick<StructuralSearchResult, 'symbolExact' | 'pathExact'> {
   chunkId: string;
   score: number;
   reasons: string[];
@@ -910,6 +911,12 @@ function addSource(
     existing.fusedScore += contribution;
     existing.sources.add(source);
     existing.sourceScores[source] = (existing.sourceScores[source] ?? 0) + contribution;
+    // Reranking uses the typed matches from accepted structural hits, even
+    // when their explanations exceed the per-source or fused reason limit.
+    if (source === 'structural') {
+      if (result.symbolExact) existing.symbolExact = true;
+      if (result.pathExact) existing.pathExact = true;
+    }
     for (const reason of result.reasons) {
       if (reason && !existing.reasons.includes(reason) && existing.reasons.length < 8) {
         existing.reasons.push(reason);

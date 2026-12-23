@@ -37,6 +37,15 @@ presence is kept as its own signal. Calibration numbers live in
 With deterministic embeddings, `structural` uses lexical scores, paths, symbols
 and references directly. It skips vector fusion and the optional reranker.
 
+With local or GPU embeddings, [optional reranking](../configuration.md#local-reranking)
+can adjust the order of the first 20 candidates. A scored structural match
+gets a single bonus of 2/61 for an exact path. The same bonus applies to
+an ordinary exact symbol match when the entire query is one identifier,
+optionally quoted. A multiword question can mention a common function
+name in passing. Strong identifier matches have their own scoring rule.
+Missing or non-finite reranker scores leave the fused score unchanged.
+Reranking is off by default.
+
 ## Query Planning
 
 The planner detects intent and scope:
