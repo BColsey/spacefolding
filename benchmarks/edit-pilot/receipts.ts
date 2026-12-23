@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict';
-import type { lineInputs } from './line-control.js';
-import type { locationInputs } from './locations.js';
-import type { materialize } from './prepare.js';
 
-type Experiment = Awaited<ReturnType<typeof materialize>> | ReturnType<typeof locationInputs> | ReturnType<typeof lineInputs>;
+type Experiment = {
+  audit: { sha256: string; inference: string; engine?: string };
+  rows: { id: string; arm: string; request: string; body: { context: { path: string; text: string }[] } }[];
+};
 type Completion = {
   index: number;
   request: string;
@@ -24,6 +24,7 @@ function readRows(text: string, experiment: Experiment, countOnly: boolean) {
   assert.equal(header.count, experiment.rows.length);
   assert.equal(header.requests, experiment.audit.sha256);
   assert.equal(header.inference, experiment.audit.inference);
+  if (experiment.audit.engine) assert.equal(header.engine, experiment.audit.engine, 'Unexpected inference engine');
   assert.equal(header.model, '509287f78cb4d4cf6b3843734733b914b2c158e43e22a7f4bf5e963800894d3c');
   assert.equal(header.runtime, '0.3.38');
   const rows: Completion[] = lines.map((line, index) => {
@@ -54,6 +55,7 @@ function readRows(text: string, experiment: Experiment, countOnly: boolean) {
 export function verifyReceipts(experiment: Experiment, counts: string, answers: string) {
   const expected = readRows(counts, experiment, true);
   const { header, rows } = readRows(answers, experiment, false);
+  assert.equal(header.engine, expected.header.engine, 'Engine changed after preflight');
   const prompts = new Map<string, string>();
   for (const [index, row] of rows.entries()) {
     assert.equal(row.prompt, expected.rows[index].prompt);

@@ -2,7 +2,9 @@ import { describe, expect, it, vi } from 'vitest';
 import type { ContextChunk } from '../src/types/index.js';
 import { estimateTokens } from '../src/providers/token-estimator.js';
 import { parseEdits } from '../benchmarks/edit-pilot/edits.js';
-import { isolationArgs, qualify, validateResult } from '../benchmarks/edit-pilot/isolation.js';
+import { EDIT_PILOT_RUNTIME, isolationArgs, qualify, validateResult } from '../benchmarks/edit-pilot/isolation.js';
+import { HISTORICAL_LINE_RUNTIME } from '../benchmarks/edit-pilot/line-control.js';
+import { checkControls } from '../benchmarks/edit-pilot/locality-report.js';
 import { request } from '../benchmarks/edit-pilot/prepare.js';
 import { verifyReceipts } from '../benchmarks/edit-pilot/receipts.js';
 import { grade, summarize } from '../benchmarks/edit-pilot/score.js';
@@ -107,6 +109,23 @@ describe('isolated scoring', () => {
     expect(() => qualify(task, prior, () => bad)).toThrow();
   });
 
+  it.each([EDIT_PILOT_RUNTIME, HISTORICAL_LINE_RUNTIME])('checks all recorded controls under one judge (%s)', runtime => {
+    let index = 0;
+    const checked = qualify(task, prior, () => mock(index++));
+    for (const row of checked) row.summary!.runtimeSha256 = runtime;
+    const judge = { runtime, image: 'sha256:' + 'a'.repeat(64) };
+    const log = { ...judge, controls: [{ id: task.id, checked }] };
+    const check = () => checkControls([task], [prior], log, judge);
+    expect(check()).toEqual(judge);
+    expect(() => checkControls([task], [prior], { ...log, runtime: '0'.repeat(64) })).toThrow(/Unknown judge/);
+    expect(() => checkControls([task], [prior], log, { ...judge, image: 'sha256:' + 'b'.repeat(64) }))
+      .toThrow(/changed between groups/);
+    checked[3].summary!.eventDigest = '0'.repeat(64);
+    expect(check).toThrow();
+    checked.pop();
+    expect(check).toThrow();
+  });
+
   it('does not execute an incomplete edit or count an error, mismatched event, or failed test as a pass', () => {
     const gold = mock();
     const run = vi.fn(() => gold);
@@ -140,14 +159,22 @@ describe('isolated scoring', () => {
 
 describe('paired accounting', () => {
   it('ties ordered responses to the exact prompt, model, and tokenizer preflight', () => {
-    const experiment = { rows: [{ request: answer.request }], audit: { sha256: 'requests', inference: 'adapter' } };
-    const log = (countOnly: boolean, overrides = {}) => [
-      JSON.stringify({ countOnly, count: 1, requests: 'requests', inference: 'adapter',
+    const experiment = {
+      rows: [{ id: 'one', arm: 'text', request: answer.request, body: { context: [] } }],
+      audit: { sha256: 'requests', inference: 'adapter' },
+    };
+    const log = (countOnly: boolean, overrides = {}, engine?: string) => [
+      JSON.stringify({ countOnly, count: 1, requests: 'requests', inference: 'adapter', engine,
         model: '509287f78cb4d4cf6b3843734733b914b2c158e43e22a7f4bf5e963800894d3c', runtime: '0.3.38' }),
       JSON.stringify(countOnly ? { ...answer, output: 0, status: 'count', completion: '', wallMs: 0 } : { ...answer, ...overrides }),
     ].join('\n') + '\n';
-    const check = (text: string) => verifyReceipts(experiment as Parameters<typeof verifyReceipts>[0], log(true), text);
+    const check = (text: string) => verifyReceipts(experiment, log(true), text);
     expect(check(log(false)).rows).toEqual([answer]);
+    expect(() => check(log(false, {}, 'other'))).toThrow(/Engine changed/);
+    const pinned = { ...experiment, audit: { ...experiment.audit, engine: 'pinned' } };
+    expect(() => verifyReceipts(pinned, log(true, {}, 'other'), log(false, {}, 'pinned'))).toThrow(/Unexpected inference/);
+    expect(() => verifyReceipts(pinned, log(true, {}, 'pinned'), log(false))).toThrow(/Unexpected inference/);
+    expect(verifyReceipts(pinned, log(true, {}, 'pinned'), log(false, {}, 'pinned')).rows).toEqual([answer]);
     for (const overrides of [{ index: 1 }, { input: 21 }, { prompt: 'd'.repeat(64) }, { output: 513 },
       { status: 'count' }, { request: 'other' }, { wallMs: -1 }]) {
       expect(() => check(log(false, overrides))).toThrow();

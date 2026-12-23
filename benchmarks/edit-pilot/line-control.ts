@@ -6,7 +6,7 @@ import { fileURLToPath } from 'node:url';
 import { canonicalJson, sha256 } from '../input-identity.js';
 import { baseSources } from '../pack-coverage.js';
 import { calibrationInputs } from '../task-success/replay-calibration.js';
-import { qualify, trialRunner } from './isolation.js';
+import { EDIT_PILOT_RUNTIME, qualify, trialRunner } from './isolation.js';
 import { literalEdits, numberLines } from './line-edits.js';
 import { locationInputs } from './locations.js';
 import { root, type request } from './prepare.js';
@@ -15,11 +15,12 @@ import { grade } from './score.js';
 import { arms } from './selection.js';
 
 // Keep the historical runner used for both calibration controls (325dcd6).
-const runtime = 'f62df7d76199dea02c0506c6a1fbf32369c9163607fd6ae1203fbb490a0d9b82';
+export const HISTORICAL_LINE_RUNTIME = 'f62df7d76199dea02c0506c6a1fbf32369c9163607fd6ae1203fbb490a0d9b82';
 const engine = 'c142aa208c7fa3a2d101434e2f02ff8ce89475ba526bc8a6c8a6a04a3dfb31bb';
 const primary = '5d29b85d384715e827530fa71d853ce4806a51a16d2d6cdd713c6a3aa1f2edc8';
 
-export function lineInputs(pilot: string) {
+/** Recover the original ordering from the sealed request stream without reindexing or loading a model. */
+export function recordedInputs(pilot: string) {
   const { data: { tasks } } = calibrationInputs();
   const source = readFileSync(join(pilot, 'requests.jsonl'), 'utf8');
   assert.equal(sha256(source), primary);
@@ -28,11 +29,17 @@ export function lineInputs(pilot: string) {
     id, arm, text: task.text, key: sha256(canonicalJson([127, id, arm])),
   }))).sort((a, b) => a.key.localeCompare(b.key));
   assert.equal(bodies.length, order.length);
-  const locations = locationInputs();
-  const inputs = order.map(({ id, arm, text }, i) => {
+  const rows = order.map(({ id, arm, text }, i) => {
     assert.equal(bodies[i].text, text);
-    return { id, arm, body: bodies[i] };
-  }).filter(row => row.arm === 'text' || row.arm === 'structural');
+    return { id, arm, body: bodies[i], request: sha256(JSON.stringify(bodies[i])) };
+  });
+  assert.equal(sha256(readFileSync(join(root, 'benchmarks/edit-pilot/infer.py'))), engine);
+  return { rows, requests: source, audit: { sha256: primary, scope: 'calibration', inference: engine } };
+}
+
+export function lineInputs(pilot: string) {
+  const locations = locationInputs();
+  const inputs = recordedInputs(pilot).rows.filter(row => row.arm === 'text' || row.arm === 'structural');
   const rows = [...inputs, ...locations.rows].map(({ id, arm: original, body: source }) => {
     const arm = 'lines-' + original;
     const { context, blocks, count } = numberLines(source.context);
@@ -62,15 +69,13 @@ function prepare(pilot: string) {
   return dir;
 }
 
-function score(pilot: string, dir: string, image: string) {
+function score(pilot: string, dir: string, image: string, runtime: string) {
   const experiment = lineInputs(pilot);
   const read = (name: string) => readFileSync(join(dir, name), 'utf8');
   assert.ok(read('requests.jsonl') === experiment.requests, 'Numbered requests changed');
   assert.deepEqual(JSON.parse(read('audit.json')), experiment.audit);
   const counts = read('counts.jsonl'), answers = read('answers.jsonl');
   const receipts = verifyReceipts(experiment, counts, answers);
-  assert.equal(receipts.header.engine, engine);
-  assert.equal(JSON.parse(counts.split('\n', 1)[0]).engine, engine);
   const { data, baseline } = calibrationInputs();
   const cache = new Map<string, string>();
   const tasks = data.tasks.map((task, i) => {
@@ -103,6 +108,8 @@ function score(pilot: string, dir: string, image: string) {
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const [mode, pilot, dir, image] = process.argv.slice(2);
   if (mode === 'prepare' && process.argv.length === 4) console.log(prepare(pilot));
-  else if (mode === 'score' && process.argv.length === 6) console.log(JSON.stringify(score(pilot, dir, image), null, 2));
-  else throw new Error('Expected prepare <pilot> or score <pilot> <lines> <image>');
+  else if ((mode === 'score' || mode === 'score-current') && process.argv.length === 6) {
+    const runtime = mode === 'score' ? HISTORICAL_LINE_RUNTIME : EDIT_PILOT_RUNTIME;
+    console.log(JSON.stringify(score(pilot, dir, image, runtime), null, 2));
+  } else throw new Error('Expected prepare <pilot> or score[-current] <pilot> <lines> <image>');
 }
