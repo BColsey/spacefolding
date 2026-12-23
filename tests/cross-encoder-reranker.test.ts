@@ -40,6 +40,31 @@ afterEach(() => {
 });
 
 describe('CrossEncoderRerankerProvider', () => {
+  it.each([
+    [undefined, 'Xenova/bge-reranker-v2-m3', true],
+    ['   ', 'Xenova/bge-reranker-v2-m3', true],
+    ['Xenova/ms-marco-MiniLM-L-6-v2', 'Xenova/ms-marco-MiniLM-L-6-v2', false],
+  ] as const)('requires an explicit CLI checkpoint for remote lookup (%j)', async (selected, modelId, localOnly) => {
+    vi.stubEnv('EMBEDDING_PROVIDER', 'deterministic');
+    vi.stubEnv('COMPRESSION_PROVIDER', 'deterministic');
+    vi.stubEnv('RERANKER_PROVIDER', 'cross-encoder');
+    vi.stubEnv('RERANKER_MODEL', selected);
+    const { createPipeline } = await import('../src/cli/index.js');
+    const pipeline = createPipeline(join(dir, 'test.db'));
+    try {
+      await pipeline.ingest('file', 'function match() { return true; }', undefined, 'match.ts');
+      const result = await pipeline.retrieve('match', 1000, { strategy: 'text' });
+      expect(result.chunks).toHaveLength(1);
+      for (const load of [transformers.loadTokenizer, transformers.loadModel]) {
+        const target = localOnly ? join(dir, 'models', modelId) : modelId;
+        expect(load).toHaveBeenCalledWith(target, expect.objectContaining({ local_files_only: localOnly }));
+      }
+      expect(transformers.env).not.toHaveProperty('allowRemoteModels');
+    } finally {
+      pipeline.close();
+    }
+  });
+
   it('scores each query-document pair using the single-logit BGE checkpoint, not a classification batch', async () => {
     const reranker = new CrossEncoderRerankerProvider({ topK: 2, maxDocChars: 5 });
     const out = await reranker.rerank('match', ['other document', 'matching document', 'third']);

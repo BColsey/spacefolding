@@ -185,7 +185,7 @@ export function getRerankerProviderName(): RerankerProviderName {
 function createRerankerProvider(): RerankerProvider | null {
   if (getRerankerProviderName() === 'cross-encoder') {
     return new CrossEncoderRerankerProvider({
-      modelId: process.env.RERANKER_MODEL ?? 'Xenova/bge-reranker-v2-m3',
+      modelId: process.env.RERANKER_MODEL,
     });
   }
   if (getRerankerProviderName() === 'deterministic') return new DeterministicRerankerProvider();

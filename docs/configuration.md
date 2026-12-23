@@ -26,7 +26,7 @@ Spacefolding is configured with environment variables. The default Docker setup 
 | `PYTHON_PATH` | `python3` | Python executable for GPU embeddings and LLMLingua. |
 | `PYTHON` | `python3` | Python executable for structural-index subprocesses. |
 | `RERANKER_PROVIDER` | unset (off) | Optional second-stage reranker applied to the fused top-20: `deterministic` (keyword overlap) or `cross-encoder`. Off by default since 2026-12-04: the keyword-overlap reranker measurably degrades ranking wherever it runs (with the `local` bge-small model on the frozen self-corpus, `structural` Hits@1 0.053 with it vs 0.316 without; deterministic `text` recall@10 0.632 vs 0.851) and is unreachable for `structural` on deterministic embeddings. Unrecognised values are ignored with a warning. |
-| `RERANKER_MODEL` | `Xenova/bge-reranker-v2-m3` | For `cross-encoder`, select an accessible single-logit checkpoint. See [local reranking](#local-reranking). |
+| `RERANKER_MODEL` | `Xenova/bge-reranker-v2-m3` (cache only) | For `cross-encoder`, set an explicit single-logit checkpoint to allow a download. See [local reranking](#local-reranking). |
 | `COMPRESSION_PROVIDER` | `deterministic` | `deterministic`, `local`, `llm`, or `llmlingua`. |
 | `COMPRESSION_MODEL` | `Xenova/bge-small-en-v1.5` | The legacy value is an embedder. For generation, set a [local compression](#local-compression) model explicitly. |
 | `LLM_COMPRESSION_ENDPOINT` | unset | OpenAI-compatible chat completions endpoint. |
@@ -257,7 +257,12 @@ stops new model work and schedules ONNX disposal after active calls finish.
 
 ### Local reranking
 
-Reranking is off by default. The following example uses
+Reranking is off by default. Selecting `RERANKER_PROVIDER=cross-encoder`
+alone checks the local cache for the legacy model. A missing or blank
+`RERANKER_MODEL` keeps both tokenizer and weights offline. If either is
+missing, Spacefolding warns and falls back to deterministic reranking.
+
+Setting both variables below allows a first-use download of
 [MS MARCO MiniLM](https://huggingface.co/Xenova/ms-marco-MiniLM-L-6-v2)
 (about 91 MB of FP32 weights). Its ONNX model returns one relevance score
 per query and passage. An anonymous request for the legacy model ID in

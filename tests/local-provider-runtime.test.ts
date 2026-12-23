@@ -90,11 +90,11 @@ describe('local model lifecycle', () => {
   const chunks = [{ id: 'one', text: 'A fact.', type: 'fact' as const,
     source: 'test', timestamp: 1, tokensEstimate: 3, childrenIds: [], metadata: {} }];
 
-  it('warns only once for a feature extractor and never downloads it for generation', async () => {
+  it.each(['Xenova/bge-small-en-v1.5', '', '  '])('skips generation and warns once for %j', async modelId => {
     vi.stubEnv('COMPRESSION_PROVIDER', 'local');
     const warn = vi.spyOn(process.stderr, 'write').mockImplementation(() => true);
     const { LocalCompressionProvider } = await import('../src/providers/local-compression.js');
-    const compressor = new LocalCompressionProvider('Xenova/bge-small-en-v1.5');
+    const compressor = new LocalCompressionProvider(modelId);
     expect((await compressor.compress(task, chunks)).summary).toContain('A fact.');
     await compressor.compress(task, chunks);
     expect(warn).toHaveBeenCalledTimes(1);

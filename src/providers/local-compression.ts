@@ -113,7 +113,7 @@ export class LocalCompressionProvider implements CompressionProvider {
 
     // The legacy default is a feature extractor with no generation head.
     // Avoid downloading an unusable model or silently switching checkpoints.
-    if (this.modelId === 'Xenova/bge-small-en-v1.5') {
+    if (!this.modelId.trim() || this.modelId.trim() === 'Xenova/bge-small-en-v1.5') {
       this.warnFallback();
       return fallback;
     }

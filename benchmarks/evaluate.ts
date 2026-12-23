@@ -1189,6 +1189,10 @@ function benchmarkCrossEncoderForcedFallback(): boolean {
   return /^(1|true|yes)$/i.test(process.env.BENCH_RERANKER_DETERMINISTIC_FALLBACK ?? '');
 }
 
+function configuredCrossEncoderModel(): string | undefined {
+  return process.env.BENCH_RERANKER_MODEL?.trim() || undefined;
+}
+
 /**
  * Cap concurrent workers for the cross-encoder arm. Each worker lazily loads the
  * multi-hundred-MB reranker model into its own thread; N concurrent loads can
@@ -1246,7 +1250,7 @@ function benchmarkStrategyMetadata(strategy: string): StrategyMetadata {
         provider: 'DeterministicRerankerProvider',
       };
     case 'structural-rerank-cross-encoder': {
-      const modelId = process.env.BENCH_RERANKER_MODEL ?? 'Xenova/bge-reranker-v2-m3';
+      const modelId = configuredCrossEncoderModel() ?? 'Xenova/bge-reranker-v2-m3';
       return {
         baseStrategy: 'structural',
         rerankerMode: 'cross-encoder',
@@ -1429,7 +1433,8 @@ async function getBenchmarkReranker(strategy: string, runtime: BenchmarkRuntime)
   if (metadata.rerankerMode === 'cross-encoder') {
     const { CrossEncoderRerankerProvider } = await import('../dist/providers/cross-encoder-reranker.js');
     provider = new CrossEncoderRerankerProvider({
-      modelId: metadata.modelId,
+      // An implicit legacy checkpoint is cache-only, including in workers.
+      modelId: configuredCrossEncoderModel(),
       topK: metadata.candidateWindow,
       maxDocChars: metadata.maxDocChars,
       useDeterministicFallback: benchmarkCrossEncoderForcedFallback(),

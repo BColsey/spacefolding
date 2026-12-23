@@ -1,8 +1,9 @@
-import { describe, it, expect, beforeEach, afterEach } from 'vitest';
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { existsSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, isAbsolute } from 'node:path';
 import { getDefaultModelCacheDir, ensureModelCacheDir, configureModelCache } from '../src/providers/model-cache.js';
+import { CrossEncoderRerankerProvider } from '../src/providers/cross-encoder-reranker.js';
 
 describe('model-cache: shared global cache resolution', () => {
   const prevXdg = process.env.XDG_CACHE_HOME;
@@ -79,6 +80,35 @@ describe('model-cache: shared global cache resolution', () => {
       });
       expect(existsSync(env.cacheDir)).toBe(true);
     } finally {
+      rmSync(tmp, { recursive: true, force: true });
+    }
+  });
+
+  it('makes no metadata requests for an implicit reranker in an empty cache', async () => {
+    // Exercise the installed tokenizer. Mocks of from_pretrained cannot
+    // detect a remote metadata probe that ignores local_files_only.
+    const tmp = mkdtempSync(join(tmpdir(), 'sf-implicit-'));
+    process.env.MODEL_PATH = tmp;
+    const request = vi.spyOn(globalThis, 'fetch').mockRejectedValue(new Error('unexpected fetch'));
+    const warn = vi.spyOn(process.stderr, 'write').mockImplementation(() => true);
+    const provider = new CrossEncoderRerankerProvider();
+    let restore = () => {};
+    try {
+      const { env } = await import('@huggingface/transformers');
+      const { allowLocalModels, allowRemoteModels, localModelPath, cacheDir, useBrowserCache } = env;
+      restore = () => { Object.assign(env, { allowLocalModels, allowRemoteModels, localModelPath, cacheDir, useBrowserCache }); };
+      env.allowRemoteModels = true;
+      const result = await provider.rerank('match', ['other', 'match']);
+      expect(result[0]).toMatchObject({ index: 1, reason: 'direct keyword match' });
+      expect(env.localModelPath).toBe(tmp);
+      expect(env.allowRemoteModels).toBe(true);
+      expect(request).not.toHaveBeenCalled();
+      expect(warn).toHaveBeenCalledWith(expect.stringContaining('RERANKER_MODEL'));
+    } finally {
+      provider.close();
+      restore();
+      request.mockRestore();
+      warn.mockRestore();
       rmSync(tmp, { recursive: true, force: true });
     }
   });

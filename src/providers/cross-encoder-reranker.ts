@@ -1,7 +1,10 @@
+import { resolve } from 'node:path';
 import type { RerankerProvider } from '../types/index.js';
 import { DeterministicRerankerProvider } from './deterministic-reranker.js';
 import { loadLocalTransformers } from './model-cache.js';
 import { ModelSession } from './model-session.js';
+
+const LEGACY_MODEL = 'Xenova/bge-reranker-v2-m3';
 
 type CrossEncoder = {
   tokenizer: Awaited<ReturnType<typeof import('@huggingface/transformers').AutoTokenizer.from_pretrained>>;
@@ -22,7 +25,7 @@ export interface CrossEncoderRerankerOptions {
 }
 
 export class CrossEncoderRerankerProvider implements RerankerProvider {
-  private readonly modelId: string;
+  private readonly modelId: string | undefined;
   private readonly topK: number;
   private readonly maxDocChars: number;
   private readonly fallback: DeterministicRerankerProvider;
@@ -31,7 +34,7 @@ export class CrossEncoderRerankerProvider implements RerankerProvider {
   private readonly session = new ModelSession(() => this.loadEncoder(), encoder => encoder.model.dispose());
 
   constructor(opts: CrossEncoderRerankerOptions = {}) {
-    this.modelId = opts.modelId ?? 'Xenova/bge-reranker-v2-m3';
+    this.modelId = opts.modelId?.trim() || undefined;
     this.topK = opts.topK ?? 20;
     this.maxDocChars = opts.maxDocChars ?? 2048;
     this.fallback = new DeterministicRerankerProvider();
@@ -82,7 +85,7 @@ export class CrossEncoderRerankerProvider implements RerankerProvider {
           !Number.isFinite(Number(logits.data[0]))) {
         if (!this.modelFailed) {
           this.modelFailed = true;
-          process.stderr?.write?.(`Cross-encoder ${this.modelId} requires one finite relevance logit ([1,1]); falling back to deterministic reranking.\n`);
+          process.stderr?.write?.(`Cross-encoder ${this.modelId ?? LEGACY_MODEL} requires one finite relevance logit ([1,1]); falling back to deterministic reranking.\n`);
         }
         throw new Error('Expected a single finite relevance logit from the cross-encoder');
       }
@@ -94,13 +97,19 @@ export class CrossEncoderRerankerProvider implements RerankerProvider {
   }
 
   private async loadEncoder(): Promise<CrossEncoder> {
-    const { AutoTokenizer, AutoModelForSequenceClassification } = await loadLocalTransformers();
-    const tokenizer = await AutoTokenizer.from_pretrained(this.modelId);
-    const model = await AutoModelForSequenceClassification.from_pretrained(this.modelId, {
+    const { AutoTokenizer, AutoModelForSequenceClassification, env } = await loadLocalTransformers();
+    // Transformers.js 4.3.2 probes tokenizer metadata without forwarding
+    // local_files_only. An absolute path also keeps that probe offline.
+    // Leave the shared environment alone for concurrent embedding requests.
+    const modelId = this.modelId ?? resolve(env.localModelPath, LEGACY_MODEL);
+    const options = { local_files_only: !this.modelId };
+    const tokenizer = await AutoTokenizer.from_pretrained(modelId, options);
+    const model = await AutoModelForSequenceClassification.from_pretrained(modelId, {
+      ...options,
       dtype: 'fp32',
       progress_callback: (p: { status: string; progress?: number; file?: string }) => {
         if (p.status === 'progress' && p.progress !== undefined) {
-          process.stderr?.write?.(`\rLoading reranker ${this.modelId}: ${p.file ?? ''} ${Math.round(p.progress)}%`);
+          process.stderr?.write?.(`\rLoading reranker ${this.modelId ?? LEGACY_MODEL}: ${p.file ?? ''} ${Math.round(p.progress)}%`);
         } else if (p.status === 'done') {
           process.stderr?.write?.('\n');
         }

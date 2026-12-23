@@ -361,6 +361,8 @@ failing the shell. Invalid evidence still exits nonzero.
 
 For a local cross-encoder, set
 `BENCH_RERANKER_MODEL=Xenova/ms-marco-MiniLM-L-6-v2` in the environment.
+An explicit ID allows a first-use download. Without one, benchmark workers
+only check the cache for the legacy model.
 [Cache the model](../configuration.md#local-reranking) before measuring it.
 To check rejection of deterministic fallback, set
 `BENCH_RERANKER_DETERMINISTIC_FALLBACK=1` for the cross-encoder run.
