@@ -360,6 +360,33 @@ describe('reportExitCode', () => {
     expect(reportExitCode(debunkedReport)).toBe(0);
     expect(reportExitCode(debunkedReport, { requireConfirm: true })).toBe(1);
   });
+
+  it('keeps historical arithmetic available but never certifies summary-only inputs', () => {
+    const report = buildRerankerClaimReport({ ...uniformPair(2, plain, reranked), nBoot: 50 });
+    expect(report.verdict).toBe('confirm');
+    expect(report.evidence).toBeNull();
+    expect(reportExitCode(report, { requireConfirm: true })).toBe(1);
+  });
+
+  it('rejects invalid costs, IDs, metrics and ambiguous strategies even for historical arithmetic', () => {
+    const pair = () => uniformPair(2, plain, reranked);
+    const missing = pair();
+    Reflect.deleteProperty(missing.candidate.strategies[0].results[0].details, 'tokenCost');
+    expect(() => buildRerankerClaimReport(missing)).toThrow(/token/);
+    for (const t of [Number.NaN, -1, 0, 2.5, Infinity]) {
+      expect(() => buildRerankerClaimReport(uniformPair(2, plain, { ...reranked, t }))).toThrow(/token/);
+    }
+    for (const metric of [{ h: 0.5 }, { r: 1.1 }, { m: -1 }, { n_d: Number.NaN }]) {
+      expect(() => buildRerankerClaimReport(uniformPair(2, plain, { ...reranked, ...metric }))).toThrow(/metric/);
+    }
+    const blank = pair();
+    blank.baseline.strategies[0].results[0].taskId = '  ';
+    expect(() => buildRerankerClaimReport(blank)).toThrow(/task ID/);
+    const duplicate = pair();
+    duplicate.candidate.strategies.push(duplicate.candidate.strategies[0]);
+    expect(() => buildRerankerClaimReport({ ...duplicate, candidateStrategy: 'structural-rerank-cross-encoder' }))
+      .toThrow(/duplicate strategy/);
+  });
 });
 
 describe('reranker claim report CLI', () => {

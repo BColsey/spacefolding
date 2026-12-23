@@ -602,7 +602,7 @@ describe('agentic-grep baseline (Phase 8 head-to-head)', () => {
     const base = {
       id: 'g2', task: 'Fix the retrieveContext method', intent: 'debug',
       relevant_types: [], relevant_keywords: [], irrelevant_files: [],
-    } as BenchmarkTask;
+    };
     const withGold: BenchmarkTask = { ...base, relevant_files: ['src/retrieve.ts'] };
     const noGold: BenchmarkTask = { ...base, relevant_files: ['src/other.ts'] };
     // The query plan must depend ONLY on the task text, never on which file is gold.
@@ -656,7 +656,7 @@ describe('agentic-grep baseline (Phase 8 head-to-head)', () => {
       const base = {
         id: 'g3', task: 'Find the computeTokenCost function', intent: 'feature',
         relevant_types: [], relevant_keywords: [], irrelevant_files: [],
-      } as BenchmarkTask;
+      };
       const ctx = (relevant_files: string[]) => ({
         corpusDir: dir.path,
         tokensPath: dir.tokensPath,
@@ -706,6 +706,14 @@ describe('cross-encoder fallback detection', () => {
       { modelFailed: false },
       [{ index: 0, score: 0.9, reason: 'cross-encoder relevance' }]
     )).toBe(false);
+  });
+
+  it('rejects partial, duplicated and out-of-range model scores before sanitizing the order', () => {
+    const item = (index: number, score: number) => ({ index, score, reason: 'cross-encoder relevance' });
+    expect(detectCrossEncoderFallback({}, [item(0, 0.2)], 2)).toBe(true);
+    expect(detectCrossEncoderFallback({}, [item(0, 0.2), item(0, 0.1)], 2)).toBe(true);
+    expect(detectCrossEncoderFallback({}, [item(0, 0.2), item(2, 0.1)], 2)).toBe(true);
+    expect(detectCrossEncoderFallback({}, [item(1, 0.2), item(0, 0.1)], 2)).toBe(false);
   });
 
   it('detects the deterministic fallback from its non-cross-encoder reason strings', () => {
@@ -765,6 +773,11 @@ describe('strategy metadata worker merge', () => {
     const merged = mergeStrategyMetadata(undefined, base(true));
     expect(merged.fallbackDetected).toBe(true);
     expect(merged.rerankerMode).toBe('cross-encoder');
+  });
+
+  it('preserves the single-worker metadata shape for plain arms', () => {
+    const plain: StrategyMetadata = { baseStrategy: 'structural', rerankerMode: 'none', candidateWindow: 20 };
+    expect(mergeStrategyMetadata(plain, plain)).toStrictEqual(plain);
   });
 });
 

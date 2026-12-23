@@ -11,6 +11,7 @@
 
 import { copyFileSync, existsSync, mkdirSync, readFileSync } from 'node:fs';
 import { computeTokenCost, scorePaths, type Metrics, type TokenCost } from './ranking-metrics.js';
+import { isPermutation, rerankTrace, type RerankTrace } from './reranker-evidence.js';
 import { knownArtifactsUnchanged, readRuntimeArtifacts } from './runtime-artifacts.js';
 import { spawnSync } from 'node:child_process';
 import { join, dirname, isAbsolute, relative, resolve } from 'node:path';
@@ -106,6 +107,8 @@ export interface EvalResult {
     // fewer tokens (less dead weight per chunk) without losing recall.
     tokenCost?: TokenCost;
     vectorExecution?: VectorExecution;
+    /** Only the four explicit post-retrieval reranker strategies produce a trace. */
+    rerankTrace?: RerankTrace;
   };
 }
 
@@ -1395,18 +1398,19 @@ function benchmarkDocument(chunk: BenchmarkRankedChunk, maxDocChars?: number): s
  * degradation to the deterministic rerank cannot be reported as cross-encoder
  * evidence. Any one signal is conclusive:
  *   1. the provider's sticky `modelFailed` flag (load failed / forced off);
- *   2. empty output (the model produced nothing);
+ *   2. empty, partial or malformed output indexes before sanitization;
  *   3. reason strings — the real model always tags `cross-encoder relevance`;
  *   4. degenerate scores (all-equal / non-finite) — a model that loaded but
  *      returns garbage cannot discriminate and is not usable evidence.
  */
 export function detectCrossEncoderFallback(
   provider: unknown,
-  output: Array<{ index: number; score?: number; reason?: string }>
+  output: Array<{ index: number; score?: number; reason?: string }>,
+  expectedCount = output.length,
 ): boolean {
   if ((provider as { modelFailed?: unknown } | null)?.modelFailed === true) return true;
-  if (output.length === 0) return true;
-  if (!output.every((item) => item.reason?.includes('cross-encoder'))) return true;
+  if (output.length === 0 || !isPermutation(output.map(item => item.index), expectedCount)) return true;
+  if (!output.every(item => item.reason === 'cross-encoder relevance')) return true;
   const scores = output.map((item) => item.score);
   if (!scores.every((value): value is number => typeof value === 'number' && Number.isFinite(value))) return true;
   if (scores.length > 1 && scores.every((value) => value === scores[0])) return true;
@@ -1423,6 +1427,7 @@ export function mergeStrategyMetadata(
   incoming: StrategyMetadata
 ): StrategyMetadata {
   const base = existing ?? incoming;
+  if (base.fallbackDetected === undefined && incoming.fallbackDetected === undefined) return { ...base, ...incoming };
   return {
     ...base,
     ...incoming,
@@ -1477,7 +1482,7 @@ async function applyBenchmarkReranker(
   const docs = window.map((chunk) => benchmarkDocument(chunk, metadata.maxDocChars));
   const output = await provider.rerank(task.task, docs);
   if (metadata.rerankerMode === 'cross-encoder') {
-    metadata.fallbackDetected = detectCrossEncoderFallback(provider, output) || Boolean(metadata.fallbackDetected);
+    metadata.fallbackDetected = detectCrossEncoderFallback(provider, output, window.length) || Boolean(metadata.fallbackDetected);
   }
   return applySanitizedBenchmarkRerank(ranked, output, candidateWindow);
 }
@@ -1837,6 +1842,7 @@ async function evaluateBenchmarkTask(
   let retrievedPaths: string[];
   let tokenCost: TokenCost | undefined;
   let vectorExecution: VectorExecution | undefined;
+  let trace: RerankTrace | undefined;
 
   const runRanked = async (
     s: Exclude<RetrievalStrategy, 'graph'>,
@@ -1850,6 +1856,7 @@ async function evaluateBenchmarkTask(
     const finalRanked = options.benchmarkReranker
       ? await applyBenchmarkReranker(task, options.benchmarkReranker, ranked.ranked, runtime, relevantSet)
       : ranked.ranked;
+    if (options.benchmarkReranker) trace = rerankTrace(ranked.ranked, finalRanked);
     tokenCost = computeTokenCost(finalRanked, relevantSet);
     return finalRanked.map((c) => c.path).filter(Boolean) as string[];
   };
@@ -1926,6 +1933,7 @@ async function evaluateBenchmarkTask(
       ...details,
       ...(tokenCost ? { tokenCost } : {}),
       ...(vectorExecution ? { vectorExecution } : {}),
+      ...(trace ? { rerankTrace: trace } : {}),
     },
   };
 }

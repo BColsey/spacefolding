@@ -3,44 +3,8 @@ import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { pairedDiffCI } from './paired-bootstrap.js';
 import { loadClaimManifest, type ClaimCriteria } from './claim-protocol.js';
-
-interface Metrics {
-  hitsAt1: number;
-  recallAt10: number;
-  ndcgAt10: number;
-  mrr: number;
-  [key: string]: number;
-}
-
-interface TokenCost {
-  tokensToFirstHit: number | null;
-}
-
-interface EvalResult {
-  taskId: string;
-  metrics: Metrics;
-  details: {
-    tokenCost?: TokenCost;
-  };
-}
-
-interface StrategyMetadata {
-  rerankerMode?: string;
-  fallbackDetected?: boolean;
-  [key: string]: unknown;
-}
-
-interface StrategySummary {
-  strategy: string;
-  metadata?: StrategyMetadata;
-  results: EvalResult[];
-}
-
-interface EvaluationReport {
-  dataset?: string;
-  corpus?: string;
-  strategies: StrategySummary[];
-}
+import { checkRerankerEvidence, type EvaluationReport, type StrategySummary } from './reranker-evidence.js';
+import { nonEmptyString } from './report-integrity.js';
 
 export interface RerankerClaimMetricCI {
   metric: 'hitsAt1' | 'recallAt10' | 'ndcgAt10' | 'mrr';
@@ -98,6 +62,8 @@ export interface RerankerClaimReport {
   candidateStrategy: string;
   valid: boolean;
   warnings: string[];
+  /** null allows historical arithmetic only and cannot pass the confirmation gate. */
+  evidence: ReturnType<typeof checkRerankerEvidence>;
   pairedTasks: number;
   /** The enforceable verdict derived from the claimCriteria, not a point-estimate eyeball. */
   verdict: RegimeVerdict;
@@ -157,12 +123,26 @@ function mean(values: number[]): number | null {
   return values.reduce((sum, value) => sum + value, 0) / values.length;
 }
 
-function finiteToken(result: EvalResult): number | null {
-  const value = result.details.tokenCost?.tokensToFirstHit;
-  return typeof value === 'number' && Number.isFinite(value) ? value : null;
+function validateObservations(summary: StrategySummary): void {
+  for (const row of summary.results) {
+    if (!nonEmptyString(row.taskId)) throw new Error('missing or blank task ID');
+    for (const key of CLAIM_METRICS) {
+      const value = row.metrics?.[key];
+      if (!Number.isFinite(value) || value < 0 || value > 1 || (key === 'hitsAt1' && !Number.isInteger(value))) {
+        throw new Error(`${row.taskId} invalid metric ${key}`);
+      }
+    }
+    const token = row.details?.tokenCost?.tokensToFirstHit;
+    if (token !== null && (token === undefined || !Number.isSafeInteger(token) || token <= 0)) {
+      throw new Error(`${row.taskId} expected a positive token count or explicit null on a miss`);
+    }
+  }
 }
 
 function selectSummary(report: EvaluationReport, strategy?: string): StrategySummary {
+  if (new Set(report.strategies.map(s => s.strategy)).size !== report.strategies.length) {
+    throw new Error('duplicate strategy in report');
+  }
   if (strategy) {
     const summary = report.strategies.find((s) => s.strategy === strategy);
     if (!summary) {
@@ -321,18 +301,22 @@ export function buildRerankerClaimReport(input: {
   assertCompatibleReports(input.baseline, input.candidate);
   const baseline = selectSummary(input.baseline, input.baselineStrategy);
   const candidate = selectSummary(input.candidate, input.candidateStrategy);
+  validateObservations(baseline);
+  validateObservations(candidate);
   assertSameTaskSet(baseline, candidate);
   const criteria = input.criteria ?? DEFAULT_RERANKER_CLAIM_CRITERIA;
   const baselineByTask = new Map(baseline.results.map((r) => [r.taskId, r]));
-  const pairs = candidate.results
-    .map((c) => ({ candidate: c, baseline: baselineByTask.get(c.taskId) }))
-    .filter((p): p is { candidate: EvalResult; baseline: EvalResult } => Boolean(p.baseline));
+  const pairs = candidate.results.map(c => ({ candidate: c, baseline: baselineByTask.get(c.taskId)! }));
 
   if (pairs.length === 0) {
     throw new Error(`no paired tasks between ${baseline.strategy} and ${candidate.strategy}`);
   }
 
+  const evidence = checkRerankerEvidence(input.baseline, input.candidate, baseline, candidate, pairs);
+  // A worker finishing early must not change the seed or the paired interval.
+  if (evidence) pairs.sort((a, b) => Buffer.compare(Buffer.from(a.baseline.taskId), Buffer.from(b.baseline.taskId)));
   const nBoot = input.nBoot ?? 10_000;
+  if (!Number.isSafeInteger(nBoot) || nBoot < 1) throw new Error('invalid bootstrap sample count');
   const metricCIs: RerankerClaimMetricCI[] = CLAIM_METRICS.map((metric) => {
     const candidateValues = pairs.map((p) => p.candidate.metrics[metric]);
     const baselineValues = pairs.map((p) => p.baseline.metrics[metric]);
@@ -350,8 +334,8 @@ export function buildRerankerClaimReport(input: {
   const candidatePairedTokens: number[] = [];
 
   for (const pair of pairs) {
-    const baselineToken = finiteToken(pair.baseline);
-    const candidateToken = finiteToken(pair.candidate);
+    const baselineToken = pair.baseline.details.tokenCost!.tokensToFirstHit;
+    const candidateToken = pair.candidate.details.tokenCost!.tokensToFirstHit;
     if (baselineToken !== null) baselineFirstHitTasks++;
     if (candidateToken !== null) candidateFirstHitTasks++;
     if (baselineToken === null || candidateToken === null) continue;
@@ -407,6 +391,7 @@ export function buildRerankerClaimReport(input: {
     candidateStrategy: candidate.strategy,
     valid,
     warnings,
+    evidence,
     pairedTasks: pairs.length,
     verdict,
     criteria,
@@ -427,7 +412,11 @@ function formatSigned(value: number): string {
 function printText(report: RerankerClaimReport): void {
   console.log(`${report.candidateStrategy} minus ${report.baselineStrategy}`);
   console.log(`Verdict: ${report.verdict}`);
-  console.log(`Valid evidence: ${report.valid ? 'yes' : 'no'}`);
+  console.log(`Valid evidence: ${report.valid && report.evidence ? 'yes' : 'no'}`);
+  if (report.evidence) {
+    const { windowHitTasks, candidateWindow } = report.evidence;
+    console.log(`Relevant file in first ${candidateWindow} chunks: ${windowHitTasks}/${report.pairedTasks} tasks`);
+  }
   if (report.warnings.length) {
     console.log('\nWarnings:');
     for (const warning of report.warnings) console.log(`  - ${warning}`);
@@ -454,13 +443,13 @@ function printText(report: RerankerClaimReport): void {
   }
 }
 
-/** CI exit code: 0 for usable evidence, optionally requiring a confirmed claim. */
+/** Summary arithmetic may succeed without trace data. Confirmation always requires replay. */
 export function reportExitCode(
   report: RerankerClaimReport,
   options: { requireConfirm?: boolean } = {}
 ): number {
   if (!report.valid) return 1;
-  if (options.requireConfirm && report.verdict !== 'confirm') return 1;
+  if (options.requireConfirm && (!report.evidence || report.verdict !== 'confirm')) return 1;
   return 0;
 }
 
@@ -533,6 +522,7 @@ if (isMainModule()) {
     });
     if (options.json) console.log(JSON.stringify(report, null, 2));
     else printText(report);
+    if (!report.evidence) console.error('Summary only. Confirmation requires two v2 manifests and replayable chunk orders.');
     const code = reportExitCode(report, { requireConfirm: options.requireConfirm });
     if (code !== 0) {
       console.error(`\nReport did not satisfy the requested claim gate (valid: ${report.valid}, verdict: ${report.verdict}). Aborting with exit code ${code}.`);
