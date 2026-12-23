@@ -101,6 +101,9 @@ export class HybridRetriever {
     const retrievalWarnings: string[] = [];
 
     if (strategy === 'structural' && !this.vectorReliable) {
+      if (typeof this.storage.withStructuralSnapshot === 'function') {
+        return this.storage.withStructuralSnapshot(revision => this.retrieveDeterministicStructural(query, topK, revision));
+      }
       return this.retrieveDeterministicStructural(query, topK);
     }
 
@@ -332,7 +335,7 @@ export class HybridRetriever {
     return results;
   }
 
-  private retrieveDeterministicStructural(query: string, topK: number): RetrievalResult[] {
+  private retrieveDeterministicStructural(query: string, topK: number, revision?: object): RetrievalResult[] {
     const structuralQuery = parseStructuralQuery(query);
     const retrievalWarnings: string[] = [];
     const strongIdentifiers = buildStrongIdentifierSet(query, structuralQuery);
@@ -352,9 +355,8 @@ export class HybridRetriever {
     } catch (err) {
       pushUniqueWarning(retrievalWarnings, `structural retrieval unavailable: ${errorMessage(err)}`);
     }
-    const structuralData = createStructuralDataCache(this.storage, retrievalWarnings);
-    const corpusStemIndex = buildCorpusStemIndex(structuralData.allSymbols());
-    const sparseTerms = buildSparseStructuralTerms(structuralQuery, corpusStemIndex);
+    const fields = prepareSparseFields(this.storage, retrievalWarnings, revision);
+    const sparseTerms = buildSparseStructuralTerms(structuralQuery, fields.stems);
     const pathIntentTerms = buildPathIntentTerms(sparseTerms);
     const candidates = new Map<string, FusedCandidate>();
     const shouldScoreSparseFields = sparseTerms.length > 0 || strongIdentifiers.size > 0;
@@ -397,18 +399,14 @@ export class HybridRetriever {
     }
 
     if (shouldScoreSparseFields || structuralQuery.tokens.length > 0 || structuralQuery.identifierParts.length > 0) {
-      // Split files share paths, and callers often reference the same names.
-      // Keep these lookups local to this query so edits need no invalidation.
+      // Split files share paths. Their intent scores are specific to this query.
       const pathScores = new Map<string, ReturnType<typeof scorePathIntent>>();
-      const referenceFields = new Map<string, ReferenceField>();
       for (const chunk of this.storage.getAllChunks()) {
         if (chunk.metadata?.split) continue;
-        const symbols = shouldScoreSparseFields ? structuralData.symbolsFor(chunk.id) : [];
         const sparseScore = shouldScoreSparseFields ? scoreSparseStructuralFields(
           chunk,
           sparseTerms,
-          symbols,
-          prepareReferences(structuralData.referenceTargetsFor(chunk.id), referenceFields),
+          fields.forChunk(chunk.id),
           strongIdentifiers,
           strongIdentifierCases
         ) : { score: 0, reasons: [] };
@@ -436,6 +434,7 @@ export class HybridRetriever {
       }
     }
 
+    fields.publish();
     return [...candidates.entries()]
       .sort((a, b) => b[1].fusedScore - a[1].fusedScore)
       .slice(0, topK)
@@ -457,6 +456,7 @@ export class HybridRetriever {
 }
 
 interface StructuralDataCache {
+  complete(): boolean;
   symbolsFor(chunkId: string): CodeSymbol[];
   referenceTargetsFor(chunkId: string): string[];
   allSymbols(): CodeSymbol[];
@@ -520,6 +520,7 @@ function createStructuralDataCache(
   };
 
   return {
+    complete: () => symbolsBatched && referencesBatched,
     symbolsFor(chunkId: string): CodeSymbol[] {
       loadSymbolsBatch();
       if (symbolsBatched) return symbolCache.get(chunkId) ?? [];
@@ -1104,11 +1105,66 @@ function prepareReferences(targets: string[], cache: Map<string, ReferenceField>
   return [...fields];
 }
 
+function prepareSymbols(symbols: CodeSymbol[]) {
+  return symbols.map(symbol => ({
+    name: symbol.name,
+    normalized: normalizeSymbolName(symbol.name),
+    kind: symbol.kind,
+    parts: new Set(splitIdentifier(symbol.name).map(normalizeSymbolName)),
+    signature: normalizeSymbolName(symbol.signature ?? ''),
+    exported: symbol.isExported,
+  }));
+}
+
+type SparseFields = { symbolFields: ReturnType<typeof prepareSymbols>; referenceFields: ReferenceField[] };
+// Count both objects and string lengths so a few large signatures cannot
+// bypass the limit. These bound what survives a query, not what can be scored.
+const SPARSE_CACHE_MAX_ENTRIES = 100_000;
+const SPARSE_CACHE_MAX_CHARS = 3_000_000;
+const sparseIndexes = new WeakMap<object, {
+  stems: ReturnType<typeof buildCorpusStemIndex>; chunks: Map<string, SparseFields>;
+}>();
+
+/** Reuse only query-independent fields. Keep source text, scores, warnings
+ * and fallbacks out of the cache. Large indexes use the ordinary one-shot path. */
+function prepareSparseFields(storage: SQLiteRepository, warnings: string[], revision?: object) {
+  const prior = revision && sparseIndexes.get(revision);
+  const data = createStructuralDataCache(storage, warnings);
+  const symbols = prior ? [] : data.allSymbols();
+  const stems = prior?.stems ?? buildCorpusStemIndex(symbols);
+  const targets = new Map<string, ReferenceField>();
+  let chunks = revision && !prior ? new Map<string, SparseFields>() : undefined;
+  let count = symbols.length;
+  let chars = symbols.reduce((n, s) => n + s.name.length + (s.signature?.length ?? 0), 0);
+  return {
+    stems,
+    forChunk(id: string): SparseFields {
+      const cached = prior?.chunks.get(id);
+      if (cached) return cached;
+      const symbolFields = prepareSymbols(data.symbolsFor(id));
+      const refs = data.referenceTargetsFor(id);
+      const fields = {
+        symbolFields,
+        referenceFields: prepareReferences(refs, targets),
+      };
+      if (chunks) {
+        count += 1 + refs.length;
+        chars += id.length + refs.reduce((n, name) => n + name.length, 0);
+        if (count > SPARSE_CACHE_MAX_ENTRIES || chars > SPARSE_CACHE_MAX_CHARS) chunks = undefined;
+        else chunks.set(id, fields);
+      }
+      return fields;
+    },
+    publish() {
+      if (revision && chunks && data.complete()) sparseIndexes.set(revision, { stems, chunks });
+    },
+  };
+}
+
 function scoreSparseStructuralFields(
   chunk: ContextChunk,
   terms: SparseStructuralTerm[],
-  symbols: CodeSymbol[],
-  referenceFields: ReferenceField[],
+  { symbolFields, referenceFields }: SparseFields,
   strongIdentifiers: Set<string> = new Set(),
   strongIdentifierCases: Set<string> = new Set()
 ): { score: number; reasons: string[] } {
@@ -1119,14 +1175,6 @@ function scoreSparseStructuralFields(
   const basenameStem = basename.replace(/\.[^.]+$/, '');
   const basenameNormalized = normalizeSymbolName(basenameStem);
   const basenameParts = new Set(tokenizeStructuralField(basenameStem));
-  const symbolFields = symbols.map((symbol) => ({
-    name: symbol.name,
-    normalized: normalizeSymbolName(symbol.name),
-    kind: symbol.kind,
-    parts: new Set(splitIdentifier(symbol.name).map(normalizeSymbolName)),
-    signature: normalizeSymbolName(symbol.signature ?? ''),
-    exported: symbol.isExported,
-  }));
 
   let score = 0;
   const reasons: string[] = [];
@@ -1288,13 +1336,11 @@ function scorePathIntent(
 
 function scoreSparseTerm(
   term: SparseStructuralTerm,
-  fields: {
+  fields: SparseFields & {
     normalizedPath: string;
     pathParts: Set<string>;
     basenameNormalized: string;
     basenameParts: Set<string>;
-    symbolFields: Array<{ name: string; normalized: string; kind: CodeSymbol['kind']; parts: Set<string>; signature: string; exported: boolean }>;
-    referenceFields: ReferenceField[];
   }
 ): { score: number; reason: string } {
   const value = term.term;

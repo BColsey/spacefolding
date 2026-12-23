@@ -10,6 +10,9 @@ All notable changes to Spacefolding are documented here. This project adheres to
 - The optional reranker now receives exact path and symbol matches even
   when the displayed explanations are full. The ordinary symbol bonus
   applies to direct identifier lookups. Reranking remains off by default.
+- Deterministic structural ranking reads one snapshot even when a writer
+  commits during a query. Repeated searches can reuse prepared symbols and
+  references [until the index changes](docs/concepts/retrieval-pipeline.md#repeated-deterministic-queries).
 
 ### Installation, project scans and inspection (2026-12-23)
 

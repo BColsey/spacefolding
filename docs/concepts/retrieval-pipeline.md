@@ -46,6 +46,21 @@ name in passing. Strong identifier matches have their own scoring rule.
 Missing or non-finite reranker scores leave the fused score unchanged.
 Reranking is off by default.
 
+### Repeated deterministic queries
+
+The deterministic structural ranker reads one SQLite snapshot per search.
+If a watcher updates a file during ranking, the next search sees the new
+version. The scoring step can reuse prepared symbol names, signatures,
+references and their search terms while that connection's index is
+unchanged. It still computes each query's scores and reads current source.
+
+Reuse stops on writes from this process or another connection. A lookup
+inside a caller's transaction bypasses reuse because its writes may roll
+back. Partial reads and large indexes use the single-query path. The
+retention limits are 100,000 combined symbol, reference and chunk entries
+and three million UTF-16 code units of input fields. They do not limit
+which chunks are scored. Close the pipeline to release the index.
+
 ## Query Planning
 
 The planner detects intent and scope:

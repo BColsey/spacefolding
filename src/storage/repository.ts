@@ -29,6 +29,8 @@ export class SQLiteRepository {
   // instead of running O(chunks) work on every query.
   private embeddingCompatCheck: { model: string; dimensions: number; dataVersion: number } | null = null;
   private vectorCompatScans = 0;
+  /** @internal */
+  private structuralRevision?: { writes: number; version: number };
 
   constructor(dbPath: string = './data/spacefolding.db') {
     mkdirSync(dirname(dbPath), { recursive: true });
@@ -542,6 +544,23 @@ export class SQLiteRepository {
     return targets;
   }
 
+  /** @internal Keep lexical, structural and sparse reads on the same snapshot.
+   * A caller's existing transaction may later roll back. Never reuse or publish
+   * derived data from it. Version tokens are unique to this open connection. */
+  withStructuralSnapshot<T>(read: (revision?: object) => T): T {
+    if (this.db.inTransaction) return read();
+    return this.db.transaction(() => {
+      // Read main to establish the snapshot before any search. data_version
+      // detects other connections, total_changes() detects this one's writes.
+      const next = this.db.prepare(`SELECT total_changes() AS writes, data_version AS version
+        FROM main.sqlite_schema, pragma_data_version LIMIT 1`).get() as { writes: number; version: number };
+      if (this.structuralRevision?.writes !== next.writes || this.structuralRevision.version !== next.version) {
+        this.structuralRevision = next;
+      }
+      return read(this.structuralRevision);
+    })();
+  }
+
   hasCodeStructure(): boolean {
     const row = this.db
       .prepare('SELECT COUNT(*) as count FROM code_symbols')
@@ -1026,6 +1045,7 @@ export class SQLiteRepository {
   }
 
   close(): void {
+    this.structuralRevision = undefined;
     this.db.close();
   }
 }

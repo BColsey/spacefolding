@@ -1,4 +1,8 @@
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { SQLiteRepository } from '../src/storage/repository.js';
 import { HybridRetriever } from '../src/core/retriever.js';
 import {
   budgetForSelectedCandidates,
@@ -133,6 +137,108 @@ class ReliableEmbeddingProvider implements EmbeddingProvider {
     return texts.map(() => [1, 0, 0]);
   }
 }
+
+describe('deterministic structural reads', () => {
+  const cleanup: Array<() => void> = [];
+  afterEach(() => { while (cleanup.length) cleanup.pop()!(); });
+
+  function fixture() {
+    const dir = mkdtempSync(join(tmpdir(), 'sf-read-'));
+    cleanup.push(() => rmSync(dir, { recursive: true, force: true }));
+    const reader = new SQLiteRepository(join(dir, 'shared.db'));
+    cleanup.push(() => reader.close());
+    const writer = new SQLiteRepository(join(dir, 'shared.db'));
+    cleanup.push(() => writer.close());
+    const chunk = makeChunk('one', 'src/logic.ts', 3);
+    const set = (repo: SQLiteRepository, name: string) =>
+      repo.storeCodeStructure(chunk.id, [makeSymbol(chunk, name)], [makeReference(chunk, name)]);
+    reader.storeChunk(chunk);
+    set(reader, 'ReadAccount');
+    const symbols = vi.spyOn(reader, 'getAllCodeSymbols');
+    const refs = vi.spyOn(reader, 'referenceTargetsByChunk');
+    const retriever = new HybridRetriever(reader, new DeterministicEmbeddingProvider());
+    const search = (query = 'ReadAccount') => retriever.retrieve(query, { strategy: 'structural' });
+    return { reader, writer, chunk, set, search, refs, symbols };
+  }
+
+  it('reuses complete metadata for different queries and invalidates on either connection', async () => {
+    const { reader, writer, chunk, set, search, refs, symbols } = fixture();
+    const first = await search();
+    expect(first[0].chunkId).toBe(chunk.id);
+    await search('logic');
+    expect(await search()).toEqual(first);
+    expect(symbols).toHaveBeenCalledTimes(1);
+    expect(refs).toHaveBeenCalledTimes(1);
+    set(writer, 'SealWallet');
+    expect(await search()).toHaveLength(0);
+    expect((await search('SealWallet'))[0].chunkId).toBe(chunk.id);
+    expect(symbols).toHaveBeenCalledTimes(2);
+    set(reader, 'PublishMessage');
+    expect(await search('SealWallet')).toHaveLength(0);
+    expect((await search('PublishMessage'))[0].chunkId).toBe(chunk.id);
+    expect(refs).toHaveBeenCalledTimes(3);
+    writer.deleteChunk(chunk.id);
+    expect(await search('PublishMessage')).toHaveLength(0);
+  });
+
+  it('keeps all reads on the same SQLite snapshot when another writer commits mid-query', async () => {
+    const { reader, writer, set, search } = fixture();
+    const expected = await search();
+    const lexical = reader.searchByLexical.bind(reader);
+    vi.spyOn(reader, 'searchByLexical').mockImplementationOnce((query, topK) => {
+      const matches = lexical(query, topK);
+      set(writer, 'ExternalUpdate');
+      return matches;
+    });
+    expect(await search()).toEqual(expected);
+    expect(await search()).toHaveLength(0);
+    expect(await search('ExternalUpdate')).toHaveLength(1);
+  });
+
+  it('does not publish uncommitted data on rollback', async () => {
+    const { reader, chunk, set, search } = fixture();
+    const before = await search();
+    let during!: ReturnType<typeof search>;
+    expect(() => reader.writeForCurrentChunks([chunk], () => {
+      set(reader, 'UnpublishedChange');
+      during = search('UnpublishedChange');
+      throw new Error('abort');
+    })).toThrow('abort');
+    expect(await during).toHaveLength(1);
+    expect(await search('UnpublishedChange')).toHaveLength(0);
+    expect(await search()).toEqual(before);
+  });
+
+  it('retries failed batch reads and never saves a per-chunk fallback', async () => {
+    const { symbols, refs, search } = fixture();
+    symbols.mockImplementationOnce(() => { throw new Error('transient error'); });
+    refs.mockImplementationOnce(() => { throw new Error('transient error'); });
+    await search();
+    const full = await search();
+    expect(await search()).toEqual(full);
+    expect(symbols).toHaveBeenCalledTimes(2);
+    expect(refs).toHaveBeenCalledTimes(2);
+  });
+
+  it('keeps separate databases with the same chunk IDs and write counts isolated', async () => {
+    const a = fixture(), b = fixture();
+    a.set(a.reader, 'ParseSignal');
+    b.set(b.reader, 'WriteRecord');
+    expect(await a.search('ParseSignal')).toHaveLength(1);
+    expect(await b.search('ParseSignal')).toHaveLength(0);
+    expect(await b.search('WriteRecord')).toHaveLength(1);
+    expect(await a.search('WriteRecord')).toHaveLength(0);
+  });
+
+  it('scores over-limit metadata without retaining it for the next request', async () => {
+    const { chunk, refs, search } = fixture();
+    refs.mockReturnValue(new Map([[chunk.id, Array(100_000).fill('RemoteCall')]]));
+    const first = await search('RemoteCall');
+    expect(first[0].chunkId).toBe(chunk.id);
+    expect(await search('RemoteCall')).toEqual(first);
+    expect(refs).toHaveBeenCalledTimes(2);
+  });
+});
 
 describe('HybridRetriever structural ranking', () => {
   it('ranks exact path matches first despite broad lexical overlap', async () => {
