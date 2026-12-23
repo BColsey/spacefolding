@@ -277,6 +277,21 @@ describe('reindex hook (PostToolUse Edit|Write)', () => {
     expect(result.storagePath).toBe('src/service.ts');
   });
 
+  it.skipIf(process.platform === 'win32')('ignores literal backslashes on edit and deletion without touching the nested file', async () => {
+    const cwd = makeTempProject({ 'src/value.ts': 'original' });
+    const state: FakePipelineState = { chunks: 1, files: 1, reingestCalls: [], deleteCalls: [], ingestProjectCalls: [] };
+    const deps = makeDeps(makeFakePipeline(state), state);
+    const file = join(cwd, 'src\\value.ts');
+    for (const exists of [true, false]) {
+      if (exists) writeFileSync(file, 'other');
+      else rmSync(file);
+      const result = await runReindex({ cwd, tool_input: { file_path: file } }, deps);
+      expect(result.action).toBe('ignored');
+    }
+    expect(state.reingestCalls).toEqual([]);
+    expect(state.deleteCalls).toEqual([]);
+  });
+
   it('normalizes a nested edited file the same way the watcher does', async () => {
     const cwd = makeTempProject({ 'src/a/b/deep.ts': 'export const v = 2;' });
     const file = join(cwd, 'src', 'a', 'b', 'deep.ts');

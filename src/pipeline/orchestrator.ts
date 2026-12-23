@@ -1,7 +1,7 @@
 import { randomUUID, createHash } from 'node:crypto';
 import { closeSync, constants, fstatSync, lstatSync, openSync, readFileSync, readdirSync, realpathSync } from 'node:fs';
 import { basename, extname, join, relative } from 'node:path';
-import { createProjectIgnore, projectRootFor, storagePathFor } from '../core/watch-paths.js';
+import { createProjectIgnore, hasLiteralBackslash, projectRootFor, storagePathFor } from '../core/watch-paths.js';
 import type {
   ChunkType,
   CompressionResult,
@@ -446,6 +446,7 @@ export class PipelineOrchestrator {
   ): Promise<{ files: number; chunks: string[]; skipped: number }> {
     const maxChunks = parseChunkLimit(process.env.MAX_CHUNKS);
     dirPath = projectRootFor(dirPath);
+    if (hasLiteralBackslash(relative(projectRoot, dirPath))) return { files: 0, chunks: [], skipped: 1 };
     const walk = walkDir(dirPath);
     const files = walk.files;
     const chunks: string[] = [];
@@ -1048,6 +1049,7 @@ function walkDir(dir: string, isRoot = true): WalkResult {
   }
 
   for (const entry of entries) {
+    if (hasLiteralBackslash(entry)) { skipped++; continue; }
     const fullPath = join(dir, entry);
     let stat: ReturnType<typeof lstatSync>;
     try {

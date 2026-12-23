@@ -132,6 +132,12 @@ unrelated symlink in the launch directory has no effect. Scans skip symlinks
 and special files such as named pipes. If a link replaces a file or its
 parent between enumeration and reading, rerun the scan after the tree settles.
 
+On POSIX systems, rename files and subdirectories that contain a literal
+backslash before indexing them. The index uses both slash styles as path
+separators, so \`src\\value.ts\` would overwrite \`src/value.ts\`. Scans, edit
+hooks and watcher events exclude those ambiguous names. After upgrading,
+rescan the project to restore any affected entries from the source tree.
+
 Project selection supports nested `.gitignore` files and negation. For
 example, `src/**.ts` matches TypeScript files directly under `src`, while
 `src/**/*.ts` also matches subdirectories. Bracket patterns such as

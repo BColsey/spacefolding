@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { Command } from 'commander';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
@@ -139,6 +139,28 @@ describe('ingest-root allowlist — MCP boundary', () => {
 });
 
 describe('ingest-root allowlist — CLI boundary', () => {
+  it.skipIf(process.platform === 'win32')('skips a file that would overwrite another file under the same storage key', async () => {
+    const root = track(mkdtempSync(join(tmpdir(), 'sf-cli-keys-')));
+    const db = join(root, 'index.db');
+    const original = join(root, 'src', 'item.ts');
+    const alias = join(root, 'src\\item.ts');
+    mkdirSync(join(root, 'src'));
+    writeFileSync(original, 'export const current = true;');
+    writeFileSync(alias, 'export const other = true;');
+    vi.stubEnv('SF_INGEST_ROOTS', root);
+    vi.stubEnv('EMBEDDING_PROVIDER', 'deterministic');
+    vi.stubEnv('SPACEFOLDING_DISABLE_AST_SUBPROCESS', '1');
+    try {
+      for (const file of [original, alias]) {
+        await buildCLI().parseAsync(['node', 'spacefolding', '--db', db, 'ingest', file]);
+      }
+      const index = new SQLiteRepository(db);
+      try {
+        expect(index.getAllChunks()).toMatchObject([{ path: 'src/item.ts', text: 'export const current = true;' }]);
+      } finally { index.close(); }
+    } finally { vi.unstubAllEnvs(); }
+  });
+
   it('ingest command refuses a path outside the allowed roots', async () => {
     const allowed = track(mkdtempSync(join(tmpdir(), 'sf-cli-allow-')));
     const secret = track(mkdtempSync(join(tmpdir(), 'sf-cli-secret-')));

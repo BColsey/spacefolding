@@ -29,6 +29,26 @@ afterAll(() => {
 });
 
 describe('FileWatcher', () => {
+  it.skipIf(process.platform === 'win32')('never deletes a different file on a literal-backslash unlink', async () => {
+    const { dir, filePath } = createTempFile('src/service.ts', 'export const value = 1;');
+    const alias = join(dir, 'src\\service.ts');
+    const remove = vi.fn().mockReturnValue(0);
+    const watcher = new FileWatcher(dir, {
+      ingestProject: vi.fn().mockResolvedValue({}), deleteChunksForPath: remove,
+    } as unknown as PipelineOrchestrator);
+    try {
+      await watcher.start();
+      // Inject both events after startup to exercise the registered handler in order.
+      const emitter = (watcher as unknown as { watcher: import('node:events').EventEmitter }).watcher;
+      emitter.emit('unlink', alias);
+      emitter.emit('unlink', filePath);
+    } finally {
+      await watcher.stop();
+    }
+    expect(remove).toHaveBeenCalledOnce();
+    expect(remove.mock.calls[0][0]).toBe('src/service.ts');
+  });
+
   it('uses file re-ingestion for modified files', async () => {
     const content = 'export function run() { return true; }';
     const { dir, filePath } = createTempFile('src/service.ts', content);

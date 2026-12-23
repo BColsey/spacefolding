@@ -154,6 +154,12 @@ function outsideRoot(rel: string): boolean {
   return rel === '..' || rel.startsWith('..' + sep) || isAbsolute(rel);
 }
 
+/** @internal Storage normalizes both separators. A literal POSIX backslash
+ * would otherwise give two different filesystem entries the same key. */
+export function hasLiteralBackslash(path: string): boolean {
+  return sep === '/' && path.includes('\\');
+}
+
 export function shouldIgnorePath(filePath: string, gitignorePatterns: readonly string[] = []): boolean {
   let directory = false;
   try {
@@ -181,9 +187,8 @@ export function createProjectIgnore(root: string): (path: string) => boolean {
     const path = resolve(filePath);
     const rel = relative(root, path);
     if (rel === '') return false;
-    if (outsideRoot(rel)) return true;
-    const parts = rel.split(/[\\/]/);
-    if (parts.includes('..')) return true;
+    if (outsideRoot(rel) || hasLiteralBackslash(rel)) return true;
+    const parts = rel.split(sep);
     let dir = root;
     const ancestors: Array<{ depth: number; rules: IgnoreRule[] }> = [];
     for (let i = 0; i < parts.length; i++) {

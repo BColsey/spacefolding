@@ -1,8 +1,8 @@
 import chokidar, { type FSWatcher } from 'chokidar';
 import { existsSync, lstatSync, readFileSync } from 'node:fs';
-import { basename } from 'node:path';
+import { basename, relative } from 'node:path';
 import { isProjectFilePath, type PipelineOrchestrator, type ProjectIngestOptions } from '../pipeline/orchestrator.js';
-import { createProjectIgnore, matchesDefaultIgnore, projectRootFor, storagePathFor } from './watch-paths.js';
+import { createProjectIgnore, hasLiteralBackslash, matchesDefaultIgnore, projectRootFor, storagePathFor } from './watch-paths.js';
 export { DEFAULT_IGNORES } from './watch-paths.js';
 
 export class FileWatcher {
@@ -23,6 +23,7 @@ export class FileWatcher {
     this.watcher.on('add', path => this.scheduleIngest(path, 'add'));
     this.watcher.on('change', path => this.scheduleIngest(path, 'change'));
     this.watcher.on('unlink', path => {
+      if (hasLiteralBackslash(relative(this.watchPath, path))) return;
       const pending = this.pending.get(path);
       if (pending) clearTimeout(pending);
       this.pending.delete(path);

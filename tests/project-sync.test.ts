@@ -495,6 +495,26 @@ describe('project synchronization', () => {
     expect(storage.getAllChunks().map(c => c.text)).toEqual(['export const value = 2;']);
   }, 15_000);
 
+  it.skipIf(process.platform === 'win32')('keeps a literal backslash from aliasing a nested file in either scan', async () => {
+    const { project, pipeline, storage } = fixture();
+    mkdirSync(join(project, 'src'));
+    const nested = join(project, 'src', 'value.ts');
+    writeFileSync(nested, 'export const current = true;');
+    writeFileSync(join(project, 'src\\value.ts'), 'export const unrelated = true;');
+    const sub = join(project, 'src\\lib');
+    mkdirSync(sub);
+    writeFileSync(join(sub, 'other.ts'), 'export const unrelated = true;');
+    expect(countProjectFiles(project)).toBe(1);
+    const { chunks } = await pipeline.ingestProject(project);
+    expect(chunks).toHaveLength(1);
+    expect((await pipeline.ingestDirectory(project)).chunks).toEqual(chunks);
+    expect((await pipeline.ingestDirectory(sub, undefined, project)).chunks).toEqual([]);
+    expect(storage.getAllChunks()).toMatchObject([{ id: chunks[0], path: 'src/value.ts', text: 'export const current = true;' }]);
+    unlinkSync(nested);
+    await pipeline.ingestProject(project);
+    expect(storage.getChunkCount()).toBe(0);
+  });
+
   it('uses nested gitignore rules, negation and anchored path matching', async () => {
     const {project,pipeline}=fixture();
     mkdirSync(join(project,'nested'));

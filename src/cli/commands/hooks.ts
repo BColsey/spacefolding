@@ -7,6 +7,7 @@ import {
   shouldIgnorePath,
   storagePathFor,
   createProjectIgnore,
+  hasLiteralBackslash,
   projectRootFor,
 } from '../../core/watch-paths.js';
 
@@ -286,7 +287,7 @@ export async function runReindex(
   const pipeline = await deps.openPipeline(dbPath);
   try {
     const options = projectRoot ? pipeline.getProjectOptions(projectRoot) : {};
-    const ignored = projectRoot ? createProjectIgnore(cwd)(absPath) : shouldIgnorePath(absPath);
+    const ignored = projectRoot ? createProjectIgnore(cwd)(absPath) : hasLiteralBackslash(absPath) || shouldIgnorePath(absPath);
     if (ignored || !isProjectFilePath(storagePath, options)) {
       return { action: 'ignored', storagePath: absPath };
     }

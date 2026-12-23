@@ -7,7 +7,7 @@ import { ContextScorer } from '../core/scorer.js';
 import { ContextRouter, DEFAULT_ROUTING_CONFIG } from '../core/router.js';
 import { ContextIngester } from '../core/ingester.js';
 import { FileWatcher } from '../core/watcher.js';
-import { owningProjectRoot, projectRootFor, storagePathFor } from '../core/watch-paths.js';
+import { hasLiteralBackslash, owningProjectRoot, projectRootFor, storagePathFor } from '../core/watch-paths.js';
 import { estimateTokens } from '../providers/token-estimator.js';
 import { DeterministicEmbeddingProvider } from '../providers/deterministic-embedding.js';
 import { DeterministicCompressionProvider } from '../providers/deterministic-compression.js';
@@ -25,7 +25,7 @@ import { createIngestPolicy } from '../security/ingest-policy.js';
 import { startWebServer } from '../web/server.js';
 import { exportState, importState } from './commands/export-import.js';
 import { lstatSync, readFileSync } from 'node:fs';
-import { extname } from 'node:path';
+import { extname, relative } from 'node:path';
 import { formatSourceScoreBreakdown } from '../core/retriever.js';
 import { originalChunkId } from '../core/budget.js';
 import { formatContextPack } from '../core/context-pack.js';
@@ -405,8 +405,13 @@ export function buildCLI(): Command {
             )
           );
         } else {
+          const path = projectRootFor(inputPath);
+          if (hasLiteralBackslash(relative(root, path))) {
+            console.log(chalk.yellow(`Skipped ambiguous file name ${inputPath}`));
+            return;
+          }
           const content = readFileSync(inputPath, 'utf-8');
-          const result = await pipeline.reingestFile(storagePathFor(projectRootFor(inputPath), root), content, opts.type, undefined, root);
+          const result = await pipeline.reingestFile(storagePathFor(path, root), content, opts.type, undefined, root);
           console.log(chalk.green('✓'), result.chunks[0]?.slice(0, 8), inputPath, `(${result.totalChunks} chunks)`);
         }
       } finally {
