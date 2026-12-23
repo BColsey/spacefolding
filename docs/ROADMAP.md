@@ -8,8 +8,9 @@ helps coding agents complete real tasks at an acceptable cost.
 **Keep full chunks first** and spend spare capacity on
 [matching source lines](PATTERN-compress-overflow.md). The [public replay](../benchmarks/PACK-COVERAGE.md)
 shows why both retrieval and packing matter. Keep text search as a baseline.
-The [first editing trial](../benchmarks/edit-pilot/README.md#literal-edit-results)
-found that the literal editor passed none of the 21 tasks even with known locations.
+Neither [literal](../benchmarks/edit-pilot/README.md#literal-edit-results)
+nor [numbered](../benchmarks/edit-pilot/README.md#numbered-edit-results)
+edits passed any of the 21 tasks with known locations.
 **Check the editor before tuning the ranker.** Establish that it can solve
 calibration tasks with sufficient source and output space. Spend a fresh
 holdout only when the comparison can distinguish the alternatives.
@@ -62,7 +63,7 @@ missing. Passing unit tests or `claims:check` cannot close those evidence gaps.
 | 2 | Replayable evidence bundles and explicit statistical decisions | Claim corrections in 1; current-source experiments also require indexing fixes | Independent replay derives every promoted number and verdict | V2 cache/provenance and single-contrast decision gate implemented; historical custody/replay remains unresolved |
 | 3 | Real, qualified calibration dataset | Relevant correctness fixes and evidence retention in 1–2 | Full qualification funnel, accepted tasks, contamination decisions | 21 real tasks qualified under a separate pinned Vitest policy; all 105 controls matched; both curation versions and full funnel retained |
 | 3a | Verify which source lines survive selection | Stable pre-fix inputs and working retrieval | Repeated calibration runs, paired controls and limits checked on independent projects | Implemented and replayed on 250 public issues. A separate 127-issue experiment rejected a change in allocation. |
-| 3b | Check editing feasibility | 3 and isolated candidate execution | Rebuild the inputs, reproduce all controls, count every attempt and check which edits passed | [Local model pilot](../benchmarks/edit-pilot/README.md) completed for the seven selections and known locations. Too few successes to choose a policy. |
+| 3b | Check editing feasibility | 3 and isolated candidate execution | Rebuild the inputs, reproduce all controls, count every attempt and check which edits passed | [Local model pilot](../benchmarks/edit-pilot/README.md) completed with two editing formats and a check of the lines changed. Too few successes to choose a policy. |
 | 4 | Frozen paired agent comparison | 3b and a reviewed agent runner | Retained holdout outcomes, costs, controls, and machine-derived decision | Blocked on establishing editor sensitivity and selecting independent tasks |
 | 5 | Continue, narrow, or stop decision; conditional temporal experiment/release | 4 | Scoped decision linked to retained evidence | Gated |
 
@@ -120,17 +121,50 @@ release checks. These checks establish operability only.
   POSIX backslashes have a [separate exclusion](configuration.md#index-ownership-and-rebuilding)
   because they can alias nested files. The timing covers filtering alone.
 
+#### Scaling the deterministic reader
+
+Streaming source once per query and filtering repeated reference names
+reduced both time and peak memory. Comparing `441246c` with `e045aca` on
+the compiler sample above, the median fell from 413 to 272 ms. A clean
+rebuild measured 405 to 268 ms. All 40 pairs matched in each run. The
+extra heap retained by the warm reader fell from about 14 to 9 MiB.
+
+We also built one index per source tree and ran two pairs of fresh
+processes in opposite orders on one logical CPU. Each made 12 focused
+structural queries with a 4,096-token budget and 20 candidates. The
+table gives the median after the first query in each process (22
+observations per version per build) and the highest process memory
+across both builds, including the first query.
+
+| Input | Chunks | First build, ms | Rebuild, ms | Peak MiB |
+| --- | ---: | ---: | ---: | ---: |
+| Django `0a2bc6d` | 1,656 | 586 → 356 | 415 → 238 | 242 → 148 |
+| Rust compiler `d1fc603` | 7,213 | 3,427 → 2,056 | 3,450 → 2,137 | 723 → 309 |
+| VS Code `4b509f7` | 17,963 | 11,023 → 6,150 | 9,867 → 6,414 | 1,576 → 686 |
+
+Each build matched all 72 paired responses. We used regular, nonempty
+source files up to 256 KiB under `django` (Python), `compiler` (Rust)
+and `src/vs` (TypeScript) with the deterministic chunker. Django and
+Rust used the latest non-merge commit subjects for those directories.
+The shallow VS Code checkout used evenly spaced file paths.
+
 These are local engineering checks on a shared Linux machine. Absolute times,
 synthetic lookups and retrospective commit subjects cannot predict agent cost.
 
-The [deterministic run at `dfd55b1`](https://github.com/BColsey/spacefolding/actions/runs/51291704382)
-passed the fixed-input non-regression gate. The live comparison missed
-the acceptance target. On ten tasks, focused recall averaged 68.3% against
-a 70% floor and tied the current strategy. On 19 ranking queries, structural
-retrieval and FTS both averaged 81.6% recall at ten. The paired 95% interval
-for the first-result advantage included zero. The older `a9b83f7` engine
-reproduced all ten focused results when given the same source. Preserve
-both checks and rerun them after any change to selection or ranking.
+#### Current retrieval gates
+
+The [deterministic run at `e045aca`](https://github.com/BColsey/spacefolding/actions/runs/51305241101)
+passed the fixed-input non-regression gate. On ten live tasks, focused recall
+averaged 71.7%, precision 29.1% and estimated tokens 11,162. The focused
+check passed. The [previous source](https://github.com/BColsey/spacefolding/actions/runs/51299360245)
+gave 68.3% recall. The older `a9b83f7` engine reproduced the new result
+on identical files. Treat the difference as a change in the corpus.
+
+The live ranking check still fails. On 19 queries, structural retrieval
+and FTS both averaged 83.3% recall at ten. The 95% paired interval for
+the difference extended to −8.8 percentage points, outside the five-point
+margin. The first-result interval included zero. Preserve the fixed and
+live checks and rerun both after changes to selection or ranking.
 
 ### Index maintenance checks
 
@@ -403,7 +437,7 @@ packs and rerun the frozen gate. No data migration is needed.
 The [paired trial](../benchmarks/edit-pilot/README.md) used a local
 Qwen2.5-Coder-7B editor, one request per task and condition, and no tools.
 Only the leading-lines control recorded a pass. A single success does not
-justify switching selectors. Two separate constraints matter here.
+justify switching selectors. Four separate questions matter here.
 
 1. **What can be expressed?** A complete whole-line rendering of the
    reviewed fix fit the response cap on eight tasks. Text and structural
@@ -411,12 +445,27 @@ justify switching selectors. Two separate constraints matter here.
    Trimming unchanged edges raised the fitting count to ten and left
    the visible count at one. Those counts describe specific encodings.
    Other correct implementations may be shorter.
-2. **What can the model solve?** The known-location control exposed every
-   match for those ten compact fixes and still had no passes. Validate
-   basic editing and deliberate abstention first. Then compare a more
-   capable editor on the same calibration tasks, allowing enough output
-   for the reviewed fixes and charging for every extra read. Freeze that
-   pilot separately. Keep misses and timeouts in the denominator.
+2. **Where did edits land?** Of the 11 applicable literal edits with
+   known locations, six touched a [reviewed line or insertion point](../benchmarks/edit-pilot/README.md#where-did-the-edits-land).
+   One of eight applicable numbered edits did. No candidate covered every
+   site. Match locations and test outcomes separately. A correct alternative
+   can touch different lines.
+3. **What can the model solve?** The known-location control exposed every
+   match for those ten compact fixes and still had no passes. Numbering
+   added 24,087 input tokens across 63 paired requests without a test gain.
+4. **What if the change is fully specified?** In the
+   [single-operator control](../benchmarks/edit-pilot/README.md#operator-results),
+   literal edits repaired 14 of 16 deliberately flipped comparisons and
+   numbered edits repaired four. Neither format explicitly skipped any
+   clean case. The validators prevented changes in 15 and six clean
+   cases respectively. Always distinguish explicit skips, invalid edits and
+   edits that actually change a clean file.
+
+Next, test whether stating the choice to keep or edit the file improves
+abstention while preserving repairs on separate examples. Compare a more
+capable editor on the same calibration tasks, allowing enough output for
+the reviewed fixes and charging for every extra read. Freeze that pilot
+separately. Keep misses and timeouts in the denominator.
 
 [SWE-Edit](https://aclanthology.org/2026.findings-emnlp.485/) motivates
 testing the edit interface with identical source. [Edit, But Verify](https://arxiv.org/abs/2604.05100)
@@ -425,6 +474,9 @@ five executable controls and test that each request format can carry a
 known small change. Check the files and lines touched even for successful
 edits, following the distinction between test success and edit fidelity in
 [When Models Edit Too Much](https://aclanthology.org/2026.emnlp-main.2092/).
+[FixedBench](https://arxiv.org/abs/2605.07769) studies changes proposed
+on already-resolved issues and the risk of skipping needed work. Include
+both clean and broken versions in the next comparison.
 
 Proceed to holdout design only if the editor can use known locations
 reliably enough to estimate a paired effect and an affordable sample size.

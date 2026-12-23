@@ -1,7 +1,7 @@
 ---
 title: Retrieval Pipeline
 description: Explanation of Spacefolding query planning, retrieval strategies, selection modes, and token budgets.
-last_updated: 2026-12-22
+last_updated: 2026-12-23
 review_schedule: quarterly
 owner: maintainers
 doc_type: explanation
@@ -64,6 +64,15 @@ that its target still matches the working file.
 The deterministic structural ranker can reuse prepared symbol names, signatures,
 references and their search terms while that connection's index is
 unchanged. It still computes each query's scores and reads current source.
+
+The ranker scores lexical and structural evidence as each source row
+arrives. Even a row without a text match can contribute a symbol or a
+path. The reader keeps scores and reasons for matching rows, releases
+the source text as it goes and fetches the selected chunks on the
+same snapshot. It combines lexical, exact and sparse matches in that
+order to preserve ties. When a target occurs many times, SQLite can
+check the name once and retrieve each matching reference in row order.
+Each occurrence still contributes its original weight.
 
 Reuse stops on writes from this process or another connection. A lookup
 inside a caller's transaction bypasses reuse because its writes may roll

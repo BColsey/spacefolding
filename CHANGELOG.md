@@ -12,9 +12,24 @@ All notable changes to Spacefolding are documented here. This project adheres to
   Only the leading-lines control passed a task using literal replacements.
   The [roadmap](docs/ROADMAP.md#calibration-decision) records what this
   leaves unresolved before an independent comparison.
+- [Numbered line edits](benchmarks/edit-pilot/README.md#numbered-edit-results)
+  produced no passes in 63 attempts with the same source selections.
+  A separate [location report](benchmarks/edit-pilot/README.md#where-did-the-edits-land)
+  verifies the recorded changes and compares them to the reviewed files,
+  lines and insertion points without running the candidate again.
+- Added [paired operator controls](benchmarks/edit-pilot/README.md#operator-results)
+  to check whether an editor can make a named correction and leave an
+  already-correct file alone. These checks run entirely in memory.
 
 ### Retrieval (2026-12-23)
 
+- Fixed [focused benchmark decisions](docs/howto/run-benchmarks.md#check-acceptance)
+  near a cutoff. A rounding error could turn a tie into a win or make a
+  rate exactly at the required minimum fail.
+- Deterministic retrieval streams the source once for lexical and structural
+  scoring. It reads fewer symbol fields and splits identifiers on demand.
+  Repeated reference targets share the substring lookup. Each occurrence
+  still contributes to ranking in the same order.
 - [Reranker comparisons](docs/reference/benchmark-provenance.md#reranker-comparisons)
   now verify that both runs saw the same chunks and replay their scores.
   Symbol ablations reject missing query variants before indexing.

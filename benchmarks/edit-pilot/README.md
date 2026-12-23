@@ -6,9 +6,10 @@ the retained tests after seeing one context pack. It exercises the path
 from selection to a tested edit. The tasks have already informed development.
 A win here cannot justify a release claim or a change to retrieval defaults.
 
-See the [literal edit results](#literal-edit-results) for test outcomes and costs.
-The [known-location control](#separate-sensitivity-control-using-known-locations)
-separates some selection errors from editing failures.
+Only the leading-lines control produced a passing change in the
+[literal trial](#literal-edit-results). [Numbering the same source](#numbered-edit-results)
+produced no passes. The [location check](#where-did-the-edits-land) distinguishes
+edits to a reviewed file from edits to the lines the reviewer changed.
 
 ## Protocol fixed before inference
 
@@ -355,20 +356,171 @@ The 63 requests have SHA-256
 `a00dc0ef01c496d22d3ec753e00a262ace71cfbbaaeb7b9d885238b62ad615c8`.
 All inputs fit, from 1,342 to 1,745 tokens. The [scorer](line-control.ts)
 checks the original inputs, numbered requests, both adapter hashes and all
-105 controls. This comparison pins the earlier judge used by both literal
-runs. Rebuild it from the recorded commit, keeping its lockfile separate
-from the current package. Use the full clone and variables above.
+105 controls. For a new comparison, run all three groups with the same
+current image. Keep the full clone and variables from the earlier steps.
+
+```bash
+lines="$(node_modules/.bin/tsx benchmarks/edit-pilot/line-control.ts prepare "$run")"
+"$python" -IB benchmarks/edit-pilot/infer_lines.py --count-only "$work/$model" \
+  < "$lines/requests.jsonl" > "$lines/counts.jsonl"
+"$python" -IB benchmarks/edit-pilot/infer_lines.py "$work/$model" \
+  < "$lines/requests.jsonl" > "$lines/answers.jsonl"
+test ! -e "$lines/score.json" &&
+node_modules/.bin/tsx benchmarks/edit-pilot/line-control.ts score-current \
+  "$run" "$lines" "$(cat "$work/image")" > "$lines/score.json"
+```
+
+For the historical comparison, use the [original inputs and judge](#run-identity)
+for the literal runs. The original `score` command still requires the
+historical runtime. In a fresh numbered run directory, stop after generating
+the answers above and use the following commands in place of `score-current`.
+Never mix scores across images.
 
 ```bash
 prior=325dcd6d6b2650af4c30d4ec707406283cb863ee
 git -c tar.umask=0022 archive "$prior" package.json package-lock.json \
   benchmarks/edit-pilot/Dockerfile benchmarks/edit-pilot/judge.ts benchmarks/task-success |
   docker build --iidfile "$work/line-image" -f benchmarks/edit-pilot/Dockerfile -
-lines="$(node_modules/.bin/tsx benchmarks/edit-pilot/line-control.ts prepare "$run")"
-"$python" -IB benchmarks/edit-pilot/infer_lines.py --count-only "$work/$model" \
-  < "$lines/requests.jsonl" > "$lines/counts.jsonl"
-"$python" -IB benchmarks/edit-pilot/infer_lines.py "$work/$model" \
-  < "$lines/requests.jsonl" > "$lines/answers.jsonl"
+test ! -e "$lines/score.json" &&
 node_modules/.bin/tsx benchmarks/edit-pilot/line-control.ts score \
   "$run" "$lines" "$(cat "$work/line-image")" > "$lines/score.json"
 ```
+
+### Numbered edit results
+
+On December 23, 2026, none of the 63 attempts passed. Of the 31 edits
+that applied, 16 failed tests and 15 failed to load. Application counts
+alone hide changes in which tasks the model could edit. For structural
+context, each format applied 11 changes, but only three tasks overlapped.
+
+Each row covers 21 tasks. **Gained/lost** counts newly applicable edits and
+lost applicable edits against the corresponding literal run. Both formats
+had zero passes in these three groups, so there were no paired pass gains
+or losses. **Outside** has the same meaning as in the literal trial.
+
+| Selection | Applied | Gained/lost | Outside | Failed tests | Failed to load | Passed |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Text | 12 | 8/7 | 6 | 9 | 3 | 0 |
+| Structural | 11 | 8/8 | 5 | 5 | 6 | 0 |
+| Known locations | 8 | 4/7 | 0 | 2 | 6 | 0 |
+
+| Selection | Input | Extra input vs literal | Known output | Inference s | Candidate tests s |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Text | 32,281 | 7,942 | 2,323 | 2,316.7 | 26.3 |
+| Structural | 33,375 | 8,594 | 1,947 | 1,756.8 | 22.9 |
+| Known locations | 32,666 | 7,551 | 2,030 | 1,779.0 | 16.2 |
+
+The text run includes one timeout with unknown output usage and one
+response at the 512-token limit. Both count as misses. The numbered run
+used `57d4916`, the same checkpoint, and the historical judge. The 105
+controls matched in 243.6 seconds. No attempt was retried. Numbering,
+instructions, grammar and allowed ranges changed together.
+
+## Where did the edits land?
+
+Across 231 attempts on the same 21 tasks, 100 edits applied. Of these,
+55 touched a file in the reviewed fix and 11 touched at least one of the
+same sites. No edit covered every reviewed site or reproduced the full
+fix byte for byte. These counts describe overlapping groups of tasks.
+Alternative implementations can pass without matching a reference, and
+editing the same line can still produce the wrong behavior.
+
+The [diagnostic](locality-report.ts) replays the parser, verifies each
+graded replacement digest, and checks the saved controls against the
+retained test events. It runs no generated code. It compares each edit
+and the reviewed fix to the same pre-fix files. A site is an original
+line removed or replaced, or the gap where a pure insertion occurred.
+**Nearby** includes exact matches and counts distances up to three lines
+in the same file. A gap lies halfway between its neighbors.
+
+| Selection | Applied | Same file | Nearby | Same site | Added/removed lines | Reviewed lines on these tasks |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Task alone | 0 | 0 | 0 | 0 | 0/0 | 0/0 |
+| Text | 11 | 4 | 0 | 0 | 16/10 | 848/116 |
+| Structural | 11 | 4 | 0 | 0 | 24/10 | 724/49 |
+| Whole files | 6 | 1 | 0 | 0 | 50/6 | 604/25 |
+| Leading lines | 11 | 5 | 1 | 1 | 16/13 | 703/51 |
+| Reversed | 9 | 5 | 0 | 0 | 13/10 | 650/93 |
+| First file window | 10 | 5 | 1 | 1 | 14/9 | 743/56 |
+| Known locations | 11 | 11 | 7 | 6 | 96/15 | 744/71 |
+| Numbered text | 12 | 6 | 2 | 2 | 22/30 | 439/247 |
+| Numbered structural | 11 | 6 | 1 | 0 | 36/37 | 657/313 |
+| Numbered known locations | 8 | 8 | 5 | 1 | 19/37 | 576/81 |
+
+We fixed this diagnostic before inspecting or grading the numbered
+answers, after the literal trial. The [alignment](locality.ts) keeps line
+endings, strips equal prefixes then suffixes, and finds a longest common
+subsequence. Ties remove the earlier original line first. Repeated lines
+can give several valid alignments. Across all 21 reviewed fixes, the
+reference check found 444 sites in 31 file changes. Comparing every fix
+with itself recovered all sites. Keep this diagnostic separate from the
+test verdict.
+
+```bash
+node_modules/.bin/tsx benchmarks/edit-pilot/locality-report.ts "$run" "$control" "$lines"
+```
+
+## Can the editor make one specified change?
+
+The [operator control](operator-control.ts) removes retrieval and diagnosis
+from the task. Each prompt names a file, two operands and the required
+operator. It shows the comparison and up to four surrounding lines on
+either side. In one version we flipped `===` and `!==`. In the other we
+left the file alone. A repair must reproduce the original file exactly.
+The clean version requires an explicit empty edit list. The scorer compares
+files in memory and never executes generated text.
+
+We fixed the protocol after the literal trial, before inspecting any
+numbered answers. TypeScript 5.9.3 finds simple comparisons in the
+[51-file fixture](../fixtures/self-corpus.json). We exclude ambiguous
+matches and take eight sites for each operator, one per file. Select
+`!==` first, then `===`, in ascending order of the SHA-256 of JSON
+`[127, path, operatorOffset]`. Both formats use the same 16 sites and
+the same shuffled order. The scorer checks reference edits in both
+formats before accepting a run. We kept the original model, decoding
+settings, timeout and single attempt.
+
+Use the Python environment, model file and variables from
+[local reproduction](#reproduce-locally). This control needs neither
+an embedding model nor Docker.
+
+```bash
+ops="$(node_modules/.bin/tsx benchmarks/edit-pilot/operator-control.ts prepare)"
+for format in literal numbered; do
+  adapter=benchmarks/edit-pilot/infer.py
+  if [ "$format" = numbered ]; then adapter=benchmarks/edit-pilot/infer_lines.py; fi
+  "$python" -IB "$adapter" --count-only "$work/$model" \
+    < "$ops/$format-requests.jsonl" > "$ops/$format-counts.jsonl"
+  "$python" -IB "$adapter" "$work/$model" \
+    < "$ops/$format-requests.jsonl" > "$ops/$format-answers.jsonl"
+done
+node_modules/.bin/tsx benchmarks/edit-pilot/operator-control.ts score "$ops" > "$ops/score.json"
+```
+
+### Operator results
+
+The literal editor repaired 14 of 16 flipped comparisons, including all
+four repaired by the numbered editor. Neither editor explicitly declined
+an edit on any clean input. No pair passed both checks. The native grammar
+sampler accepted the tokenized empty edit list and end token in both
+formats, with or without a space after the colon.
+
+| Format | Exact repairs | Explicit skips on clean files | Clean files changed | Clean attempts rejected |
+| --- | ---: | ---: | ---: | ---: |
+| Literal | 14/16 | 0/16 | 1/16 | 15/16 |
+| Numbered | 4/16 | 0/16 | 10/16 | 6/16 |
+
+On clean inputs, the literal validator rejected 12 no-op replacements
+and three missing matches. The numbered validator rejected six no-ops.
+On flipped inputs, one literal attempt was a no-op and one had no match.
+Ten numbered changes applied incorrectly and two were no-ops. An explicit
+skip measures instruction following. A rejected operation also leaves
+the file safe, so report both.
+
+All 64 calls stopped normally. Literal inputs used 254–342 tokens each
+(9,116 total), with 1,300 output tokens over 698.3 seconds. Numbered
+inputs used 289–377 tokens (10,232 total), with 989 output tokens over
+604.1 seconds. Times exclude model loading. The [tests](../../tests/benchmark-operator-control.test.ts)
+pin both request streams. An independent check reconstructed every
+flipped example and prompt and verified which attempts passed. This
+deliberately specified task gives no estimate of real issue resolution.
