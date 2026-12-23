@@ -222,6 +222,20 @@ Use `node scripts/smoke-local-models.mjs` after building to verify that all
 three [tested local models](howto/run-benchmarks.md#run-the-standard-quality-gate)
 are available offline. A successful health check only verifies the index.
 
+The CLI's `download-model` command fetches the embedding model. The optional
+[generator](#local-compression) and [reranker](#local-reranking) below
+require separate checkpoints. Their examples opt into downloads on first
+use if the selected weights are missing. Leave the providers at their
+defaults to avoid either download. To preload all three tested checkpoints
+in a source checkout, use the same `MODEL_PATH` for both commands.
+
+```bash
+node scripts/smoke-local-models.mjs --download
+node scripts/smoke-local-models.mjs
+```
+
+To run with the default embedding model alone, use the CLI.
+
 ```bash
 export EMBEDDING_PROVIDER=local
 export EMBEDDING_MODEL=Xenova/bge-small-en-v1.5
