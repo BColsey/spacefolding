@@ -1,4 +1,6 @@
-import { existsSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { dirname, isAbsolute, join, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
@@ -294,21 +296,35 @@ describe('buildCommitDataset with injected commits (no git)', () => {
   });
 });
 
-describe('integration: mines the project\'s own git history', () => {
-  it('produces schema-valid tasks whose relevant files exist and are code', () => {
-    const gitDir = join(projectRoot, '.git');
-    if (!existsSync(gitDir)) return; // skip outside a checkout
-    const { dataset, summary } = buildCommitDataset(options({ maxCommits: 150, limit: 25 }));
-    expect(summary.commitsScanned).toBeGreaterThan(0);
-    expect(dataset.tasks.length).toBeGreaterThan(0);
-    for (const task of dataset.tasks) {
-      expect(task.relevant_files.length).toBeGreaterThan(0);
-      for (const p of task.relevant_files) {
-        expect(existsSync(join(projectRoot, p))).toBe(true);
-        expect(p).toMatch(/\.(ts|tsx|js|jsx|py|rs|go|java)$/);
-      }
-      // anti-leakage held: no relevant file is literally named in the message
-      expect(messageNamesAnyFile(`${task.commit.subject}`, task.relevant_files)).toBe(false);
-    }
+describe('integration: mining Git history', () => {
+  it('joins commit metadata to code paths and rejects file names in the body', ({ onTestFinished }) => {
+    // A shallow checkout treats its tip as a root commit containing the entire project.
+    const repo = mkdtempSync(join(tmpdir(), 'spacefolding-commit-history-'));
+    onTestFinished(() => rmSync(repo, { recursive: true, force: true }));
+    const git = (...args: string[]) => execFileSync('git', [
+      '-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.invalid',
+      '-c', 'commit.gpgsign=false', '-c', 'core.hooksPath=/dev/null', ...args,
+    ], { cwd: repo, encoding: 'utf8' }).trim();
+    git('init', '--quiet');
+    mkdirSync(join(repo, 'src'));
+    writeFileSync(join(repo, 'README.md'), 'Example project\n');
+    git('add', 'README.md');
+    git('commit', '--quiet', '-m', 'Describe the project');
+    const source = join(repo, 'src', 'parser.ts');
+    writeFileSync(source, 'export const parseCount = (text: string) => Number(text);\n');
+    git('add', 'src/parser.ts');
+    git('commit', '--quiet', '-m', 'feat: parse a numeric count');
+    const hash = git('rev-parse', 'HEAD');
+    writeFileSync(source, 'export const parseCount = (text: string) => parseInt(text, 10);\n');
+    git('commit', '--quiet', '-am', 'fix: require integral counts', '-m', 'Change parser.ts');
+
+    const { dataset, summary } = buildCommitDataset(options({ repo }));
+    expect(summary).toMatchObject({ commitsScanned: 3, excludedNamedFile: 1, excludedNoCodeFiles: 1 });
+    expect(dataset.tasks).toHaveLength(1);
+    const [task] = dataset.tasks;
+    expect(task.commit).toMatchObject({ hash, subject: 'feat: parse a numeric count' });
+    expect(task.relevant_files.map(path => resolve(projectRoot, path))).toEqual([source]);
+    expect(existsSync(source)).toBe(true);
+    expect(messageNamesAnyFile(task.commit.subject, task.relevant_files)).toBe(false);
   });
 });
