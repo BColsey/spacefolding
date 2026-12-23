@@ -5,6 +5,7 @@ import { join, relative } from 'node:path';
 import { Transform } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import Database from 'better-sqlite3';
+import type { EmbeddingProvider } from '../src/types/index.js';
 import type { BenchmarkCorpusSource } from './temp-artifacts.js';
 
 /** Bump when the indexed bytes, configuration, or identity encoding changes. */
@@ -135,6 +136,27 @@ export async function publishBenchmarkCache(dbPath: string, cachePath: string, a
     db.close();
     rmSync(temp, { force: true });
   }
+}
+
+/** Observe provider failures even when a retrieval arm can fall back to text. */
+export function observeEmbeddingProvider(provider: EmbeddingProvider) {
+  const embeddingObservation = { attempts: 0, successes: 0, failures: 0, dimensions: [] as number[] };
+  const embeddingProvider: EmbeddingProvider = {
+    quality: provider.quality,
+    close: () => provider.close?.(),
+    embedBatch: texts => provider.embedBatch(texts),
+    embed: async text => {
+      embeddingObservation.attempts++;
+      try {
+        const vector = await provider.embed(text);
+        if (vector.length === 0 || !vector.every(Number.isFinite)) throw new Error('Invalid query embedding');
+        embeddingObservation.successes++;
+        embeddingObservation.dimensions.push(vector.length);
+        return vector;
+      } catch (error) { embeddingObservation.failures++; throw error; }
+    },
+  };
+  return { embeddingProvider, embeddingObservation };
 }
 
 export interface EmbeddingCompleteness {

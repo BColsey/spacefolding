@@ -1,18 +1,11 @@
 /**
- * End-to-End A/B Benchmark Framework
- *
- * Simulates a real coding workflow to answer the product question:
- *   "Does using Spacefolding help an LLM produce better code?"
- *
- * For each realistic coding task, compares:
- *   BASELINE  — manually reading all relevant files (no retrieval)
- *   SPACEFOLD — using retrieve_context to find the right chunks
- *
- * Measures: file recall, token budget efficiency, precision, and savings.
+ * Compare focused retrieval to hybrid retrieval and whole-file baselines.
+ * This measures file selection and estimated content tokens. The separate
+ * editing pilot evaluates generated patches using executable tests.
  *
  * Usage:
  *   npx tsx benchmarks/e2e-benchmark.ts
- *   EMBEDDING_PROVIDER=deterministic npx tsx benchmarks/e2e-benchmark.ts
+ *   npx tsx benchmarks/e2e-benchmark.ts --corpus-snapshot benchmarks/fixtures/self-corpus.json
  */
 
 import { readFileSync } from 'node:fs';
@@ -23,10 +16,12 @@ import { RETRIEVAL_STRATEGIES } from '../src/types/index.js';
 import { errorMessage, isRecord, requireStringArrayField, requireStringField } from './dataset-loaders.js';
 import {
   buildBenchmarkReportManifest,
-  resolveEmbeddingManifest,
+  benchmarkEmbeddingStorageIdentity,
+  type BenchmarkEmbeddingManifest,
   type BenchmarkReportManifest,
 } from './manifest.js';
-import { projectRelativePath, walkBenchmarkSourceFiles } from './source-files.js';
+import { E2E_SETTINGS, freezeE2EInputs } from './e2e-inputs.js';
+import { measureEmbeddingCompleteness, observeEmbeddingProvider, readBenchmarkInput } from './input-identity.js';
 import { benchmarkSqlitePath, createBenchmarkSqliteArtifact } from './temp-artifacts.js';
 
 // ── Types ────────────────────────────────────────────────────────
@@ -86,6 +81,7 @@ export interface CliOptions {
   strategy: RetrievalStrategy;
   json: boolean;
   dataset?: string;
+  corpusSnapshot?: string;
 }
 
 interface SelectedVsCurrentDeltas {
@@ -268,10 +264,6 @@ const TASKS: E2ETask[] = [
 
 // ── Helpers ──────────────────────────────────────────────────────
 
-function walkDir(dir: string): string[] {
-  return walkBenchmarkSourceFiles(dir, { extensions: ['.ts'] });
-}
-
 /** Format savings percentage: positive = less tokens used (good) */
 function fmtSavings(v: number): string {
   return v >= 0 ? `${v.toFixed(0)}% saved` : `+${Math.abs(v).toFixed(0)}% more`;
@@ -299,12 +291,15 @@ export function parseE2EDatasetTasks(data: unknown, datasetPath: string): E2ETas
     throw new Error(`E2E dataset has no tasks: ${datasetPath}`);
   }
 
+  const ids = new Set<string>();
   return data.tasks.map((task, index) => {
     if (!isRecord(task)) {
       throw new Error(`E2E dataset task ${index + 1} must be an object: ${datasetPath}`);
     }
 
     const id = requireStringField('E2E', task, 'id', index, datasetPath);
+    if (ids.has(id)) throw new Error(`Duplicate E2E task ID ${id} in ${datasetPath}`);
+    ids.add(id);
     const intent = requireStringField('E2E', task, 'intent', index, datasetPath);
     const taskText = optionalStringField(task, 'task');
     const description = optionalStringField(task, 'description');
@@ -315,20 +310,24 @@ export function parseE2EDatasetTasks(data: unknown, datasetPath: string): E2ETas
       );
     }
 
+    const expectedFiles = requireStringArrayField('E2E', task, 'relevant_files', index, datasetPath);
+    if (!expectedFiles.length || expectedFiles.some(path => !path.trim()) || new Set(expectedFiles).size !== expectedFiles.length) {
+      throw new Error(`E2E task ${id} needs a non-empty list of distinct relevant_files in ${datasetPath}`);
+    }
     return {
       id,
       name: `${intent}: ${text.slice(0, 40)}`,
       description: text,
-      expectedFiles: requireStringArrayField('E2E', task, 'relevant_files', index, datasetPath),
+      expectedFiles,
       expectedChanges: `Complete the ${intent} task described above.`,
     };
   });
 }
 
-export function loadE2EDatasetTasks(datasetPath: string): E2ETask[] {
+export function loadE2EDatasetTasks(datasetPath: string, input?: Buffer): E2ETask[] {
   let raw: string;
   try {
-    raw = readFileSync(datasetPath, 'utf-8');
+    raw = input ? input.toString('utf8') : readFileSync(datasetPath, 'utf-8');
   } catch (error) {
     throw new Error(`Unable to read E2E dataset JSON at ${datasetPath}: ${errorMessage(error)}`);
   }
@@ -360,6 +359,8 @@ export function parseArgs(argv: string[]): CliOptions {
       options.json = true;
     } else if (arg === '--dataset') {
       options.dataset = readOptionValue(argv, i++, arg);
+    } else if (arg === '--corpus-snapshot') {
+      options.corpusSnapshot = readOptionValue(argv, i++, arg);
     } else {
       throw new Error(`Unknown argument: ${arg}`);
     }
@@ -497,14 +498,9 @@ async function runE2EBenchmark(options: CliOptions) {
     if (!options.json) console.log(...args);
   };
 
-  // Resolve task list: --dataset or hardcoded TASKS
-  let tasks: E2ETask[] = TASKS;
-  if (options.dataset) {
-    const datasetPath = options.dataset.startsWith('/')
-      ? options.dataset
-      : join(projectRoot, options.dataset);
-    tasks = loadE2EDatasetTasks(datasetPath);
-  }
+  const datasetPath = options.dataset ? resolve(projectRoot, options.dataset) : null;
+  const dataset = datasetPath ? readBenchmarkInput(datasetPath) : undefined;
+  const tasks = datasetPath ? loadE2EDatasetTasks(datasetPath, dataset?.bytes) : TASKS;
 
   log(`\n${'='.repeat(78)}`);
   log(`  END-TO-END A/B BENCHMARK`);
@@ -512,7 +508,68 @@ async function runE2EBenchmark(options: CliOptions) {
   log(`  Measures: file recall, token efficiency, precision`);
   log(`${'='.repeat(78)}\n`);
 
-  // ── Build pipeline ──────────────────────────────────────────────
+  const inputs = await freezeE2EInputs(projectRoot, options, tasks, dataset);
+  const measure = async () => {
+    const db = createBenchmarkSqliteArtifact('e2e-benchmark');
+    try {
+      const runtime = await createE2ERuntime(db.path, inputs.identity.indexing.embedding);
+      try {
+        const result = await compareE2E(options, tasks, inputs, runtime, log);
+        await inputs.assertUnchanged();
+        return result;
+      } finally { runtime.pipeline.close(); }
+    } finally {
+      db.cleanup();
+    }
+  };
+  const { comparisons, embeddingCompleteness, queryEmbeddings } = await measure().finally(inputs.cleanup);
+
+  const report = buildE2EReport({
+    strategy: options.strategy,
+    comparisons,
+    manifest: buildBenchmarkReportManifest({
+      generatedAt: new Date().toISOString(),
+      datasetPath: datasetPath ?? 'built-in-e2e-tasks',
+      datasetBytes: dataset?.bytes,
+      identity: inputs.identity,
+      embeddingCompleteness,
+      corpusPath: projectRoot,
+      corpusSnapshotPath: inputs.snapshotPath,
+      corpusCompression: null,
+      cli: {
+        strategy: options.strategy,
+        json: options.json,
+        dataset: options.dataset ?? null,
+        corpusSnapshot: options.corpusSnapshot ?? null,
+        ...E2E_SETTINGS,
+        queryEmbeddings,
+      },
+      embedding: inputs.identity.indexing.embedding,
+      cache: {
+        enabled: false,
+        dir: null,
+        key: null,
+        hit: null,
+      },
+    }),
+  });
+
+  if (options.json) {
+    process.stdout.write(JSON.stringify(report, null, 2) + '\n');
+  } else {
+    log(`\n${'='.repeat(78)}`);
+    log(`  E2E BENCHMARK COMPLETE`);
+    log(`  Focused retrieval success gate: ${report.successGate.focusedRetrievalPasses ? 'PASS' : 'FAIL'} ` +
+      `(recall>=${report.successGate.recallThreshold}, precision>=${report.successGate.precisionThreshold}, avg tokens<=${report.successGate.averageTokensCeiling})`);
+    log(`  Avg token delta vs current hybrid: ${report.summary.averageTokensVsCurrent >= 0 ? `${report.summary.averageTokensVsCurrent.toFixed(0)} fewer` : `${Math.abs(report.summary.averageTokensVsCurrent).toFixed(0)} more`} tokens`);
+    log(`  Avg recall delta vs current hybrid: ${report.summary.averageRecallVsCurrent.toFixed(3)}`);
+    log(`  Avg precision delta vs current hybrid: ${report.summary.averagePrecisionVsCurrent.toFixed(3)}`);
+    log(`  Tasks over full-codebase token count: ${report.summary.tasksReturningMoreThanCodebase.join(', ') || 'none'}`);
+    log(`${'='.repeat(78)}\n`);
+  }
+}
+
+async function createE2ERuntime(dbPath: string, embedding: BenchmarkEmbeddingManifest) {
 
   const { SQLiteRepository } = await import('../dist/storage/repository.js');
   const { estimateTokens } = await import(
@@ -536,53 +593,56 @@ async function runE2EBenchmark(options: CliOptions) {
     '../dist/pipeline/orchestrator.js'
   );
 
-  // Support EMBEDDING_PROVIDER=local for real ONNX embeddings
-  const embeddingProviderEnv = process.env.EMBEDDING_PROVIDER ?? 'deterministic';
-  const dbArtifact = createBenchmarkSqliteArtifact('e2e-benchmark');
-  const dbPath = dbArtifact.path;
-
-  let embeddingProvider;
-  if (embeddingProviderEnv === 'local') {
-    const { LocalEmbeddingProvider } = await import(
-      '../dist/providers/local-embedding.js'
-    );
-    const modelId = process.env.EMBEDDING_MODEL ?? 'Xenova/bge-small-en-v1.5';
-    log(`  Embedding provider: local (${modelId})`);
-    embeddingProvider = new LocalEmbeddingProvider(modelId);
+  let provider;
+  if (embedding.regime === 'local') {
+    const { LocalEmbeddingProvider } = await import('../dist/providers/local-embedding.js');
+    provider = new LocalEmbeddingProvider(embedding.modelId);
   } else {
-    log(`  Embedding provider: deterministic`);
-    embeddingProvider = new DeterministicEmbeddingProvider();
+    provider = new DeterministicEmbeddingProvider();
   }
-
+  const { embeddingProvider, embeddingObservation } = observeEmbeddingProvider(provider);
   const storage = new SQLiteRepository(dbPath);
-  const tokenEstimator = estimateTokens;
-  const pipeline = new PipelineOrchestrator(
-    storage,
-    new ContextScorer(DEFAULT_ROUTING_CONFIG, embeddingProvider),
-    new ContextRouter(DEFAULT_ROUTING_CONFIG),
-    new DeterministicCompressionProvider(),
-    new SimpleDependencyAnalyzer(),
-    new ContextIngester(tokenEstimator),
-    embeddingProvider
-  );
+  try {
+    const pipeline = new PipelineOrchestrator(
+      storage,
+      new ContextScorer(DEFAULT_ROUTING_CONFIG, embeddingProvider),
+      new ContextRouter(DEFAULT_ROUTING_CONFIG),
+      new DeterministicCompressionProvider(),
+      new SimpleDependencyAnalyzer(),
+      new ContextIngester(estimateTokens),
+      embeddingProvider,
+      embedding.regime === 'local' ? embedding.modelId : 'deterministic',
+    );
+    return { pipeline, storage, tokenEstimator: estimateTokens, embeddingObservation };
+  } catch (error) {
+    storage.close();
+    throw error;
+  }
+}
 
-  // ── Ingest source files ─────────────────────────────────────────
-
-  const srcDir = join(projectRoot, 'src');
-  const files = walkDir(srcDir);
-  log(`Ingesting ${files.length} source files...`);
-
-  // Build a map of relative path -> file content for baseline calculation
+async function compareE2E(
+  options: CliOptions, tasks: E2ETask[], inputs: Awaited<ReturnType<typeof freezeE2EInputs>>,
+  { pipeline, storage, tokenEstimator, embeddingObservation }: Awaited<ReturnType<typeof createE2ERuntime>>,
+  log: (...args: unknown[]) => void,
+) {
+  const embedding = inputs.identity.indexing.embedding;
+  log(`Ingesting ${inputs.sources.length} files with ${embedding.modelId}...`);
   const fileContents = new Map<string, string>();
-
-  for (const filePath of files) {
-    const content = readFileSync(filePath, 'utf-8');
-    const relativePath = projectRelativePath(projectRoot, filePath);
-    fileContents.set(relativePath, content);
-    await pipeline.ingest('file', content, undefined, relativePath, undefined);
+  for (const source of inputs.sources) {
+    const content = source.getContent();
+    fileContents.set(source.path, content);
+    await pipeline.ingest('file', content, undefined, source.path);
   }
 
   const allChunks = storage.getAllChunks();
+  if (new Set(allChunks.map(chunk => chunk.path)).size !== fileContents.size) {
+    throw new Error('The index lost files during ingestion. Check MAX_CHUNKS.');
+  }
+  const embeddingCompleteness = measureEmbeddingCompleteness(
+    allChunks, id => storage.getEmbedding(id), benchmarkEmbeddingStorageIdentity(embedding),
+  );
+  if (!embeddingCompleteness.complete) throw new Error('E2E requires complete, compatible embeddings for all source chunks.');
+  const beforeQueries = embeddingObservation.attempts;
   log(`Ingested ${allChunks.length} chunks\n`);
 
   // Compute total codebase tokens for baseline comparison using the same
@@ -597,7 +657,7 @@ async function runE2EBenchmark(options: CliOptions) {
 
   const comparisons: TaskComparison[] = [];
 
-  const TOKEN_BUDGET = 50_000; // Realistic budget for a coding task
+  const TOKEN_BUDGET = E2E_SETTINGS.maxTokens;
 
   for (const task of tasks) {
     log(
@@ -637,8 +697,8 @@ async function runE2EBenchmark(options: CliOptions) {
       TOKEN_BUDGET,
       {
         strategy: 'hybrid',
-        topK: 15,
-        maxHops: 2,
+        topK: E2E_SETTINGS.topK,
+        maxHops: E2E_SETTINGS.currentHops,
       }
     );
     const expectedSet = new Set(task.expectedFiles);
@@ -661,8 +721,8 @@ async function runE2EBenchmark(options: CliOptions) {
       TOKEN_BUDGET,
       {
         strategy: options.strategy,
-        topK: 15,
-        maxHops: 0,
+        topK: E2E_SETTINGS.topK,
+        maxHops: E2E_SETTINGS.selectedHops,
       }
     );
 
@@ -826,7 +886,7 @@ async function runE2EBenchmark(options: CliOptions) {
   log(`  ${avgRow}`);
   log(`\n  Note: "vs Codebase" shows token savings compared to reading all ${totalCodebaseFiles} files (${totalCodebaseTokens.toLocaleString()} tokens)`);
   log(`        Positive savings = Spacefold uses fewer tokens; "+X% more" = Spacefold uses more tokens`);
-  if (embeddingProviderEnv === 'local') {
+  if (embedding.regime === 'local') {
     log(`        Using real ONNX embeddings (${process.env.EMBEDDING_MODEL ?? 'Xenova/bge-small-en-v1.5'}).`);
   } else {
     log(`        With deterministic (hash-based) embeddings, results approximate random retrieval.`);
@@ -970,48 +1030,11 @@ async function runE2EBenchmark(options: CliOptions) {
     );
   }
 
-  // ── Cleanup ─────────────────────────────────────────────────────
-
-  pipeline.close();
-  dbArtifact.cleanup();
-
-  const report = buildE2EReport({
-    strategy: options.strategy,
-    comparisons,
-    manifest: buildBenchmarkReportManifest({
-      generatedAt: new Date().toISOString(),
-      datasetPath: options.dataset ?? 'built-in-e2e-tasks',
-      corpusPath: projectRoot,
-      corpusSnapshotPath: null,
-      corpusCompression: null,
-      cli: {
-        strategy: options.strategy,
-        json: options.json,
-        dataset: options.dataset ?? null,
-      },
-      embedding: resolveEmbeddingManifest('production'),
-      cache: {
-        enabled: false,
-        dir: null,
-        key: null,
-        hit: null,
-      },
-    }),
-  });
-
-  if (options.json) {
-    process.stdout.write(JSON.stringify(report, null, 2) + '\n');
-  } else {
-    log(`\n${'='.repeat(78)}`);
-    log(`  E2E BENCHMARK COMPLETE`);
-    log(`  Focused retrieval success gate: ${report.successGate.focusedRetrievalPasses ? 'PASS' : 'FAIL'} ` +
-      `(recall>=${report.successGate.recallThreshold}, precision>=${report.successGate.precisionThreshold}, avg tokens<=${report.successGate.averageTokensCeiling})`);
-    log(`  Avg token delta vs current hybrid: ${report.summary.averageTokensVsCurrent >= 0 ? `${report.summary.averageTokensVsCurrent.toFixed(0)} fewer` : `${Math.abs(report.summary.averageTokensVsCurrent).toFixed(0)} more`} tokens`);
-    log(`  Avg recall delta vs current hybrid: ${report.summary.averageRecallVsCurrent.toFixed(3)}`);
-    log(`  Avg precision delta vs current hybrid: ${report.summary.averagePrecisionVsCurrent.toFixed(3)}`);
-    log(`  Tasks over full-codebase token count: ${report.summary.tasksReturningMoreThanCodebase.join(', ') || 'none'}`);
-    log(`${'='.repeat(78)}\n`);
+  const queryEmbeddings = embeddingObservation.attempts - beforeQueries;
+  if (embeddingObservation.failures || embeddingObservation.dimensions.some(d => d !== embeddingCompleteness.dimensions)) {
+    throw new Error('Embedding failures or inconsistent dimensions during E2E measurement.');
   }
+  return { comparisons, embeddingCompleteness, queryEmbeddings };
 }
 
 function isMainModule(): boolean {

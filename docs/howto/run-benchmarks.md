@@ -397,6 +397,33 @@ npx tsx benchmarks/e2e-benchmark.ts \
 
 This measures expected-file recall, precision, returned tokens, and whether focused retrieval returns more context than the indexed codebase.
 
+### Replay the same E2E inputs
+
+The command above searches the current TypeScript sources. For a comparison
+across builds, use an identical snapshot and settings in both checkouts.
+
+```bash
+EMBEDDING_PROVIDER=deterministic SPACEFOLDING_DISABLE_AST_SUBPROCESS=1 \
+  npx tsx benchmarks/e2e-benchmark.ts --strategy structural \
+  --corpus-snapshot benchmarks/fixtures/self-corpus.json --json \
+  > /tmp/spacefolding-e2e-frozen.json
+```
+
+This indexes all 51 entries in the ranking fixture. Live and frozen results
+answer different questions. CI includes `e2e-frozen.json` with the live
+reports as a diagnostic. The existing acceptance checks still use the live
+E2E report. Neither run evaluates generated code.
+
+Compare the dataset, snapshot and corpus hashes in `manifest.identity`.
+Check the provider, runtime artifacts, embedding completeness and retrieval
+settings too. Separate implementation hashes identify the code that ran.
+The built-in task hash covers canonical task JSON. For `--dataset`, the
+hash covers the exact file bytes. The runner checks for changes during
+execution and rejects missing targets, duplicate paths, incomplete vectors
+and unsupported providers. Choose `deterministic` or `local` explicitly.
+An unknown runtime fingerprint limits reproducibility even when the task
+and corpus hashes match.
+
 ## Check Acceptance
 
 ```bash

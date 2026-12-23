@@ -16,7 +16,7 @@ import { join, dirname, isAbsolute, relative, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { Worker, isMainThread, parentPort, workerData } from 'node:worker_threads';
 import type { EmbeddingProvider, RerankerProvider, RetrievalStrategy } from '../src/types/index.js';
-import { errorMessage, isRecord, requireStringArrayField, requireStringField } from './dataset-loaders.js';
+import { errorMessage, isRecord, loadCorpusSnapshot, requireStringArrayField, requireStringField } from './dataset-loaders.js';
 import { projectRelativePath, walkBenchmarkSourceFiles } from './source-files.js';
 import {
   createCorpusCompressor,
@@ -41,7 +41,7 @@ import {
 } from './temp-artifacts.js';
 
 import {
-  benchmarkCacheKey, canonicalJson, freezeBenchmarkInputs, measureEmbeddingCompleteness,
+  benchmarkCacheKey, canonicalJson, freezeBenchmarkInputs, measureEmbeddingCompleteness, observeEmbeddingProvider,
   publishBenchmarkCache, readBenchmarkInput, readImplementationIdentity, type HashableCorpusSource,
 } from './input-identity.js';
 
@@ -272,10 +272,7 @@ export interface CliOptions {
   compressCorpus: CorpusCompressionConfig | null;
 }
 
-export interface CorpusSnapshotEntry {
-  path: string;
-  content: string;
-}
+export { loadCorpusSnapshot, type CorpusSnapshotEntry } from './dataset-loaders.js';
 
 const ALL_STRATEGIES = ['keyword', 'bm25', 'bm25body', 'path-match', 'fts', 'grep', 'vector', 'symbol-only', 'structural'];
 const RERANKER_BENCHMARK_STRATEGIES = [
@@ -499,39 +496,6 @@ export function loadBenchmarkDataset(datasetPath: string, input?: Buffer): Bench
     }
     throw error;
   }
-}
-
-/**
- * Load a frozen self-corpus snapshot ({ path, content }[] JSON). Paths are
- * repo-relative strings (e.g. "src/core/scorer.ts") that match dataset.json's
- * relevant_files. Used by the deterministic blocking gate so its reference corpus
- * is stable across repo growth (see benchmarks/freeze-self-corpus.ts).
- */
-export function loadCorpusSnapshot(snapshotPath: string, input?: Buffer): CorpusSnapshotEntry[] {
-  let raw: string;
-  try {
-    raw = input ? input.toString('utf-8') : readFileSync(snapshotPath, 'utf-8');
-  } catch (error) {
-    throw new Error(`Unable to read corpus snapshot JSON at ${snapshotPath}: ${errorMessage(error)}`);
-  }
-  let data: unknown;
-  try {
-    data = JSON.parse(raw);
-  } catch (error) {
-    throw new Error(`Malformed corpus snapshot JSON at ${snapshotPath}: ${errorMessage(error)}`);
-  }
-  const files = isRecord(data) && Array.isArray((data as { files?: unknown }).files)
-    ? (data as { files: unknown[] }).files
-    : data;
-  if (!Array.isArray(files)) {
-    throw new Error(`Corpus snapshot must be an array (or { files: [...] }): ${snapshotPath}`);
-  }
-  return files.map((entry, index) => {
-    if (!isRecord(entry) || typeof entry.path !== 'string' || typeof entry.content !== 'string') {
-      throw new Error(`Corpus snapshot entry ${index} must be { path: string, content: string }: ${snapshotPath}`);
-    }
-    return { path: entry.path, content: entry.content };
-  });
 }
 
 export function parseArgs(argv: string[], benchDir: string): CliOptions {
@@ -1911,22 +1875,7 @@ async function createEvaluationRuntime(dbPath: string): Promise<BenchmarkRuntime
   const storage = new SQLiteRepository(dbPath);
   const tokenEstimator = estimateTokens;
   const provider = await createBenchmarkEmbeddingProvider();
-  const embeddingObservation = { attempts: 0, successes: 0, failures: 0, dimensions: [] as number[] };
-  const embeddingProvider: EmbeddingProvider = {
-    quality: provider.quality,
-    close: () => provider.close?.(),
-    embedBatch: texts => provider.embedBatch(texts),
-    embed: async text => {
-      embeddingObservation.attempts++;
-      try {
-        const vector = await provider.embed(text);
-        if (vector.length === 0 || !vector.every(Number.isFinite)) throw new Error('Invalid query embedding');
-        embeddingObservation.successes++;
-        embeddingObservation.dimensions.push(vector.length);
-        return vector;
-      } catch (error) { embeddingObservation.failures++; throw error; }
-    },
-  };
+  const { embeddingObservation, embeddingProvider } = observeEmbeddingProvider(provider);
   const requestedEmbedding = resolveEmbeddingManifest('benchmark');
   const embeddingModel = requestedEmbedding.regime === 'deterministic' ? 'deterministic' : requestedEmbedding.modelId;
   const compressionProvider = new DeterministicCompressionProvider();

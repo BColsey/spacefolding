@@ -138,6 +138,14 @@ describe('E2E benchmark report', () => {
     }]);
   });
 
+  it('rejects repeated tasks and ambiguous recall denominators', () => {
+    const task = { id: 'A', intent: 'debug', task: 'find file', relevant_files: ['a.ts'] };
+    expect(() => parseE2EDatasetTasks({ tasks: [task, task] }, 'sample.json')).toThrow(/Duplicate E2E task/);
+    for (const relevant_files of [[], [' '], ['a.ts', 'a.ts']]) {
+      expect(() => parseE2EDatasetTasks({ tasks: [{ ...task, relevant_files }] }, 'sample.json')).toThrow(/distinct relevant_files/);
+    }
+  });
+
   it('rejects empty comparison sets instead of emitting misleading averages', () => {
     expect(() =>
       buildE2EReport({
