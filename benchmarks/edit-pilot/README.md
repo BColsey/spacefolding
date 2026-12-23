@@ -246,3 +246,58 @@ control="$(node_modules/.bin/tsx benchmarks/edit-pilot/location-control.ts prepa
 node_modules/.bin/tsx benchmarks/edit-pilot/location-control.ts score \
   "$control" "$(cat "$work/image")" > "$control/score.json"
 ```
+
+## Can the editor point to lines instead of quoting them?
+
+[Fit, Not Format](https://www.preprints.org/manuscript/202610.1889) reports
+that line ranges can reduce copying and introduce wrong-line edits.
+The [Hashline experiment](https://stencil.so/blog/the-harness-problem)
+also tests referencing code shown to the model. We test one local design
+with visible line numbers and exact source verification. We fixed it before
+reading the model's answers. This is an exploratory comparison on the
+same calibration set, separate from the original trial.
+
+[Number](line-edits.ts) each source line in display order, starting at one
+per prompt. Keep the original path, text and order, including gaps. Give
+the model the same task with new instructions and a [new output grammar](infer_lines.py).
+For example, `{"edits":[{"from":4,"to":5,"lines":["  return x;"]}]}`
+replaces two complete lines with one. An empty array of lines deletes the
+range. Preserve line endings. Refuse to cross an item boundary or gap.
+
+Compile each range to a literal replacement. To resolve repeated lines,
+try up to three unchanged lines from the same visible block on each side.
+Require a unique match in the original file and reject conflicting
+locations, partial lines and overlaps. Do not correct the model's line
+numbers. The existing [literal parser](edits.ts) and isolated tests judge
+the compiled edit. A valid match can still be the wrong line for the task.
+
+Compare three pairs of 21 tasks, using text, structural and known-location
+context separately. A different prompt and grammar, the visible numbering
+and the restriction to visible lines change together. Keep the original
+model, budgets, timeout and single attempt. Sort by the same seed rule
+using `lines-` before each condition name. Retain failures and missing
+usage. Report applicability, test passes, paired gains and losses against
+the corresponding literal run, unrelated files, token use and runtime.
+Only the known-location condition receives privileged selection.
+
+The 63 requests have SHA-256
+`a00dc0ef01c496d22d3ec753e00a262ace71cfbbaaeb7b9d885238b62ad615c8`.
+All inputs fit, from 1,342 to 1,745 tokens. The [scorer](line-control.ts)
+checks the original inputs, numbered requests, both adapter hashes and all
+105 controls. This comparison pins the earlier judge used by both literal
+runs. Rebuild it from the recorded commit, keeping its lockfile separate
+from the current package. Use the full clone and variables above.
+
+```bash
+prior=325dcd6d6b2650af4c30d4ec707406283cb863ee
+git -c tar.umask=0022 archive "$prior" package.json package-lock.json \
+  benchmarks/edit-pilot/Dockerfile benchmarks/edit-pilot/judge.ts benchmarks/task-success |
+  docker build --iidfile "$work/line-image" -f benchmarks/edit-pilot/Dockerfile -
+lines="$(node_modules/.bin/tsx benchmarks/edit-pilot/line-control.ts prepare "$run")"
+"$python" -IB benchmarks/edit-pilot/infer_lines.py --count-only "$work/$model" \
+  < "$lines/requests.jsonl" > "$lines/counts.jsonl"
+"$python" -IB benchmarks/edit-pilot/infer_lines.py "$work/$model" \
+  < "$lines/requests.jsonl" > "$lines/answers.jsonl"
+node_modules/.bin/tsx benchmarks/edit-pilot/line-control.ts score \
+  "$run" "$lines" "$(cat "$work/line-image")" > "$lines/score.json"
+```

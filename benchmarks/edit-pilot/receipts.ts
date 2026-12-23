@@ -1,8 +1,9 @@
 import assert from 'node:assert/strict';
+import type { lineInputs } from './line-control.js';
 import type { locationInputs } from './locations.js';
 import type { materialize } from './prepare.js';
 
-type Experiment = Awaited<ReturnType<typeof materialize>> | ReturnType<typeof locationInputs>;
+type Experiment = Awaited<ReturnType<typeof materialize>> | ReturnType<typeof locationInputs> | ReturnType<typeof lineInputs>;
 type Completion = {
   index: number;
   request: string;
