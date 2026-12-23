@@ -322,6 +322,40 @@ describe('deterministic structural reads', () => {
     expect(await a.search('WriteRecord')).toHaveLength(0);
   });
 
+  it('retains short parts and the first winning reason after an unrelated query', async () => {
+    const { reader, chunk, search } = fixture();
+    const send = makeSymbol(chunk, 'Send_Db');
+    reader.storeCodeStructure(chunk.id, [
+      { ...send, signature: 'Send_Db(queue: Envelope)' },
+    ], ['GetTruckSlot', 'LoadTruck', 'GetTruckSlot2', 'GetShelf', 'shelf'].map(name => makeReference(chunk, name)));
+    expect(await search('absent')).toHaveLength(0);
+    for (const [query, reason] of [
+      ['db', 'sparse symbol token: Send_Db'],
+      ['queue', 'sparse signature token: Send_Db'],
+      ['truck', 'sparse reference token: GetTruckSlot'],
+      ['shelf', 'sparse reference exact: shelf'],
+      ['ruck', 'sparse reference partial: GetTruckSlot'],
+    ]) {
+      expect((await search(query))[0].reasons).toContain(reason);
+    }
+  });
+
+  it('keeps a path token ahead of an equally weighted reference on repeated paths', async () => {
+    const { reader, search } = fixture();
+    for (const [id, path] of [['left', 'src/truck/view.ts'], ['middle', 'src/train/view.ts'], ['right', 'src/truck/view.ts']]) {
+      const chunk = makeChunk(id, path, 1);
+      reader.storeChunk(chunk);
+      reader.storeCodeStructure(id, [], [makeReference(chunk, 'truck')]);
+    }
+    const results = await search('truck');
+    expect(results.map(r => r.chunkId)).toEqual(['left', 'right', 'middle']);
+    for (const hit of results.slice(0, 2)) {
+      expect(hit.reasons).toContain('sparse path token: truck');
+      expect(hit.reasons).not.toContain('sparse reference exact: truck');
+    }
+    expect(results[2].reasons).toContain('sparse reference exact: truck');
+  });
+
   it('scores over-limit metadata without retaining it for the next request', async () => {
     const { chunk, refs, search } = fixture();
     refs.mockReturnValue(new Map([[chunk.id, Array(100_000).fill('RemoteCall')]]));

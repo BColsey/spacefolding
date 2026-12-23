@@ -374,24 +374,21 @@ export class HybridRetriever {
     const fieldWarnings: string[] = [];
     const fields = prepareSparseFields(this.storage, fieldWarnings, revision);
     const sparseTerms = buildSparseStructuralTerms(structuralQuery, fields.stems);
-    const pathIntentTerms = buildPathIntentTerms(sparseTerms);
+    const pathIntentTerms = buildPathIntentTerms(structuralQuery, sparseTerms);
     const shouldScoreSparseFields = sparseTerms.length > 0 || strongIdentifiers.size > 0;
     const visitChunks = shouldScoreSparseFields
       || structuralQuery.tokens.length > 0 || structuralQuery.identifierParts.length > 0;
-    const pathScores = new Map<string, ReturnType<typeof scorePathIntent>>();
+    let pathIntent: ReturnType<typeof scorePathIntent> | undefined;
     const sparseHits: { chunkId: string; score: number; reasons: string[] }[] = [];
 
     const visit = (chunk: SearchChunk, lower?: string) => {
       if (chunk.metadata?.split) return;
-      const sparseScore = shouldScoreSparseFields ? scoreSparseStructuralFields(
-        chunk, sparseTerms, fields.forChunk(chunk.id), strongIdentifiers, strongIdentifierCases, lower
-      ) : { score: 0, reasons: [] };
+      // Adjacent parts of a split file share path tokens and intent.
       const path = chunk.path ?? '';
-      let pathIntent = pathScores.get(path);
-      if (!pathIntent) {
-        pathIntent = scorePathIntent(chunk, structuralQuery, pathIntentTerms);
-        pathScores.set(path, pathIntent);
-      }
+      if (pathIntent?.path !== path) pathIntent = scorePathIntent(path, pathIntentTerms);
+      const sparseScore = shouldScoreSparseFields ? scoreSparseStructuralFields(
+        chunk.text, sparseTerms, fields.forChunk(chunk.id), pathIntent, strongIdentifiers, strongIdentifierCases, lower
+      ) : { score: 0, reasons: [] };
       const score = sparseScore.score + pathIntent.score;
       if (score > 0) {
         sparseHits.push({ chunkId: chunk.id, score, reasons: [...pathIntent.reasons, ...sparseScore.reasons] });
@@ -1048,7 +1045,11 @@ function buildCorpusStemIndex(symbols: SearchSymbol[]): Map<string, Set<string>>
     }
     set.add(term);
   };
+  // A duplicate contributes the same terms in the same order.
+  const seen = new Set<string>();
   for (const symbol of symbols) {
+    if (seen.has(symbol.name)) continue;
+    seen.add(symbol.name);
     addVocab(symbol.name);
     for (const part of splitIdentifier(symbol.name)) addVocab(part);
   }
@@ -1107,10 +1108,17 @@ function buildSparseStructuralTerms(
     .slice(0, 40);
 }
 
-function buildPathIntentTerms(sparseTerms: SparseStructuralTerm[]): string[] {
-  return [...new Set(sparseTerms
-    .filter((term) => term.weight >= 0.8 && term.origin === 'identifier')
-    .map((term) => term.term)
+function buildPathIntentTerms(structuralQuery: StructuralQuery, sparseTerms: SparseStructuralTerm[]): string[] {
+  const expandedTerms = sparseTerms
+    .filter(term => term.weight >= 0.8 && term.origin === 'identifier')
+    .map(term => term.term);
+  return [...new Set([
+    ...structuralQuery.tokens,
+    ...structuralQuery.identifierParts,
+    ...structuralQuery.identifiers.flatMap(splitIdentifier),
+    ...expandedTerms,
+  ]
+    .map(normalizeSymbolName)
     .filter((term) => term.length > 2 && !PATH_INTENT_STOP_WORDS.has(term)))];
 }
 
@@ -1133,10 +1141,27 @@ function stemSparseTerm(value: string): string {
   return stem.length >= 4 ? stem : term;
 }
 
-interface ReferenceField {
-  target: string;
+interface IdentifierField {
   normalized: string;
-  parts: Set<string>;
+  parts?: Set<string>;
+}
+
+interface ReferenceField extends IdentifierField {
+  target: string;
+}
+
+interface SymbolField extends IdentifierField {
+  name: string;
+  kind: SearchSymbol['kind'];
+  signature: string;
+  exported: boolean;
+}
+
+// Splitting adds boundaries and removes separators. Each normalized token
+// occurs in the normalized name, so only substring hits need the token set.
+function hasIdentifierPart(field: IdentifierField, name: string, value: string): boolean {
+  field.parts ??= new Set(splitIdentifier(name).map(normalizeSymbolName));
+  return field.parts.has(value);
 }
 
 function prepareReferences(targets: string[], cache: Map<string, ReferenceField>): ReferenceField[] {
@@ -1146,7 +1171,7 @@ function prepareReferences(targets: string[], cache: Map<string, ReferenceField>
   for (const target of targets) {
     let field = cache.get(target);
     if (!field) {
-      field = { target, normalized: normalizeSymbolName(target), parts: new Set(splitIdentifier(target).map(normalizeSymbolName)) };
+      field = { target, normalized: normalizeSymbolName(target) };
       cache.set(target, field);
     }
     fields.add(field);
@@ -1154,18 +1179,17 @@ function prepareReferences(targets: string[], cache: Map<string, ReferenceField>
   return [...fields];
 }
 
-function prepareSymbols(symbols: SearchSymbol[]) {
+function prepareSymbols(symbols: SearchSymbol[]): SymbolField[] {
   return symbols.map(symbol => ({
     name: symbol.name,
     normalized: normalizeSymbolName(symbol.name),
     kind: symbol.kind,
-    parts: new Set(splitIdentifier(symbol.name).map(normalizeSymbolName)),
     signature: normalizeSymbolName(symbol.signature ?? ''),
     exported: symbol.isExported,
   }));
 }
 
-type SparseFields = { symbolFields: ReturnType<typeof prepareSymbols>; referenceFields: ReferenceField[] };
+type SparseFields = { symbolFields: SymbolField[]; referenceFields: ReferenceField[] };
 // Count both objects and string lengths so a few large signatures cannot
 // bypass the limit. These bound what survives a query, not what can be scored.
 const SPARSE_CACHE_MAX_ENTRIES = 100_000;
@@ -1213,32 +1237,20 @@ function prepareSparseFields(storage: SQLiteRepository, warnings: string[], revi
 type SearchChunk = Pick<ContextChunk, 'id' | 'path' | 'text' | 'metadata'>;
 
 function scoreSparseStructuralFields(
-  chunk: SearchChunk,
+  text: string,
   terms: SparseStructuralTerm[],
-  { symbolFields, referenceFields }: SparseFields,
-  strongIdentifiers: Set<string> = new Set(),
-  strongIdentifierCases: Set<string> = new Set(),
+  fields: SparseFields,
+  path: ReturnType<typeof scorePathIntent>,
+  strongIdentifiers: Set<string>,
+  strongIdentifierCases: Set<string>,
   lower?: string
 ): { score: number; reasons: string[] } {
-  const path = chunk.path ?? '';
-  const normalizedPath = normalizeSymbolName(path);
-  const pathParts = new Set(tokenizeStructuralField(path));
-  const basename = path.split('/').pop() ?? path;
-  const basenameStem = basename.replace(/\.[^.]+$/, '');
-  const basenameNormalized = normalizeSymbolName(basenameStem);
-  const basenameParts = new Set(tokenizeStructuralField(basenameStem));
-
+  const { basenameNormalized, basenameParts, basenameStem } = path;
+  const { symbolFields, referenceFields } = fields;
   let score = 0;
   const reasons: string[] = [];
   for (const term of terms) {
-    const field = scoreSparseTerm(term, {
-      normalizedPath,
-      pathParts,
-      basenameNormalized,
-      basenameParts,
-      symbolFields,
-      referenceFields,
-    });
+    const field = scoreSparseTerm(term, fields, path);
     if (field.score <= 0) continue;
     const capMultiplier = field.reason.startsWith('sparse contract exact')
       ? 3.2
@@ -1280,7 +1292,7 @@ function scoreSparseStructuralFields(
     if (reasons.length < 5) reasons.push(`sparse exact identifier path: ${basenameStem}`);
   }
 
-  const strongTextMatch = scoreStrongIdentifierText(chunk.text, strongIdentifiers, lower);
+  const strongTextMatch = scoreStrongIdentifierText(text, strongIdentifiers, lower);
   if (strongTextMatch.score > 0) {
     score += strongTextMatch.score;
     for (const reason of strongTextMatch.reasons) {
@@ -1352,25 +1364,13 @@ function escapeRegExp(value: string): string {
   return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }
 
-function scorePathIntent(
-  chunk: SearchChunk,
-  structuralQuery: StructuralQuery,
-  expandedTerms: string[] = []
-): { score: number; reasons: string[] } {
-  const path = chunk.path ?? '';
-  if (!path) return { score: 0, reasons: [] };
-
+function scorePathIntent(path: string, terms: string[]) {
+  const normalizedPath = normalizeSymbolName(path);
   const pathParts = new Set(tokenizeStructuralField(path));
   const basename = path.split('/').pop() ?? path;
-  const basenameParts = new Set(tokenizeStructuralField(basename.replace(/\.[^.]+$/, '')));
-  const terms = [...new Set([
-    ...structuralQuery.tokens,
-    ...structuralQuery.identifierParts,
-    ...structuralQuery.identifiers.flatMap(splitIdentifier),
-    ...expandedTerms,
-  ]
-    .map(normalizeSymbolName)
-    .filter((term) => term.length > 2 && !PATH_INTENT_STOP_WORDS.has(term)))];
+  const basenameStem = basename.replace(/\.[^.]+$/, '');
+  const basenameNormalized = normalizeSymbolName(basenameStem);
+  const basenameParts = new Set(tokenizeStructuralField(basenameStem));
 
   let score = 0;
   const reasons: string[] = [];
@@ -1384,17 +1384,16 @@ function scorePathIntent(
     }
   }
 
-  return { score: Math.min(12, score), reasons };
+  return {
+    path, normalizedPath, pathParts, basenameNormalized, basenameParts, basenameStem,
+    score: Math.min(12, score), reasons,
+  };
 }
 
 function scoreSparseTerm(
   term: SparseStructuralTerm,
-  fields: SparseFields & {
-    normalizedPath: string;
-    pathParts: Set<string>;
-    basenameNormalized: string;
-    basenameParts: Set<string>;
-  }
+  fields: SparseFields,
+  path: ReturnType<typeof scorePathIntent>
 ): { score: number; reason: string } {
   const value = term.term;
   const weight = term.weight;
@@ -1408,14 +1407,14 @@ function scoreSparseTerm(
     }
   };
 
-  if (fields.basenameNormalized === value) consider(1.05 * weight, `sparse path exact: ${value}`);
-  if (fields.basenameParts.has(value)) consider(0.8 * weight, `sparse filename token: ${value}`);
-  if (fields.pathParts.has(value)) consider(0.42 * weight, `sparse path token: ${value}`);
-  if (fields.basenameNormalized === 'index') {
-    const matchingSegment = [...fields.pathParts].find((part) => part !== 'index' && isSingularPluralMatch(value, part));
+  if (path.basenameNormalized === value) consider(1.05 * weight, `sparse path exact: ${value}`);
+  if (path.basenameParts.has(value)) consider(0.8 * weight, `sparse filename token: ${value}`);
+  if (path.pathParts.has(value)) consider(0.42 * weight, `sparse path token: ${value}`);
+  if (path.basenameNormalized === 'index') {
+    const matchingSegment = [...path.pathParts].find((part) => part !== 'index' && isSingularPluralMatch(value, part));
     if (matchingSegment) consider(1.1 * weight, `sparse module index segment: ${matchingSegment}`);
   }
-  if (value.length >= 4 && fields.normalizedPath.includes(value)) consider(0.18 * weight, `sparse path partial: ${value}`);
+  if (value.length >= 4 && path.normalizedPath.includes(value)) consider(0.18 * weight, `sparse path partial: ${value}`);
 
   for (const symbol of fields.symbolFields) {
     const exported = symbol.exported ? 1.1 : 1;
@@ -1423,16 +1422,33 @@ function scoreSparseTerm(
     if (symbol.normalized === value) {
       const reason = contract > 1 ? `sparse contract exact: ${symbol.name}` : `sparse symbol exact: ${symbol.name}`;
       consider((contract > 1 ? 1.5 : 1.2) * weight * exported * contract, reason);
+      continue;
     }
-    if (symbol.parts.has(value)) consider(0.62 * weight * exported, `sparse symbol token: ${symbol.name}`);
-    if (value.length >= 4 && symbol.normalized.includes(value)) consider(0.38 * weight * exported, `sparse symbol partial: ${symbol.name}`);
+    if (symbol.normalized.includes(value)) {
+      if (hasIdentifierPart(symbol, symbol.name, value)) {
+        consider(0.62 * weight * exported, `sparse symbol token: ${symbol.name}`);
+      } else if (value.length >= 4) {
+        consider(0.38 * weight * exported, `sparse symbol partial: ${symbol.name}`);
+      }
+    }
     if (value.length >= 4 && symbol.signature.includes(value)) consider(0.22 * weight * exported, `sparse signature token: ${symbol.name}`);
   }
 
-  for (const reference of fields.referenceFields) {
-    if (reference.normalized === value) consider(0.42 * weight, `sparse reference exact: ${reference.target}`);
-    if (reference.parts.has(value)) consider(0.24 * weight, `sparse reference token: ${reference.target}`);
-    if (value.length >= 4 && reference.normalized.includes(value)) consider(0.16 * weight, `sparse reference partial: ${reference.target}`);
+  // Exact reference hits are the upper bound. Earlier reasons win ties.
+  const exactReference = 0.42 * weight;
+  if (bestScore < exactReference) {
+    for (const reference of fields.referenceFields) {
+      if (reference.normalized === value) {
+        consider(exactReference, `sparse reference exact: ${reference.target}`);
+        break;
+      }
+      if (!reference.normalized.includes(value)) continue;
+      if (hasIdentifierPart(reference, reference.target, value)) {
+        consider(0.24 * weight, `sparse reference token: ${reference.target}`);
+      } else if (value.length >= 4) {
+        consider(0.16 * weight, `sparse reference partial: ${reference.target}`);
+      }
+    }
   }
 
   return { score: bestScore, reason: bestReason };
