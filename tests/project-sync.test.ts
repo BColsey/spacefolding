@@ -36,6 +36,42 @@ function fixture() {
 afterEach(() => { for (const {root,pipeline} of fixtures.splice(0)) { pipeline.close(); rmSync(root,{recursive:true,force:true}); } });
 
 describe('file publication across writers', () => {
+  it('keeps the previous instruction file when a later section fails to parse', async () => {
+    const { project, pipeline, storage, ingester } = fixture();
+    const sync = (text: string) => pipeline.reingestFile('AGENTS.md', text, undefined, undefined, project);
+    await sync('# Security\nNever expose secrets.\n# Build\nRun the original tests.');
+    const before = storage.getAllChunks();
+    const parse = ingester.ingestFileAsync.bind(ingester);
+    vi.spyOn(ingester, 'ingestFileAsync').mockImplementationOnce(parse)
+      .mockRejectedValueOnce(new Error('section failed'));
+    await expect(sync('# Setup\nInstall tools.\n# Build\nRun changed tests.')).rejects.toThrow('section failed');
+    expect(storage.getAllChunks()).toEqual(before);
+    expect(storage.searchByText('install')).toEqual([]);
+  });
+
+  it('deduplicates repeated headings and restores missing children without losing surviving section IDs', async () => {
+    const { project, pipeline, storage } = fixture();
+    const section = '# Security\n' + 'Never expose a password in a log.\n'.repeat(1100);
+    const other = '# Build\nRun the tests.';
+    const sync = (rest: string) => pipeline.reingestFile('AGENTS.md',
+      [section, section, rest].join('\n'), undefined, undefined, project);
+    await sync(other);
+    const records = storage.getAllChunks();
+    expect(records.filter(c => !c.parentId)).toHaveLength(2);
+    const parent = records.find(c => c.metadata.split)!;
+    const [lost, saved] = storage.splitChildren(parent);
+    storage.deleteChunk(lost.id);
+    const repaired = await sync(other);
+    expect(repaired.createdChunks).toBe(1);
+    expect(repaired.chunks).toContain(parent.id);
+    expect(repaired.chunks).toContain(saved.id);
+    const children = storage.splitChildren(parent);
+    expect(children).toHaveLength(Number(parent.metadata.childCount));
+    expect(children.every(c => c.metadata.instructionCategory === 'security')).toBe(true);
+    expect(storage.getDependencies(parent.id)).toHaveLength(children.length);
+    expect((await sync(other)).changed).toBe(false);
+  });
+
   it.each(['short note', 'a full paragraph.\n'.repeat(2400)])('leaves an unchanged text file read-only (%#)', async text => {
     const { root, pipeline } = fixture();
     const before = await pipeline.reingestFile('notes.txt', text);

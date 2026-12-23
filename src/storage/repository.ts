@@ -113,8 +113,9 @@ export class SQLiteRepository {
         this.storeChunk(chunk);
       }
       for (const parent of next) {
-        if (!parent.metadata.split || previous.has(parent.id)) continue;
+        if (!parent.metadata.split) continue;
         for (const id of parent.childrenIds) {
+          if (previous.has(parent.id) && previous.has(id)) continue;
           this.storeDependency({ fromId: parent.id, toId: id, type: 'contains', weight: 1 });
         }
       }

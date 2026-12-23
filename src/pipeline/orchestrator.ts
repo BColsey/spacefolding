@@ -294,33 +294,8 @@ export class PipelineOrchestrator {
         ? await this.ingester.ingestFileAsync(normalizedPath, text, resolvedLanguage, type as ChunkType | undefined)
         : await this.ingester.ingestTextAsync(source, text, type as ContextChunk['type']);
 
-    const chunk = result.primary;
-    if (projectRoot !== undefined) {
-      chunk.metadata.projectRoot = projectRoot;
-      for (const child of result.split?.children ?? []) child.metadata.projectRoot = projectRoot;
-    } else if (normalizedPath !== undefined) {
-      chunk.metadata.fileSnapshot = true;
-      for (const child of result.split?.children ?? []) child.metadata.fileSnapshot = true;
-    }
-    chunk.metadata.contentHash = contentHash;
-
-    const children = result.split?.children ?? [];
-    if (existing) {
-      // Restore the same logical snapshot. Other snapshots of this path and
-      // graph edges to surviving children must retain their identities.
-      chunk.id = existing.parent.id;
-      chunk.timestamp = existing.parent.timestamp;
-      const prior = new Map(existing.children.map(c => [c.metadata.splitIndex, c]));
-      for (const child of children) {
-        child.parentId = chunk.id;
-        const saved = prior.get(child.metadata.splitIndex);
-        if (saved && saved.text === child.text) {
-          child.id = saved.id;
-          child.timestamp = saved.timestamp;
-        }
-      }
-      chunk.childrenIds = children.map(c => c.id);
-    }
+    const owner = projectRoot !== undefined ? { projectRoot } : normalizedPath !== undefined ? { fileSnapshot: true } : {};
+    const { parent: chunk, children } = this.prepareSnapshot(result, contentHash, owner, existing);
 
     const concurrent = this.storage.storeSnapshotTree(chunk, children, existing ?? undefined);
     if (concurrent) {
@@ -381,7 +356,7 @@ export class PipelineOrchestrator {
       ...(contextKind ? { projectContext: true, projectContextKind: contextKind } : {}),
     };
     if (contextKind === 'agent-instruction') {
-      return this.syncInstructions(normalizedPath, text, projectRoot!, existingPathChunks, metadata);
+      return this.syncInstructions(normalizedPath, text, projectRoot!, existingPathChunks, metadata, maxChunks);
     }
     type ??= contextKind ? 'reference' : undefined;
     const current = existingPathChunks.find(chunk => !chunk.parentId && this.chunkContentHash(chunk) === fullContentHash
@@ -499,19 +474,39 @@ export class PipelineOrchestrator {
 
   private async syncInstructions(
     path: string, text: string, projectRoot: string, before: ContextChunk[], metadata: Record<string, unknown>,
+    maxChunks: number
   ): Promise<FileReingestResult> {
-    const kept = new Set<string>();
+    // Stage every heading before publishing. A partial file could otherwise
+    // leave obsolete instructions mixed with the beginning of a new version.
+    const seen = new Set<string>();
+    const next: ContextChunk[] = [];
     for (const section of segmentAgentInstructions(text)) {
-      const chunk = await this.ingest('file', section.text, section.type, path, undefined, projectRoot);
-      this.annotateChunkTree(chunk, { ...metadata, instructionCategory: section.category });
-      kept.add(chunk.id);
-      for (const id of chunk.childrenIds) kept.add(id);
+      if (seen.has(section.text)) continue;
+      seen.add(section.text);
+      const hash = this.contentHash(section.text);
+      const existing = this.storage.findSnapshot(hash, path, projectRoot);
+      const { parent, children } = existing?.complete ? existing : this.prepareSnapshot(
+        await this.ingester.ingestFileAsync(path, section.text, undefined, section.type), hash, metadata, existing
+      );
+      parent.childrenIds = children.map(c => c.id);
+      for (const chunk of [parent, ...children]) {
+        chunk.metadata = { ...chunk.metadata, ...metadata, instructionCategory: section.category };
+        next.push(chunk);
+      }
     }
     const old = new Set(before.map(chunk => chunk.id));
-    const deletedChunks = this.deleteChunks(before.filter(chunk => !kept.has(chunk.id)).map(chunk => chunk.id));
-    const createdChunks = [...kept].filter(id => !old.has(id)).length;
-    return { path, changed: createdChunks + deletedChunks > 0, chunks: [...kept],
-      reusedChunks: kept.size - createdChunks, createdChunks, deletedChunks, totalChunks: kept.size };
+    const deletedChunks = this.storage.replaceFileChunks(path, projectRoot, before, next);
+    let createdChunks = 0;
+    for (const chunk of next) {
+      if (!old.has(chunk.id)) createdChunks++;
+      if (old.has(chunk.id) || chunk.metadata.split) await this.storeChunkStructure(chunk);
+      else await this.indexStoredChunk(chunk);
+    }
+    if (createdChunks) this.storage.evictUnlinkedChunks(maxChunks, next[0].id);
+    return {
+      path, changed: createdChunks + deletedChunks > 0, chunks: next.map(chunk => chunk.id),
+      reusedChunks: next.length - createdChunks, createdChunks, deletedChunks, totalChunks: next.length,
+    };
   }
 
   /** Synchronize a project. Legacy adoption explicitly asserts ownership of unscoped relative file chunks. */
@@ -774,18 +769,31 @@ export class PipelineOrchestrator {
     return typeof hash === 'string' ? hash : null;
   }
 
-  private annotateChunkTree(chunk: ContextChunk, metadata: Record<string, unknown>): void {
-    // ingest returns the snapshot's own children. A graph edge alone does
-    // not make another chunk part of an instruction file.
-    const annotate = (chunkId: string) => {
-      const stored = this.storage.getChunk(chunkId);
-      if (!stored) return;
-      stored.metadata = { ...stored.metadata, ...metadata };
-      this.storage.storeChunk(stored);
-    };
-
-    annotate(chunk.id);
-    for (const childId of chunk.childrenIds) annotate(childId);
+  private prepareSnapshot(
+    result: IngestResult, contentHash: string, metadata: Record<string, unknown>,
+    existing: { parent: ContextChunk; children: ContextChunk[] } | null
+  ) {
+    const chunk = result.primary;
+    const children = result.split?.children ?? [];
+    chunk.metadata = { ...chunk.metadata, ...metadata, contentHash };
+    for (const child of children) child.metadata = { ...child.metadata, ...metadata };
+    if (existing) {
+      // Restore the same logical snapshot. Other snapshots of this path and
+      // graph edges to surviving children must retain their identities.
+      chunk.id = existing.parent.id;
+      chunk.timestamp = existing.parent.timestamp;
+      const prior = new Map(existing.children.map(c => [c.metadata.splitIndex, c]));
+      for (const child of children) {
+        child.parentId = chunk.id;
+        const saved = prior.get(child.metadata.splitIndex);
+        if (saved && saved.text === child.text) {
+          child.id = saved.id;
+          child.timestamp = saved.timestamp;
+        }
+      }
+      chunk.childrenIds = children.map(c => c.id);
+    }
+    return { parent: chunk, children };
   }
 
   private hydrateChildIds(chunks: ContextChunk[]): ContextChunk[] {

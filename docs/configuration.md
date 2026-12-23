@@ -92,6 +92,12 @@ left stale entries. Allow time and disk space on first open. Older versions of
 Spacefolding can overwrite the schema version. Before rolling back, stop
 writers and restore a backup made with the earlier build.
 
+File updates prepare the replacement outside SQLite, including every section
+of an instruction file. A single transaction checks the previous version
+and publishes the chunks and their links. If another process changed the
+source, reread the current file before retrying. Embeddings and symbols
+are computed separately and checked against the stored source before use.
+
 Retrieval uses the current packer immediately, including for an existing index.
 The splitter and file classifier run at ingestion. Unchanged files can reuse
 their old chunks even after these rules change. Supported programming
