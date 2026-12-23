@@ -49,15 +49,29 @@ function globPattern(pattern: string): string {
   return result;
 }
 
-function applyPatterns(path: string, patterns: readonly string[], isDirectory: boolean, ignored = false): boolean {
+type IgnoreRule = { matcher: RegExp; directoriesOnly: boolean; ignore: boolean };
+
+function compileRules(patterns: readonly string[]): IgnoreRule[] {
+  const rules: IgnoreRule[] = [];
   for (let pattern of patterns) {
     const negate = pattern.startsWith('!');
     if (negate) pattern = pattern.slice(1);
-    if (pattern.endsWith('/') && !isDirectory) continue;
-    const anchored = pattern.startsWith('/') || pattern.replace(/\/$/, '').includes('/');
-    pattern = pattern.replace(/^\//, '').replace(/\/$/, '');
+    const directoriesOnly = pattern.endsWith('/');
+    if (directoriesOnly) pattern = pattern.slice(0, -1);
+    const anchored = pattern.includes('/');
+    if (pattern.startsWith('/')) pattern = pattern.slice(1);
     if (!pattern) continue;
-    if (new RegExp(`${anchored ? '^' : '(^|/)'}${globPattern(pattern)}$`).test(path)) ignored = !negate;
+    const matcher = new RegExp(`${anchored ? '^' : '(^|/)'}${globPattern(pattern)}$`);
+    rules.push({ matcher, directoriesOnly, ignore: !negate });
+  }
+  return rules;
+}
+
+function applyRules(path: string, rules: IgnoreRule[], isDirectory: boolean, ignored = false): boolean {
+  // The last applicable rule wins within each .gitignore.
+  for (let i = rules.length - 1; i >= 0; i--) {
+    const rule = rules[i];
+    if ((!rule.directoriesOnly || isDirectory) && rule.matcher.test(path)) return rule.ignore;
   }
   return ignored;
 }
@@ -74,15 +88,19 @@ function outsideRoot(rel: string): boolean {
 }
 
 export function shouldIgnorePath(filePath: string, gitignorePatterns: readonly string[] = []): boolean {
-  try { if (lstatSync(filePath).isSymbolicLink()) return true; } catch { /* deleted path */ }
+  let directory = false;
+  try {
+    const stat = lstatSync(filePath);
+    if (stat.isSymbolicLink()) return true;
+    directory = stat.isDirectory();
+  } catch { /* deleted path */ }
   const path = normalizeContextPath(filePath);
   if (matchesDefaultIgnore(path)) return true;
   if (!gitignorePatterns.length) return false;
+  const rules = compileRules(gitignorePatterns);
   const parts = path.split('/');
   for (let i = 0; i < parts.length; i++) {
-    let directory = i < parts.length - 1;
-    if (!directory) { try { directory = lstatSync(filePath).isDirectory(); } catch { /* deleted file */ } }
-    if (applyPatterns(parts.slice(0, i + 1).join('/'), gitignorePatterns, directory)) return true;
+    if (applyRules(parts.slice(0, i + 1).join('/'), rules, i < parts.length - 1 || directory)) return true;
   }
   return false;
 }
@@ -90,11 +108,8 @@ export function shouldIgnorePath(filePath: string, gitignorePatterns: readonly s
 /** One snapshot per walk; watcher/hook events create a fresh snapshot. */
 export function createProjectIgnore(root: string): (path: string) => boolean {
   root = resolve(root);
-  const cache = new Map<string, string[]>();
-  const patternsFor = (dir: string) => {
-    if (!cache.has(dir)) cache.set(dir, loadGitignorePatterns(dir));
-    return cache.get(dir)!;
-  };
+  const cache = new Map<string, IgnoreRule[]>();
+  const includedDirectories = new Set<string>();
   return (filePath: string) => {
     const path = resolve(filePath);
     const rel = relative(root, path);
@@ -103,9 +118,16 @@ export function createProjectIgnore(root: string): (path: string) => boolean {
     const parts = rel.split(/[\\/]/);
     if (parts.includes('..')) return true;
     let dir = root;
-    const rules: Array<{ dir: string; patterns: string[] }> = [];
+    const ancestors: Array<{ depth: number; rules: IgnoreRule[] }> = [];
     for (let i = 0; i < parts.length; i++) {
-      rules.push({ dir, patterns: patternsFor(dir) });
+      if (matchesDefaultIgnore(parts[i])) return true;
+      let rules = cache.get(dir);
+      if (!rules) {
+        rules = compileRules(loadGitignorePatterns(dir));
+        cache.set(dir, rules);
+      }
+      if (rules.length) ancestors.push({ depth: i, rules });
+      // Recheck the filesystem even for familiar names. A directory may have become a symlink.
       const current = join(dir, parts[i]);
       let directory = i < parts.length - 1;
       try {
@@ -113,11 +135,16 @@ export function createProjectIgnore(root: string): (path: string) => boolean {
         if (stat.isSymbolicLink()) return true;
         directory = stat.isDirectory();
       } catch { /* deleted path */ }
-      if (matchesDefaultIgnore(parts[i])) return true;
-      let ignored = false;
-      for (const rule of rules) ignored = applyPatterns(normalizeContextPath(relative(rule.dir, current)), rule.patterns, directory, ignored);
-      // An excluded parent cannot be rescued by a nested .gitignore.
-      if (ignored) return true;
+      if (!directory || !includedDirectories.has(current)) {
+        let ignored = false;
+        for (const ancestor of ancestors) {
+          const key = parts.slice(ancestor.depth, i + 1).join('/');
+          ignored = applyRules(key, ancestor.rules, directory, ignored);
+        }
+        // An excluded parent cannot be rescued by a nested .gitignore.
+        if (ignored) return true;
+        if (directory) includedDirectories.add(current);
+      }
       dir = current;
     }
     return false;

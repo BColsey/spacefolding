@@ -33,6 +33,35 @@ describe('watch-paths constants', () => {
 });
 
 describe('createProjectIgnore', () => {
+  it('applies the last matching rule at each level and reads new rules on the next scan', () => {
+    const dir = freshDir('sf-rule-snapshot-');
+    const sub = join(dir, 'src');
+    mkdirSync(sub);
+    writeFileSync(join(dir, '.gitignore'), '**/*.ts\n!src/*.ts\nsrc/tmp*.ts\n');
+    writeFileSync(join(sub, '.gitignore'), '!tmp-one.ts\n/tmp-two.ts\n');
+    const ignored = createProjectIgnore(dir);
+    expect(ignored(join(sub, 'main.ts'))).toBe(false);
+    expect(ignored(join(sub, 'tmp-one.ts'))).toBe(false);
+    expect(ignored(join(sub, 'tmp-two.ts'))).toBe(true);
+    expect(ignored(join(sub, 'nested', 'main.ts'))).toBe(true);
+    writeFileSync(join(sub, '.gitignore'), '!tmp*.ts\n');
+    expect(ignored(join(sub, 'tmp-two.ts'))).toBe(true);
+    expect(createProjectIgnore(dir)(join(sub, 'tmp-two.ts'))).toBe(false);
+  });
+
+  it('rechecks links even when the parent rules are already cached', () => {
+    const dir = freshDir('sf-replaced-');
+    const external = freshDir('sf-external-');
+    const sub = join(dir, 'src');
+    mkdirSync(sub);
+    writeFileSync(join(external, 'file.ts'), 'external');
+    const ignored = createProjectIgnore(dir);
+    expect(ignored(join(sub, 'file.ts'))).toBe(false);
+    rmSync(sub, { recursive: true });
+    symlinkSync(external, sub, 'junction');
+    expect(ignored(join(sub, 'file.ts'))).toBe(true);
+  });
+
   it('keeps siblings outside the project and honors the most specific root', () => {
     const dir = freshDir('sf-ownership-');
     const root = join(dir, 'app');
