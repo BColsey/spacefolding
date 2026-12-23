@@ -31,11 +31,13 @@ runPublishedExperiment('legitimacy-eval', async (pipeline, storage) => {
   const allRefs = storage.getAllCodeReferences();
   const exportedByChunk = new Map<string, Set<string>>();
   for (const s of allSyms) if (s.isExported) {
+    if (s.chunkId === undefined) throw new Error('Missing chunk ID for stored symbol');
     let set = exportedByChunk.get(s.chunkId); if (!set) { set = new Set(); exportedByChunk.set(s.chunkId, set); }
     set.add(s.normalizedName);
   }
   const incomingByTarget = new Map<string, Set<string>>();
   for (const ref of allRefs) {
+    if (ref.chunkId === undefined) throw new Error('Missing chunk ID for stored reference');
     let set = incomingByTarget.get(ref.normalizedTarget); if (!set) { set = new Set(); incomingByTarget.set(ref.normalizedTarget, set); }
     set.add(ref.chunkId);
   }
