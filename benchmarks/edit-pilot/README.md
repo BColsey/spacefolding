@@ -128,3 +128,51 @@ never by editing an old result. Treat all artifacts, especially generated
 patches, as sensitive temporary data. Keep them out of Git. The run
 directory is useful for inspection and does not constitute publication
 evidence under the [acceptance rules](../ACCEPTANCE.md).
+
+## Can the model quote the old text?
+
+[SWE-Edit](https://aclanthology.org/2026.findings-emnlp.485/) studies how
+edit format affects execution. Here a correct file path still leaves two
+questions. Did a pack show the exact text to replace? Does one rendering
+of the reviewed change fit the response limit?
+
+This separate diagnostic was designed after inference began and before
+reading candidate edits. It uses the reviewed fixes only in the evaluator.
+It reads the original requests and input counts, without reading answers,
+running an editor or changing the scoring rules. From a full clone, use
+the environment from the preceding section.
+
+```bash
+node_modules/.bin/tsx benchmarks/edit-pilot/reference.ts \
+  "$run" "$python" "$work/$model" > "$run/reference.json"
+```
+
+For each of the 21 tasks, verify the reviewed patch against Git and derive
+zero-context hunks. [Group neighboring changes](reference-edits.ts) within
+a file and try up to three unchanged lines on each side to obtain unique
+literal matches. Minimize the compact JSON byte length over these whole-line
+choices, with up to six edits across all files. Apply the result through
+the pilot parser in memory and compare every changed file to the recorded
+fix. No context arm participates in choosing this representation.
+
+The vocabulary-only tokenizer matched all 147 original prompt hashes and
+input counts. We could reproduce 20 fixes under the edit count and size
+limits. Eight fit below 512 output tokens, reserving a token to stop.
+At 1,024 and 2,048 output tokens the same encodings would fit 13 and 18.
+These are counts of reference encodings. A shorter match, a different
+grouping or an alternative valid fix could also work.
+
+| Context | All changed paths | At least one match | Every match | Every match and fits |
+| --- | ---: | ---: | ---: | ---: |
+| Empty | 0 | 0 | 0 | 0 |
+| Text | 11 | 7 | 1 | 1 |
+| Structural | 10 | 5 | 1 | 1 |
+| Complete files | 1 | 1 | 1 | 1 |
+| Leading lines | 10 | 4 | 1 | 1 |
+| Reversed | 10 | 5 | 1 | 1 |
+| Single window | 7 | 5 | 1 | 1 |
+
+Each cell counts tasks out of 21. A match requires the full literal
+`before` string, including whitespace, inside one item at the right path.
+An unrepresented fix contributes zero matches. The model may infer missing
+text. These counts neither determine task success nor exclude any tasks.

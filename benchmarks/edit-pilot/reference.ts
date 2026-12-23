@@ -1,0 +1,96 @@
+/** Post hoc calibration diagnostic. Never open answers or pass a reference to inference. */
+import assert from 'node:assert/strict';
+import { execFileSync, spawnSync } from 'node:child_process';
+import { readFileSync } from 'node:fs';
+import { join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { canonicalJson, sha256 } from '../input-identity.js';
+import { baseSources } from '../pack-coverage.js';
+import { parseTaskSuccessDiffContent } from '../task-success/diff-parser.js';
+import { calibrationInputs } from '../task-success/replay-calibration.js';
+import type { TaskSuccessTask } from '../task-success/types.js';
+import type { request } from './prepare.js';
+import { referenceEdits, visibleEdits } from './reference-edits.js';
+import { arms } from './selection.js';
+
+const root = fileURLToPath(new URL('../../', import.meta.url));
+const original = '5d29b85d384715e827530fa71d853ce4806a51a16d2d6cdd713c6a3aa1f2edc8';
+
+export function reconstruct(task: TaskSuccessTask, blobs: Map<string, string>) {
+  const base = task.repository.baseRevision;
+  const fix = task.reproducibility.sourceRevision;
+  assert.ok(fix && /^[0-9a-f]{40}$/.test(fix) && /^[0-9a-f]{40}$/.test(base));
+  const paths = task.goldPatch.touchedFiles;
+  const diff = (context: number) => execFileSync('git', [
+    '--no-replace-objects', 'diff', '--no-ext-diff', '--no-textconv', '--no-color', '--no-renames',
+    '--src-prefix=a/', '--dst-prefix=b/', '--abbrev=7', '--diff-algorithm=myers', '--unified=' + context,
+    base, fix, '--', ...paths,
+  ], {
+    cwd: root, encoding: 'utf8', timeout: 15_000,
+    env: { PATH: process.env.PATH, GIT_NO_LAZY_FETCH: '1', GIT_TERMINAL_PROMPT: '0' },
+  });
+  assert.ok(diff(3) === task.goldPatch.content, 'Fix differs from the reviewed reference');
+  const hunks = parseTaskSuccessDiffContent(diff(0), 'zero-context reference').hunks;
+  const files = baseSources(base, blobs, root);
+  const fixed = baseSources(fix, blobs, root);
+  const targets = new Map(paths.map(path => [path, fixed.get(path)!]));
+  return { paths, edits: referenceEdits(files, targets, hunks) };
+}
+
+function report(dir: string, python: string, model: string) {
+  const { data: { tasks } } = calibrationInputs();
+  const raw = readFileSync(join(dir, 'requests.jsonl'), 'utf8');
+  assert.equal(sha256(raw), original, 'Expected the frozen calibration prompts');
+  const requests: ReturnType<typeof request>[] = raw.trimEnd().split('\n').map(line => JSON.parse(line));
+  const [header, ...counts] = readFileSync(join(dir, 'counts.jsonl'), 'utf8').trimEnd().split('\n').map(l => JSON.parse(l));
+  assert.ok(header.countOnly === true && header.requests === original && counts.length === requests.length);
+  const order = tasks.flatMap((task, index) => arms.map(arm => ({
+    index, arm, key: sha256(canonicalJson([127, task.id, arm])),
+  }))).sort((a, b) => a.key.localeCompare(b.key));
+  assert.equal(requests.length, order.length);
+  const cache = new Map<string, string>();
+  const known = tasks.map(task => reconstruct(task, cache));
+  const edits = known.map(x => x.edits ? JSON.stringify({ edits: x.edits }) : null);
+  const counter = spawnSync(python, ['-B', join(root, 'benchmarks/edit-pilot/reference_count.py'), model], {
+    input: JSON.stringify({ requests, counts, edits }), encoding: 'utf8', timeout: 120_000,
+  });
+  if (counter.error) throw counter.error;
+  if (counter.status !== 0) throw new Error('Reference tokenization failed: ' + counter.stderr.slice(-512));
+  const { tokens, model: digest, runtime, limit } = JSON.parse(counter.stdout);
+  assert.ok(digest === header.model && runtime === header.runtime && limit === 512 && tokens.length === tasks.length);
+  const references = known.map(({ edits }, i) => {
+    const n = tokens[i];
+    assert.ok(edits ? Number.isSafeInteger(n) && n > 0 : n === null);
+    return { edits: edits?.length ?? null, tokens: n, fits: n !== null && n < limit };
+  });
+  const rows = order.map(({ index, arm }, i) => {
+    const { text, context } = requests[i];
+    assert.ok(text === tasks[index].task.text && counts[i].request === sha256(JSON.stringify(requests[i])));
+    const { paths, edits } = known[index];
+    const shown = new Set(context.map(item => item.path));
+    const visible = edits ? visibleEdits(edits, context) : 0;
+    return {
+      arm, allFiles: paths.every(p => shown.has(p)), anyEdit: visible > 0,
+      allEdits: visible === edits?.length, fitsAndVisible: references[index].fits && visible === edits?.length,
+    };
+  });
+  const coverage = arms.map(arm => {
+    const subset = rows.filter(row => row.arm === arm);
+    assert.equal(subset.length, tasks.length);
+    return {
+      arm, tasks: subset.length, allFiles: subset.filter(r => r.allFiles).length,
+      anyEdit: subset.filter(r => r.anyEdit).length, allEdits: subset.filter(r => r.allEdits).length,
+      fitsAndVisible: subset.filter(r => r.fitsAndVisible).length,
+    };
+  });
+  // No task text, paths, reference contents, prompts or candidate outputs in this report.
+  return {
+    scope: 'calibration', requests: original, model: digest, runtime, limit, prompts: requests.length,
+    rendered: edits.filter(Boolean).length, fits: references.filter(r => r.fits).length, references, coverage,
+  };
+}
+
+if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  assert.equal(process.argv.length, 5, 'Expected the pilot folder, Python executable and GGUF path');
+  console.log(JSON.stringify(report(process.argv[2], process.argv[3], process.argv[4]), null, 2));
+}
