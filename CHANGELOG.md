@@ -13,6 +13,10 @@ All notable changes to Spacefolding are documented here. This project adheres to
 - At capacity, SQLite selects the oldest unlinked IDs in one query. A write
   transaction rechecks the count and protects both ends of each link. When
   all older entries are linked, the new item stays available to the caller.
+- Embedding backfills now validate a full batch before saving any vectors,
+  detect concurrent text changes and check the result before reporting success.
+  Rerun the command after an interruption to fill the remaining gaps and
+  remove obsolete split-preview vectors.
 - Repeated ingestion now matches complete inputs and returns the original
   child IDs for split files and conversations. Reimporting a damaged split
   restores missing children and preserves surviving IDs. Refreshing a file

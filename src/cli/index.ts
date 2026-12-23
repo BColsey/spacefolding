@@ -747,9 +747,9 @@ export function buildCLI(): Command {
     .option('--batch-size <number>', 'Number of chunks to embed per batch', '50')
     .action(async (opts, cmd) => {
       const dbPath = cmd.parent?.opts().db ?? process.env.DB_PATH ?? './data/spacefolding.db';
-      const batchSize = parseInt(opts.batchSize, 10);
-      if (!Number.isFinite(batchSize) || batchSize <= 0) {
-        console.error(chalk.red('--batch-size must be a positive number'));
+      const { value: batchSize, error } = parseIntegerOption(opts.batchSize, '--batch-size', { required: true });
+      if (batchSize === undefined) {
+        console.error(chalk.red(error));
         process.exit(1);
       }
 
@@ -764,6 +764,7 @@ export function buildCLI(): Command {
 
         const chunkIds = storage.getChunksWithoutEmbeddings(model);
         if (chunkIds.length === 0) {
+          storage.finishBackfill(model);
           console.log(chalk.green('✓ All chunks already have embeddings'));
           return;
         }
@@ -772,6 +773,7 @@ export function buildCLI(): Command {
 
         let embedded = 0;
         let totalTokens = 0;
+        let dimensions: number | undefined;
 
         for (let i = 0; i < chunkIds.length; i += batchSize) {
           const batchIds = chunkIds.slice(i, i + batchSize);
@@ -780,7 +782,7 @@ export function buildCLI(): Command {
 
           for (const chunkId of batchIds) {
             const chunk = storage.getChunk(chunkId);
-            if (chunk) {
+            if (chunk && !chunk.metadata.split) {
               batchTexts.push(chunk.text);
               validIds.push(chunkId);
               totalTokens += chunk.tokensEstimate;
@@ -790,18 +792,20 @@ export function buildCLI(): Command {
           if (batchTexts.length === 0) continue;
 
           const embeddings = await embedding.provider.embedBatch(batchTexts);
-
-          for (let j = 0; j < validIds.length; j++) {
-            const embedding = embeddings[j];
-            if (embedding && embedding.length > 0) {
-              storage.storeEmbedding(validIds[j], embedding, model);
-              embedded++;
-            }
+          dimensions ??= embeddings[0]?.length;
+          if (!dimensions || embeddings.length !== validIds.length
+            || embeddings.some(vector => !Array.isArray(vector) || vector.length !== dimensions)) {
+            throw new Error('Expected one non-empty vector of consistent dimensions per input. This batch was not saved.');
           }
+          storage.storeBackfillBatch(validIds.map((chunkId, j) => ({
+            chunkId, text: batchTexts[j], embedding: embeddings[j],
+          })), model);
+          embedded += validIds.length;
 
           console.log(chalk.green(`✓ Backfilled ${embedded}/${chunkIds.length} chunks (${totalTokens} tokens embedded)`));
         }
 
+        storage.finishBackfill(model);
         console.log(chalk.green(`\nDone: ${embedded} chunks embedded (${totalTokens} tokens total)`));
       } finally {
         try {

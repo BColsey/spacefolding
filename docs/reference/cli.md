@@ -177,6 +177,14 @@ node dist/main.js backfill-embeddings --model Xenova/bge-small-en-v1.5 --batch-s
 ```
 
 Run this after switching embedding providers or models, or after ingesting chunks before embeddings were available.
+Use a positive integer for the batch size. A batch is saved only if the
+provider returned one valid vector per input and the indexed text still
+matches. If another writer changes the index during a backfill, finish the
+edits and rerun the command. Completed batches can be reused.
+
+Split parents are previews. The command embeds their children and removes
+obsolete preview vectors left by earlier versions. It keeps the parent
+records and links.
 
 ## hook
 

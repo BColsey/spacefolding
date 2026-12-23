@@ -43,6 +43,11 @@ function expectClosed() {
   expect(storageClose).toHaveBeenCalledTimes(1);
 }
 
+function fixtureChunk(id: string) {
+  return { id, text: 'content ' + id, timestamp: 1, source: 'test', type: 'fact' as const,
+    tokensEstimate: 3, childrenIds: [], metadata: {} };
+}
+
 const cases = [
   { args: ['ingest-project', '.'], method: 'ingestProject', result: { files: 0, chunks: [], codeFiles: 0, projectContextFiles: 0, skipped: 0 } },
   { args: ['score', '--task', 'task'], method: 'processContext', result: { hot: [], warm: [], cold: [], scores: {} } },
@@ -92,9 +97,10 @@ describe('finite CLI provider cleanup', () => {
   });
 
   it.each([false, true])('backfill disposes its standalone embedder and storage (failure=%s)', async (fails) => {
-    vi.spyOn(SQLiteRepository.prototype, 'getChunksWithoutEmbeddings').mockReturnValue(['chunk']);
-    vi.spyOn(SQLiteRepository.prototype, 'getChunk').mockReturnValue({ id: 'chunk', text: 'context', tokensEstimate: 1 } as never);
-    vi.spyOn(SQLiteRepository.prototype, 'storeEmbedding').mockImplementation(() => {});
+    const storage = new SQLiteRepository(db);
+    storage.storeChunk(fixtureChunk('chunk'));
+    storage.close();
+    storageClose.mockClear();
     const embed = vi.spyOn(GpuEmbeddingProvider.prototype, 'embedBatch');
     if (fails) embed.mockRejectedValue(new Error('fixture failure'));
     else embed.mockResolvedValue([[1, 0]]);
@@ -109,6 +115,89 @@ describe('finite CLI provider cleanup', () => {
     await buildCLI().parseAsync(['--db', db, 'backfill-embeddings'], { from: 'user' });
     expect(embeddingClose).toHaveBeenCalledTimes(1);
     expect(storageClose).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('embedding backfill integrity', () => {
+  const run = (size = '50') => buildCLI().parseAsync(['--db', db, 'backfill-embeddings', '--batch-size', size], { from: 'user' });
+
+  it('skips split parents, clears previously embedded previews and retains the tree', async () => {
+    const storage = new SQLiteRepository(db);
+    try {
+      storage.storeChunk({ ...fixtureChunk('parent'), metadata: { split: true, childCount: 1 } });
+      storage.storeChunk({ ...fixtureChunk('leaf'), parentId: 'parent' });
+      storage.storeEmbedding('parent', [1, 0, 0], 'legacy');
+      const embed = vi.spyOn(GpuEmbeddingProvider.prototype, 'embedBatch').mockResolvedValue([[1, 0]]);
+      await run();
+      expect(embed).toHaveBeenCalledExactlyOnceWith(['content leaf']);
+      expect(storage.getEmbedding('parent')).toBeNull();
+      expect(storage.getChunk('parent')?.metadata.split).toBe(true);
+      const model = storage.getEmbedding('leaf')!.model;
+      expect(storage.searchByVector([1, 0], 10, model).map(r => r.chunkId)).toEqual(['leaf']);
+      storage.storeEmbedding('parent', [1, 0, 0], 'legacy');
+      await run();
+      expect(embed).toHaveBeenCalledTimes(1);
+      expect(storage.getEmbedding('parent')).toBeNull();
+    } finally { storage.close(); }
+  });
+
+  it.each(['edit', 'delete', 'insert'])('detects a concurrent %s while embedding', async change => {
+    const writer = new SQLiteRepository(db);
+    try {
+      writer.storeChunk(fixtureChunk('a'));
+      writer.storeChunk(fixtureChunk('b'));
+      vi.spyOn(GpuEmbeddingProvider.prototype, 'embedBatch').mockImplementationOnce(async () => {
+        if (change === 'edit') writer.storeChunk({ ...fixtureChunk('b'), text: 'new version' });
+        if (change === 'delete') writer.deleteChunk('b');
+        if (change === 'insert') writer.storeChunk(fixtureChunk('c'));
+        return [[1, 0], [0, 1]];
+      });
+      await expect(run()).rejects.toThrow('changed during backfill');
+      if (change === 'insert') {
+        expect(writer.getEmbedding('c')).toBeNull();
+        expect(writer.getEmbedding('a')).toBeTruthy();
+      } else {
+        expect(writer.getEmbedding('a')).toBeNull();
+        expect(writer.getEmbedding('b')).toBeNull();
+      }
+    } finally { writer.close(); }
+  });
+
+  it.each([
+    { values: [] }, { values: [[1]] }, { values: [[1], [1], [1]] }, { values: [[], []] },
+    { values: [[1], [1, 1]] }, { values: [[1], [NaN]] }, { values: [[0], [Number.MAX_VALUE]] },
+  ])('does not store a partial or malformed response (%#)', async ({ values }) => {
+    const storage = new SQLiteRepository(db);
+    try {
+      storage.storeChunk(fixtureChunk('a'));
+      storage.storeChunk(fixtureChunk('b'));
+      vi.spyOn(GpuEmbeddingProvider.prototype, 'embedBatch').mockResolvedValue(values);
+      await expect(run()).rejects.toThrow(/vector/);
+      expect(storage.hasEmbeddings()).toBe(false);
+    } finally { storage.close(); }
+  });
+
+  it('stops at a dimension change and resumes at the first missing batch', async () => {
+    const storage = new SQLiteRepository(db);
+    try {
+      storage.storeChunk(fixtureChunk('a'));
+      storage.storeChunk(fixtureChunk('b'));
+      const embed = vi.spyOn(GpuEmbeddingProvider.prototype, 'embedBatch')
+        .mockResolvedValueOnce([[1, 0]]).mockResolvedValueOnce([[1]])
+        .mockResolvedValueOnce([[1]]).mockResolvedValueOnce([[0, 1]]);
+      await expect(run('1')).rejects.toThrow(/consistent dimensions/);
+      await expect(run('1')).rejects.toThrow(/dimensions changed/);
+      await run('1');
+      expect(embed.mock.calls[2][0]).toEqual(embed.mock.calls[1][0]);
+      expect(embed.mock.calls[3][0]).toEqual(embed.mock.calls[1][0]);
+      expect(storage.getEmbedding('a')?.embedding).toHaveLength(2);
+      expect(storage.getEmbedding('b')?.embedding).toHaveLength(2);
+    } finally { storage.close(); }
+  });
+
+  it.each(['3x', '1.5', '0', '-1', '9007199254740992'])('rejects an invalid batch size %s before opening the index', async size => {
+    await expect(run(size)).rejects.toThrow('exit');
+    expect(storageClose).not.toHaveBeenCalled();
   });
 });
 

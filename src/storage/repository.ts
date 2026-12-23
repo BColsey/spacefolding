@@ -691,7 +691,8 @@ export class SQLiteRepository {
   storeEmbeddingsMany(items: Array<{ chunkId: string; embedding: number[] }>, model: string): void {
     if (items.length === 0) return;
     const dim = items[0].embedding.length;
-    if (dim === 0 || items.some(item => item.embedding.length !== dim || !item.embedding.every(Number.isFinite))) {
+    if (dim === 0 || items.some(item => item.embedding.length !== dim ||
+      !item.embedding.every(value => Number.isFinite(value) && Number.isFinite(Math.fround(value))))) {
       throw new Error('Embedding batch must contain finite vectors with matching nonzero dimensions');
     }
     const insert = this.db.prepare(
@@ -780,12 +781,58 @@ export class SQLiteRepository {
     return row.count > 0;
   }
 
-  /** Get chunk IDs that are missing embeddings for a given model */
+  /** @internal Do not attach a vector computed outside SQLite to a newer version of its source. */
+  storeBackfillBatch(items: Array<{ chunkId: string; text: string; embedding: number[] }>, model: string): void {
+    if (!items.length) return;
+    this.writeChunks(() => {
+      const previous = this.db.prepare(`
+        SELECT e.dimensions FROM chunk_embeddings e JOIN chunks c ON c.id = e.chunkId
+        WHERE e.model = ? AND COALESCE(json_extract(c.metadata, '$.split'), 0) != 1 LIMIT 1
+      `).pluck().get(model);
+      if (previous !== undefined && previous !== items[0].embedding.length) {
+        throw new Error('Vector dimensions changed for the same model. This batch was not saved.');
+      }
+      const matches = this.db.prepare(`
+        SELECT 1 FROM chunks WHERE id = ? AND text = ?
+          AND COALESCE(json_extract(metadata, '$.split'), 0) != 1
+      `);
+      for (const { chunkId, text } of items) {
+        if (!matches.get(chunkId, text)) {
+          throw new Error('Source changed during backfill. This batch was not saved. Rerun backfill-embeddings.');
+        }
+      }
+      this.storeEmbeddingsMany(items, model);
+    });
+  }
+
+  /** @internal Confirm completion against one snapshot, including concurrent inserts.
+   * Earlier CLI versions embedded parent previews. Discard only those derived vectors.
+   */
+  finishBackfill(model: string): void {
+    this.writeChunks(() => {
+      const counts = this.db.prepare(`
+        SELECT COUNT(*) AS total, COUNT(e.chunkId) AS ready, COUNT(DISTINCT e.dimensions) AS dimensions
+        FROM chunks c LEFT JOIN chunk_embeddings e ON c.id = e.chunkId AND e.model = ?
+        WHERE COALESCE(json_extract(c.metadata, '$.split'), 0) != 1
+      `).get(model) as { total: number; ready: number; dimensions: number };
+      if (counts.total !== counts.ready) {
+        throw new Error('The index changed during backfill. Rerun backfill-embeddings to finish.');
+      }
+      if (counts.dimensions > 1) throw new Error('Mixed embedding dimensions. Reindex using a single model.');
+      const previews = this.db.prepare(`
+        SELECT c.id FROM chunks c JOIN chunk_embeddings e ON c.id = e.chunkId
+        WHERE json_extract(c.metadata, '$.split') = 1
+      `).pluck().all() as string[];
+      for (const id of previews) this.deleteEmbedding(id);
+    });
+  }
+
+  /** Split parents are previews and never require embeddings. */
   getChunksWithoutEmbeddings(model: string): string[] {
     const rows = this.db
       .prepare(
         `SELECT c.id FROM chunks c
-         WHERE NOT EXISTS (
+         WHERE COALESCE(json_extract(c.metadata, '$.split'), 0) != 1 AND NOT EXISTS (
            SELECT 1 FROM chunk_embeddings e WHERE e.chunkId = c.id AND e.model = ?
          )`
       )
