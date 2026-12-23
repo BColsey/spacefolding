@@ -1,7 +1,9 @@
-import { existsSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { spawnSync } from 'node:child_process';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { describe, expect, it } from 'vitest';
+import { runPublishedExperiment } from '../benchmarks/published-pipeline.ts';
 import {
   loadAblationDataset,
   parseAblationDataset,
@@ -23,6 +25,51 @@ function escapeRegExp(value: string): string {
 }
 
 describe('secondary benchmark CLI parsing', () => {
+  it('runs simultaneous historical probes without sharing chunks and closes both on failure', async () => {
+    const listeners = process.listenerCount('exit');
+    const closed: (() => number)[] = [];
+    await expect(runPublishedExperiment('same', async (outer, first) => {
+      closed.push(() => first.getChunkCount());
+      await outer.ingest('conversation', 'private to the outer probe');
+      await runPublishedExperiment('same', async (_, second) => {
+        closed.push(() => second.getChunkCount());
+        expect(first.getChunkCount()).toBe(1);
+        expect(second.getChunkCount()).toBe(0);
+        throw new Error('interrupted benchmark');
+      });
+    })).rejects.toThrow('interrupted benchmark');
+    expect(closed).toHaveLength(2);
+    for (const read of closed) expect(read).toThrow(/not open|closed/i);
+    expect(process.listenerCount('exit')).toBe(listeners);
+  });
+
+  it('reopens a bounded scale index, skips linked sources and leaves no database behind', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'sf-scale-cli-'));
+    const corpus = join(dir, 'corpus');
+    const run = (...args: string[]) => spawnSync(process.execPath,
+      ['--import', 'tsx', 'benchmarks/scale-benchmark.ts', '--corpus', corpus, ...args], {
+        encoding: 'utf8', env: { ...process.env, TMPDIR: dir, TEMP: dir, TMP: dir }, timeout: 15000,
+      });
+    try {
+      mkdirSync(corpus);
+      writeFileSync(join(dir, 'outside.ts'), 'external');
+      if (process.platform !== 'win32') symlinkSync(join(dir, 'outside.ts'), join(corpus, 'link.ts'));
+      for (const name of ['a.ts', 'b.ts']) writeFileSync(join(corpus, name), 'export const file = "' + name + '";');
+      const all = run();
+      expect(all.status, all.stderr).toBe(0);
+      expect(JSON.parse(all.stdout)).toMatchObject({ files: 2, chunks: 2, vectorSearch20Hits: 2 });
+      const one = run('--max-files', '1');
+      expect(one.status, one.stderr).toBe(0);
+      expect(JSON.parse(one.stdout)).toMatchObject({ files: 1, chunks: 1, vectorSearch20Hits: 1 });
+      const invalid = run('--max-files', 'bad');
+      expect(invalid.status).toBe(1);
+      expect(invalid.stderr).toContain('positive integer');
+      expect(readdirSync(dir).filter(name => name.startsWith('spacefolding-scale-'))).toEqual([]);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  }, 30000);
+
   it('parses ablation benchmark options without executing on import', () => {
     const benchDir = '/tmp/spacefolding-benchmarks';
 
