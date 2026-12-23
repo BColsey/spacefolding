@@ -10,9 +10,12 @@ import { parseEdits } from './edits.js';
 import { literalEdits, numberLines } from './line-edits.js';
 import { verifyReceipts } from './receipts.js';
 
+const literal = ['infer.py', 'c142aa208c7fa3a2d101434e2f02ff8ce89475ba526bc8a6c8a6a04a3dfb31bb'] as const;
 const adapters = {
-  literal: ['infer.py', 'c142aa208c7fa3a2d101434e2f02ff8ce89475ba526bc8a6c8a6a04a3dfb31bb'],
+  literal,
   numbered: ['infer_lines.py', '6d374aa695df82a57a0d447943b873b41774d3189d87369279a2298aadbba15d'],
+  baseline: literal,
+  choice: ['infer_choice.py', '69a32870fb37b29edcb48b91b7cf9413eddbbc90751af6354a91a69267776d3b'],
 } as const;
 type Format = keyof typeof adapters;
 type Site = {
@@ -53,7 +56,7 @@ export function operatorSites(path: string, clean: string): Site[] {
   return sites;
 }
 
-function selectSites() {
+function selectSites(remaining: boolean) {
   const fixture = readFileSync(new URL('../fixtures/self-corpus.json', import.meta.url));
   assert.equal(sha256(fixture), '707acee5e40ca1a51471ee6a1fdf7ef226ed45502114e6e913c5889aa00c2d6b');
   const files: { path: string; content: string }[] = JSON.parse(fixture.toString()).files;
@@ -68,7 +71,16 @@ function selectSites() {
     }
     assert.equal(selected.size, target);
   }
-  return [...selected.values()];
+  if (!remaining) return [...selected.values()];
+  // Use every other eligible file once. Prioritize the less common operator.
+  const other = new Map<string, Site>();
+  for (const operator of ['!==', '===']) {
+    for (const site of sites) {
+      if (site.operator === operator && !selected.has(site.path) && !other.has(site.path)) other.set(site.path, site);
+    }
+  }
+  assert.equal(other.size, 16);
+  return [...other.values()];
 }
 
 function example(site: Site, arm: 'repair' | 'clean', format: Format) {
@@ -82,17 +94,31 @@ function example(site: Site, arm: 'repair' | 'clean', format: Format) {
   const body = { text, context: numbered?.context ?? context };
   const from = line - start + 1, after = clean.split('\n')[line];
   const edit = numbered ? { from, to: from, lines: [after] } : { path, before: lines[line].replace(/\n$/, ''), after };
-  const reference = JSON.stringify({ edits: arm === 'repair' ? [edit] : [] });
+  const choice = format === 'choice';
+  const edits = arm === 'repair' ? [edit] : [];
+  const reference = JSON.stringify(!choice ? { edits } : edits.length ? { action: 'edit', edits } : { action: 'keep' });
   const request = sha256(JSON.stringify(body));
   const order = sha256(JSON.stringify([127, site.id, arm]));
-  return { id: site.id, arm, order, request, body, path, source, clean, blocks: numbered?.blocks, reference };
+  return { id: site.id, arm, order, request, body, path, source, clean, blocks: numbered?.blocks, choice, reference };
 }
 
 type Row = ReturnType<typeof example>;
 
+function decodeChoice(completion: string) {
+  const invalid = { error: 'malformed' } as const;
+  if (Buffer.byteLength(completion) > 64 * 1024) return invalid;
+  let parsed;
+  try { parsed = JSON.parse(completion); } catch { return invalid; }
+  if (parsed?.action === 'keep' && Object.keys(parsed).length === 1) return { wire: '{"edits":[]}' };
+  if (parsed?.action !== 'edit' || Object.keys(parsed).length !== 2
+      || !Array.isArray(parsed.edits) || !parsed.edits.length) return invalid;
+  return { wire: JSON.stringify({ edits: parsed.edits }) };
+}
+
 export function operatorVerdict(row: Row, completion: string) {
   const files = new Map([[row.path, row.source]]);
-  const result = row.blocks ? literalEdits(completion, row.blocks, files) : { wire: completion };
+  const result = row.choice ? decodeChoice(completion)
+    : row.blocks ? literalEdits(completion, row.blocks, files) : { wire: completion };
   if ('error' in result) return result.error;
   const patch = parseEdits(result.wire, files);
   if (patch.status === 'no_edit' && row.arm === 'clean') return 'correct';
@@ -102,7 +128,8 @@ export function operatorVerdict(row: Row, completion: string) {
 }
 
 export function operatorInputs(format: Format) {
-  const rows = selectSites().flatMap(site => [example(site, 'repair', format), example(site, 'clean', format)])
+  const remaining = format === 'baseline' || format === 'choice';
+  const rows = selectSites(remaining).flatMap(site => [example(site, 'repair', format), example(site, 'clean', format)])
     .sort((a, b) => a.order.localeCompare(b.order));
   for (const row of rows) {
     assert.equal(operatorVerdict(row, row.reference), 'correct');
@@ -111,7 +138,7 @@ export function operatorInputs(format: Format) {
   const requests = rows.map(row => JSON.stringify(row.body) + '\n').join('');
   const [script, inference] = adapters[format];
   assert.equal(sha256(readFileSync(new URL(script, import.meta.url))), inference);
-  const audit = { inference, sha256: sha256(requests), engine: format === 'numbered' ? adapters.literal[1] : undefined };
+  const audit = { inference, sha256: sha256(requests), engine: script === 'infer.py' ? undefined : literal[1] };
   return { rows, requests, audit };
 }
 
@@ -137,14 +164,14 @@ function report(format: Format, dir: string) {
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const [, , action, dir] = process.argv;
-  const formats = ['literal', 'numbered'] as const;
-  if (action === 'prepare' && process.argv.length === 3) {
+  const formats: Format[] = action?.endsWith('-choice') ? ['baseline', 'choice'] : ['literal', 'numbered'];
+  if ((action === 'prepare' || action === 'prepare-choice') && process.argv.length === 3) {
     const path = mkdtempSync('/tmp/spacefolding-operators-');
     for (const format of formats) {
       writeFileSync(join(path, `${format}-requests.jsonl`), operatorInputs(format).requests, { mode: 0o600, flag: 'wx' });
     }
     console.log(path);
-  } else if (action === 'score' && process.argv.length === 4) {
+  } else if ((action === 'score' || action === 'score-choice') && process.argv.length === 4) {
     console.log(JSON.stringify(formats.map(format => report(format, dir)), null, 2));
-  } else throw new Error('Expected prepare or score <run-dir>');
+  } else throw new Error('Expected prepare[-choice] or score[-choice] <run-dir>');
 }

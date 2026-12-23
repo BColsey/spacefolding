@@ -40,4 +40,25 @@ describe('mechanical editing controls', () => {
       expect(operatorVerdict(row, extra)).toBe(row.arm === 'clean' ? 'unnecessary' : 'wrong_change');
     }
   });
+
+  it('compares explicit choices on the remaining files without accepting contradictory decisions', () => {
+    const first = new Set(operatorInputs('literal').rows.map(r => r.path));
+    const baseline = operatorInputs('baseline'), choice = operatorInputs('choice');
+    expect(choice.audit.sha256).toBe('5292e3fb06b58d0764f3612ddd35bd53dbeb15918e4f2b5671603a274e29d6cd');
+    expect(choice.requests).toBe(baseline.requests);
+    expect(new Set(choice.rows.map(r => r.path)).size).toBe(16);
+    expect(choice.rows.every(r => !first.has(r.path))).toBe(true);
+    expect(choice.rows.filter(r => r.arm === 'clean' && r.body.text.includes('uses !==.'))).toHaveLength(5);
+    for (const [i, row] of choice.rows.entries()) {
+      const prior = baseline.rows[i];
+      expect([row.id, row.arm, row.source]).toEqual([prior.id, prior.arm, prior.source]);
+      expect(operatorVerdict(row, row.reference)).toBe('correct');
+      expect(operatorVerdict(row, prior.reference)).toBe('malformed');
+      expect(operatorVerdict(row, '{"action":"keep"}')).toBe(row.arm === 'clean' ? 'correct' : 'no_edit');
+      for (const invalid of ['null', 'invalid', '{"action":"edit"}', '{"action":"edit","edits":[]}',
+        '{"action":"keep","edits":[]}', '{"action":"edit","edits":[{}]}']) {
+        expect(operatorVerdict(row, invalid)).toBe('malformed');
+      }
+    }
+  });
 });
