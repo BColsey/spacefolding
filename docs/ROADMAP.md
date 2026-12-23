@@ -3,7 +3,15 @@
 Make Spacefolding a dependable local context tool, then establish whether it
 helps coding agents complete real tasks at an acceptable cost.
 
-**Updated:** 2026-09-09. **Status:** planned work based on the repository review.
+**Updated** 2026-12-22
+
+**Keep full chunks first** and spend spare capacity on
+[matching source lines](PATTERN-compress-overflow.md). The [public replay](../benchmarks/PACK-COVERAGE.md)
+shows why both retrieval and packing matter. Keep text search as a baseline.
+The next investment is an [isolated, paired editing experiment](#4-run-a-frozen-downstream-comparison)
+that measures working fixes and total cost. Defer additional ranking changes
+until the experiment identifies a reason to make them.
+
 This is the sole authority for project priorities, implementation order, future
 experiments, and release gates. Update this document instead of creating another
 roadmap, handoff, next-steps file, or dated implementation plan. Historical plans
@@ -16,6 +24,7 @@ remain available through Git history.
 - [1. Repair correctness and claim accuracy](#1-repair-correctness-and-claim-accuracy)
 - [2. Make evidence independently reproducible](#2-make-evidence-independently-reproducible)
 - [3. Qualify real calibration tasks](#3-qualify-real-calibration-tasks)
+- [Measure what survives the context budget](#measure-what-survives-the-context-budget)
 - [4. Run a frozen downstream comparison](#4-run-a-frozen-downstream-comparison)
 - [5. Decide what earns further investment](#5-decide-what-earns-further-investment)
 - [Verification and rollback](#verification-and-rollback)
@@ -38,11 +47,10 @@ accuracy on Django and TypeScript; BM25F leads that metric on Django and Rust.
 These results do not establish better patches or lower actual agent costs.
 See the [frozen retrieval report](../benchmarks/FROZEN-CLAIM.md).
 
-There is no retained real task-success dataset, frozen downstream holdout, paired
-agent/model result, or production validity-aware memory integration. Some
-historical compression inputs are missing, and some claim text mixes metrics and
-embedding configurations. Passing unit tests or `claims:check` cannot close those
-evidence gaps. Existing claim labels remain subject to the corrections below.
+The retained calibration set contains 21 tasks from this repository. There is
+no frozen downstream holdout, paired agent/model result, or production
+validity-aware memory integration. Some historical compression inputs are
+missing. Passing unit tests or `claims:check` cannot close those evidence gaps.
 
 ## Milestones
 
@@ -51,6 +59,7 @@ evidence gaps. Existing claim labels remain subject to the corrections below.
 | 1 | Reliable current-file indexing, safe local serving, accurate claim wording | None | Regressions and review of affected claims | Locally verified: suite, types, package, default model/offline cache, Docker auth/persistence; broader platform/GPU coverage remains |
 | 2 | Replayable evidence bundles and explicit statistical decisions | Claim corrections in 1; current-source experiments also require indexing fixes | Independent replay derives every promoted number and verdict | V2 cache/provenance and single-contrast decision gate implemented; historical custody/replay remains unresolved |
 | 3 | Real, qualified calibration dataset | Relevant correctness fixes and evidence retention in 1–2 | Full qualification funnel, accepted tasks, contamination decisions | 21 real tasks qualified under a separate pinned Vitest policy; all 105 controls matched; both curation versions and full funnel retained |
+| 3a | Verify which source lines survive selection | Stable pre-fix inputs and working retrieval | Repeated calibration runs, paired controls and limits checked on independent projects | Implemented and replayed on 250 public issues. A separate 127-issue experiment rejected a change in allocation. |
 | 4 | Frozen paired agent comparison | 3 and a reviewed agent runner | Retained holdout outcomes, costs, controls, and machine-derived decision | Pending |
 | 5 | Continue, narrow, or stop decision; conditional temporal experiment/release | 4 | Scoped decision linked to retained evidence | Gated |
 
@@ -107,6 +116,14 @@ non-file memories.
 **Gate:** local SSE works; unintended network exposure and invalid origins are
 rejected; tests distinguish supported product runtimes from the exact benchmark
 policy. Changing the judge policy requires versioning and requalification.
+
+Two advisories affect the mock server in the pinned Vitest 4.1.9
+development runner. They cover [file access](https://github.com/advisories/GHSA-82fw-gwwq-j7x9)
+and [mock registration](https://github.com/advisories/GHSA-qxg6-89mg-rqv8).
+Keep the judge on its existing non-interactive test command. Qualify a
+patched runner under a separate policy before changing the pin. Replay
+all five controls on the 21 tasks and retain the old policy for historical
+results.
 
 ### Claims and measurement labels
 
@@ -182,9 +199,9 @@ from one repository, including two API implementation tasks. They are not unseen
 holdout evidence or a powered agent comparison. Accessible fix history and
 calibration artifacts must still be excluded from future agent workspaces.
 
-Start with approximately **20–30 real calibration tasks** to test the evaluation
-process and estimate the sample needed for a later holdout. This pilot is not a
-superiority claim or a substitute for a powered comparison.
+Use the **21 qualified tasks** to test the evaluation process and estimate
+the sample needed for a later holdout. Reserve claims about agent performance
+for a powered comparison on independent tasks.
 
 - Generate drafts from operator-trusted repositories and use each task's exact
   pre-fix revision. A curator supplies the wrong patch and deterministic judge.
@@ -209,6 +226,114 @@ superiority claim or a substitute for a powered comparison.
 and contamination decisions are retained, source checkouts remain unchanged, and
 the accepted tasks distinguish valid fixes from the negative controls.
 
+## Measure what survives the context budget
+
+The immediate question is whether a coding agent can see the relevant source
+when a high-ranked chunk is larger than the remaining budget. A path alone
+can score a file hit. It gives the editor no code to work with.
+
+| Priority | Work | Decision rule |
+| --- | --- | --- |
+| 1 | Replay every qualified task on its pre-fix source tree. Compare the same ranked candidates at 512, 1,024, 2,048 and 4,096 estimated content tokens. | Require exact path and contiguous old-side hunk text for credit. Include every miss. Reject missing revisions, ambiguous targets and budget violations. |
+| 2 | Use one content estimator, count each omission once, and protect split boundaries. | Test oversized inputs, repeated candidates, overlapping chunks, Unicode and optional compressors. Keep the frozen ranking gate unchanged. |
+| 3 | Spend spare capacity on complete source lines around query matches. Compare with references, leading lines under the same allocation and whole files under the same total limit. | Preserve all full chunks. Require reproducible additional hunk coverage over references, check both source controls and report per-task losses. Keep weak variants experimental. |
+| 4 | Repeat on independent languages and the local embedding model. Then freeze the downstream comparison below. | Treat patch locations as a diagnostic. Only paired task outcomes can support a claim about patch quality or cost. |
+
+### Research behind the choices
+
+- [ContextBench](https://arxiv.org/abs/2602.05892) publishes [human-annotated
+  contexts](https://huggingface.co/datasets/Contextbench/ContextBench).
+  These can include supporting definitions outside the edit itself. We
+  replayed four repositories from this dataset on their pre-fix source.
+- [SWE-Explore](https://arxiv.org/abs/2606.07297) evaluates ranked regions
+  under a line limit. Its [848 public issues](https://huggingface.co/datasets/SWE-Explore-Bench/SWE-Explore-Bench)
+  distinguish core and optional lines using successful repair trajectories.
+  Keep its [evaluation kit](https://github.com/Qiushao-E/SWE-Explore-Bench)
+  for a separate check of which supporting lines survive selection.
+- [Agent Retrieval Bench](https://arxiv.org/abs/2607.24882) distinguishes
+  ranking from the evidence that fits. We score the candidate pool before
+  selection. The [released tasks and tools](https://github.com/eyuansu62/agent-retrieval-bench)
+  can also test abstention when a repository has no useful local answer.
+- [CodePromptZip](https://aclanthology.org/2026.findings-acl.1384/) and
+  [RepoDistill](https://aclanthology.org/2026.findings-acl.217/) investigate
+  code-aware compression and budget allocation. Test a simpler local design
+  that copies contiguous lines after retrieval. It needs no extra inference
+  and leaves indexed code available in full. This is a design hypothesis,
+  with no claim of research priority.
+- [Skip the Compressor](https://arxiv.org/abs/2610.21073) reports better
+  patch outcomes from selecting complete files in a 300-issue SWE-rebench
+  experiment. Include a whole-file control at each budget. Our greedy
+  control uses the existing ranking and differs from their CQ2-CARE selector.
+  Repeat the comparison with executable tests and realistic prompt sizes.
+- [Rivet](https://arxiv.org/abs/2610.34967) considers callers, helpers and
+  configuration when allocating context. First inspect misses where the
+  candidate pool lacks supporting code. Test expansion only after the
+  paired comparison, keeping the total budget and base ranking fixed.
+- [Context Has a Price](https://arxiv.org/abs/2611.22238) reports cases where
+  less searching cost more overall. Track cached and uncached input separately,
+  count generated tokens and follow-up tool calls, and isolate cache reuse
+  between arms in the downstream experiment.
+
+### Implementation and next decision
+
+The [selector](PATTERN-compress-overflow.md) keeps full chunks, then scans
+oversized code for consecutive lines that match the query. It discounts
+repeated evidence across sibling chunks and accounts for clipping markers.
+The inspector shows both the result and the indexed source. The [coverage
+report](../benchmarks/PACK-COVERAGE.md) separates ranking misses from losses
+during packing and reports cases where a simpler control wins.
+
+In the [TypeScript timing check](../benchmarks/PACK-COVERAGE.md#retrieval-time-on-the-same-typescript-index),
+median local retrieval time fell from 601 to 301 ms on a shared index
+with identical rankings. Query embedding took about 13 ms on both builds.
+Keep the per-query caches and narrow SQLite reads. Test larger and colder
+indexes before setting a latency target.
+
+At 1,024 estimated tokens, local structural retrieval returned a complete
+annotated region on 54 of 250 issues. Leading lines reached 50 with the same
+allowances. Django accounted for the net gain. The text strategy reached 65
+with the new selector. The [miss analysis](../benchmarks/PACK-COVERAGE.md#where-did-a-complete-region-go-missing)
+found 80 issues with targets but no complete region in the local candidate
+pool. Another 101 lost every complete region during packing.
+
+The [earlier build](../benchmarks/PACK-COVERAGE.md#how-much-changed-from-the-earlier-build)
+reached 31 issues at the same limit. With adaptive defaults the change
+from 116 to 118 was inconclusive. Scoring the same packs against
+[edit locations](../benchmarks/PACK-COVERAGE.md#did-the-packs-show-the-code-people-edited)
+confirmed a gain at 1,024. The current build showed every eligible edit
+location on just 27 of the 250 issues. Require executable tests before
+drawing conclusions about patch success.
+
+Both builds spent more than 2,000 tokens on average for the formatted
+Markdown at a 1,024 content limit under either tested encoding. Count the
+final model input when comparing costs. Keep the engine's inexpensive
+content estimate for selection. For clients that control serialization,
+[counting compact JSON](../benchmarks/PACK-COVERAGE.md#what-survives-a-strict-client-limit)
+enforced the input allowance but reduced coverage. A fixed discount on
+the content budget lost useful code at larger limits. Keep that choice
+with the caller.
+
+**Keep full chunks first.** On [127 additional issues](../benchmarks/PACK-COVERAGE.md#should-an-oversized-result-get-space-first),
+we tested reserving up to 384 tokens for the first oversized code result.
+At 1,024 tokens the local model reached 17 issues under either policy.
+Reservation displaced 42 full chunks and reduced complete regions from
+38 to 31. Gains under the two offline rankings did not carry over.
+
+1. Keep text search as a strong baseline. Use the seven projects above for
+   diagnostics only. Freeze separate repositories and dates for the paired
+   downstream comparison.
+2. Measure the full rendered prompt, including diagnostics, with the target
+   model's tokenizer. Compare fixed limits and the normal adaptive setting.
+   Retain omissions, unsuccessful requests and follow-up source reads.
+3. Use executable tests to decide whether excerpts help on a task. Inspect
+   missed imports and supporting definitions separately. Only revisit ranking
+   or allocation once those outcomes identify a specific failure to fix.
+
+Keep the diagnostic independent of release gates. If excerpts cause a
+regression, bypass the call to `codeExcerpt` in the orchestrator and use
+the existing provider fallback. Keep the accounting fixes, regenerate
+packs and rerun the frozen gate. No data migration is needed.
+
 ## 4. Run a frozen downstream comparison
 
 ### Runner and frozen protocol
@@ -232,6 +357,9 @@ custody before any candidate holdout run.
 
 - Compare no supplied context, a strong lexical baseline selected on calibration
   (BM25F/FTS5), and current structural context on the same tasks.
+- Include full files selected from the same ranked paths at the same prompt
+  limit. Record how often no complete file fits. Separate that outcome from
+  a retrieval miss and retain both in the main comparison.
 - Fix search permissions across arms. The current materializer sets self-search
   to `none`; an agentic grep/self-search arm needs an explicit protocol and must
   include its searches in the measured cost. Do not label a static grep output

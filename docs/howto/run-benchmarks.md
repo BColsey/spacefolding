@@ -1,7 +1,7 @@
 ---
 title: Run Benchmarks
 description: How to run Spacefolding quality gates, task qualification, context experiments, and claim protocols.
-last_updated: 2026-10-28
+last_updated: 2026-12-22
 review_schedule: quarterly
 owner: maintainers
 doc_type: howto
@@ -28,11 +28,88 @@ npm test
 
 `lint` checks production TypeScript. `lint:benchmarks` separately checks the
 benchmark-only research modules, which are intentionally outside the product
-build configuration. Installed-package validation is `npm run smoke:package`.
+build configuration. Run `npm run smoke:package` to install a fresh tarball
+and check retrieval through the CLI and an MCP client over stdio. Both must
+identify the same original chunk when the budget forces an excerpt.
 A [retained local operational receipt](../../benchmarks/evidence/runtime-validation/2026-10-28/manifest.json)
 contains hashes and logs for the suite, package, default local model, frozen
 deterministic gate, and Docker isolation/persistence checks. It is not model-quality
 or agent-quality evidence.
+
+## Measure source coverage
+
+Run these diagnostics from a full source checkout with Node `22.17.0`. They
+read Git objects and build in-memory indexes. They never check out or execute
+the historical sources. Keep generated reports in a temporary directory.
+
+```sh
+npm run build
+work=$(mktemp -d)
+BENCH_EMBEDDING=deterministic npx tsx benchmarks/pack-coverage.ts > "$work/pack.json"
+node -e 'console.table(require(process.argv[1]).summary)' "$work/pack.json"
+```
+
+This uses the 21 qualified calibration tasks. Each hit requires the correct
+path and every line of a unique pre-fix patch region, including its context,
+inside one returned chunk. The four budgets are 512, 1,024, 2,048 and 4,096
+estimated content tokens. Compare the following fields within each row.
+
+| Field | Evidence counted |
+| --- | --- |
+| `pool` | Retrieved top ten before selection, excluding metadata-only parents |
+| `rankedFiles` | Complete files in order of first appearance in the pool, skipping those that exceed the remaining budget |
+| `whole` | Full chunks that fit. File references contribute no source. |
+| `prefix` | Same full chunks plus complete leading lines of each compressed input, using at most the cost charged to its replacement |
+| `packed` | Same full chunks plus complete, contiguous copied source in the actual response |
+
+Inspect `rows` for task-level wins and losses. Each row's `lines` object
+also counts distinct nonblank evidence lines unique in the original file.
+This shows partial coverage when an entire region would exceed the budget.
+The `snapshots` entries record base commits, source hashes, vector checks
+and exclusions. The `config` and `implementation` objects record model,
+runtime and code identities. Replays reject missing sources, mismatched
+inputs, changing candidate order, incomplete indexes and inconsistent
+content budgets. Reports exclude format and prompt overhead. Patch
+correctness and actual model billing need separate tests.
+
+To test the default local model, first cache it with `node dist/main.js download-model`
+if needed. The diagnostic disables remote model downloads.
+
+```sh
+BENCH_EMBEDDING=local npx tsx benchmarks/pack-coverage.ts > "$work/pack-local.json"
+```
+
+The [public replay instructions](../../benchmarks/PACK-COVERAGE.md#reproduce-the-public-inputs)
+cover 250 issues with human annotations from ContextBench across Django,
+GitHub CLI, clap and Vue. Run all eight reports from the same installation.
+The [runtime fingerprints](../../benchmarks/runtime-artifacts.ts) include
+absolute paths as well as file contents, so moving an installation can
+change the fingerprint. Use a single output directory for all eight files.
+
+```sh
+npx tsx benchmarks/compare-pack-coverage.ts "$work" > "$work/pooled.json"
+node -e 'console.table(require(process.argv[1]).summary)' "$work/pooled.json"
+```
+
+The comparison checks pairing, candidate consistency across budgets and
+agreement between the two text controls. Inspect `taskHitRateVsPrefix` and
+`taskHitRateVsFiles` for the paired difference in the fraction of issues
+with at least one complete region. The `emptyFilePacks` count shows how
+often the whole-file control returned no source.
+
+For a faster check of the excerpt selector in isolation, use the [pinned
+histories](../../benchmarks/PACK-COVERAGE.md#known-file-check-across-four-languages).
+
+```sh
+npx tsx benchmarks/excerpt-localization.ts > "$work/known-file.json"
+```
+
+This command reads Git objects directly from local histories under
+`corpora/{django,typescript,rust,kubernetes}`. It gives the selector the
+correct file and compares real and permuted queries with a prefix. It skips
+ranking and indexing. The root `.gitignore` and `.dockerignore` keep those
+checkouts out of Spacefolding's own index and build context. Neither
+diagnostic affects CI thresholds or promotes a research claim.
 
 ## Run The Task-Success Qualification Pipeline
 

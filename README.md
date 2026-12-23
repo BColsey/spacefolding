@@ -65,37 +65,33 @@ proves the feature improves a coding-agent task**:
 The [roadmap](docs/ROADMAP.md) maintains this scope and the gates for adding
 new capabilities.
 
-Spacefolding's proven edge is **top-1 localization (Hits@1) over lexical search
-on django and typescript** — putting the exact owning file at rank 1 before an
-agent guesses — using **structural signals** (paths, symbols, references) with
-**no compiler index**.
+## Getting useful code into a prompt
 
-Long context degrades non-linearly (**context rot** — see Chroma, *Context
-Rot*), so the engine narrows to the few right files instead of dumping the
-whole repository into the prompt. Before an agent edits, Spacefolding ranks the
-files, symbols, and snippets most likely to matter for the task, then returns a
-prompt-sized bundle the agent can read immediately.
-
-Spacefolding is **local-first × invisible-plugin (4 advertised MCP tools) ×
-structural + vector hybrid**: its default providers run on your machine (optional LLM compression sends selected context to the configured endpoint),
-plugs into Claude Code or any MCP client as a small tool surface, and combines
-paths, symbols, references, FTS5, vectors, and dependency signals instead of
-relying on one search signal alone.
+Spacefolding ranks files and snippets before an agent edits. It combines
+paths, symbols, references, SQLite full-text search and embeddings without
+requiring a compiler index. The default providers run locally. Optional LLM
+compression sends selected context to the configured endpoint.
 
 Use it when the repository is too large for an agent to scan reliably, when
 keyword search is too brittle, or when you want an MCP/local workflow that keeps
 codebase context on your machine.
 
-The payoff is fewer blind starts. On the completed Django, Spring Framework,
-and Rust held-out benchmark runs, structural retrieval put the target file in
-the top 10 results 139 / 180 times. Keyword search did that 35 / 180 times.
+With a small budget, the default packer first keeps complete chunks that fit.
+It can spend the remaining space on matching source lines from oversized code.
+Try `node dist/main.js retrieve --query "where does fillBudget run" --max-tokens 1024 --format pack`
+after indexing. The [retrieval guide](docs/concepts/retrieval-pipeline.md#what-fits-in-a-pack)
+explains how to trace clipped text to its source and what the estimate covers.
+
+The [benchmark results](#large-repository-benchmarks) distinguish ranking a
+file first, returning the relevant lines, and solving an issue. The reported
+GPU ranking results use a different model and reranker from the local defaults.
 
 | Problem | Spacefolding response |
 | --- | --- |
 | The repo is larger than the model context window. | Index the repo once, then retrieve only the files and chunks that match the current task. |
 | Keyword search misses code because names are indirect. | Use paths, symbols, references, FTS, vectors, and dependency signals together. |
-| The agent needs exact requirements and source snippets. | Keep high-priority constraints and active code hot, without summarizing them away. |
-| Useful background is too verbose. | Compress warm context into structured summaries with source links. |
+| The agent needs exact source snippets. | Keep full chunks that fit and use spare capacity for matching lines of oversized code. |
+| Useful background is too verbose. | Score the context for a task and save a separate summary of warm items. |
 | Old context might matter later. | Keep cold context in SQLite so it can be searched instead of discarded. |
 
 | If you ask an agent to... | Spacefolding is useful when it can... |
@@ -107,44 +103,29 @@ the top 10 results 139 / 180 times. Keyword search did that 35 / 180 times.
 
 ## How It Works
 
+Retrieval and routing share the SQLite index. Retrieval builds a pack for
+one query. Routing scores items against a task and can store a summary for
+later use. A retrieval request can run directly on a fresh index.
+
 ```mermaid
 flowchart LR
-  subgraph Inputs
-    code[Source files]
-    docs[README and docs]
-    chat[Conversation constraints]
-    logs[Diffs and logs]
-  end
-
-  code --> ingest[Ingest and chunk]
-  docs --> ingest
-  chat --> ingest
-  logs --> ingest
-
-  ingest --> index[Embed, index, and classify]
-  index --> score[Score against the task]
-  score --> hot[Hot: verbatim]
-  score --> warm[Warm: compressed]
-  score --> cold[Cold: archived]
-
-  hot --> retrieve[Prompt-ready context]
-  warm --> retrieve
-  cold --> search[Focused retrieval]
-  search --> retrieve
-
-  classDef hot fill:#ffe1e1,stroke:#c93d3d,color:#111;
-  classDef warm fill:#fff2bf,stroke:#b7791f,color:#111;
-  classDef cold fill:#dff1ff,stroke:#2b6cb0,color:#111;
-  class hot hot;
-  class warm warm;
-  class cold cold;
+  inputs[Files and context items] --> ingest[Classify and split]
+  ingest --> index[(SQLite index)]
+  index --> rank[Rank for a query]
+  rank --> budget[Select full chunks]
+  budget --> pack[Context pack]
+  budget -->|Spare capacity| excerpt[Excerpts or summaries]
+  excerpt --> pack
+  index --> score[Score for a task]
+  score --> routing[Store routing decisions]
+  score -->|Warm items| summary[Store a summary]
 ```
 
-| Tier | Stored as | Typical use |
+| Operation | Labels | Meaning |
 | --- | --- | --- |
-| Hot | Full text | Current task constraints, active files, exact requirements |
-| Warm | Structured summary plus source link | Useful APIs, design notes, related files |
-| Cold | Indexed archive | Older logs, distant files, background material |
+| Retrieve | `hot`, `warm` | Both contain complete indexed chunks. The `hot` label signals more dependency links. |
+| Retrieve | `compressed` | An excerpt or summary with a link back to the indexed chunk. |
+| Score | `hot`, `warm`, `cold` | Task-specific routing decisions. The index retains the source chunks in all three cases. |
 
 ## Quick Start
 
@@ -203,7 +184,7 @@ flowchart TB
 | --- | --- | --- |
 | CLI | You want local ingestion, retrieval, exports, or benchmarks. | [CLI reference](docs/reference/cli.md) |
 | MCP server | You want Claude Code or another MCP client to call Spacefolding as tools. | [Claude Code integration](docs/integration-guide.md) |
-| Web UI | You want to inspect chunks and routing state in a browser. | [Configuration](docs/configuration.md#web-ui) |
+| Web UI | You want to see how a pack spends its budget and compare excerpts with the indexed source. | [Configuration](docs/configuration.md#web-ui) |
 | Benchmarks | You want to evaluate retrieval quality, token efficiency, or a pre-registered context claim. | [Run benchmarks](docs/howto/run-benchmarks.md) |
 
 ## Feature Map
@@ -260,6 +241,12 @@ The retention step preserves accepted, rejected, invalid, indeterminate,
 safety, and unrun outcomes. Zero accepted tasks or any safety violation writes
 the ledger and abort manifest but no qualified dataset.
 
+To see how much useful source reaches the client, run the
+[pack coverage diagnostic](docs/howto/run-benchmarks.md#measure-source-coverage).
+It rebuilds pre-fix indexes and checks whether the returned text contains
+complete source regions. This is a separate question from file ranking and
+whether an agent can solve the task.
+
 The next benchmark-only layers provide:
 
 | Layer | Current role |
@@ -299,35 +286,37 @@ The benchmark is designed around the workflow Spacefolding is meant to improve:
 before a coding agent edits, can the context engine put the file it will need in
 the first few results?
 
-### The scoped, ablation-honest claim
+### File ranking in the historical GPU configuration
 
-Spacefolding's durable, genuine edge is **top-1 localization (Hits@1) over
-FTS5**: on commit-derived held-out tasks (n=100 per repo, GPU code-embedding
-model, retrieval depth 200), the `structural` hybrid beats FTS5 on Hits@1 by
-**+0.230 on django** and **+0.110 on typescript** (paired-bootstrap 95% CIs
-exclude 0), and is **not significant on rust (+0.030)**. There is **no universal
-winner**: a correctly-implemented BM25F beats the hybrid on Hits@1 on django
-(−0.150) and rust (−0.180). The composite acceptance gate (non-inferior
-recall@10 AND strictly beats FTS5 on Hits@1) therefore **passes on django +
-typescript and fails on rust** — the claim is scoped to django + typescript.
+The [frozen report](benchmarks/FROZEN-CLAIM.md) covers 100 commit-derived
+tasks per repository at depth 200. It used `Salesforce/SFR-Embedding-Code-400M_R`
+and the keyword reranker, which is now opt-in. Compared with FTS5, structural
+retrieval placed a target file first **23 percentage points more often on
+Django** and **11 points more often on TypeScript**. The paired 95% intervals
+excluded zero. The three-point difference on Rust was inconclusive. BM25F
+placed a target first more often on Django and Rust.
 
-The full claim, the 3-language R@10 / Hits@1 table, the paired-bootstrap CIs,
-and the rust-exclusion reason live in [`benchmarks/FROZEN-CLAIM.md`](benchmarks/FROZEN-CLAIM.md).
+### Source in the final pack
 
-> **Honest scope.** Spacefolding is not a universal retrieval winner. On
-> commit-derived held-out tasks, a correctly-implemented BM25F beats it on
-> top-1 (Hits@1) on django and rust. Its one durable, genuine edge is top-1
-> localization over FTS, which holds on django and typescript and FAILS on
-> rust. A separate **deterministic-embedding Recall@10** ablation drops from
-> 0.875 to 0.524 on django and 0.604 to 0.320 on typescript. Those are not
-> GPU Hits@1 observations and do not establish the mechanism of the top-1 win.
-> The full claim and configuration limits live in benchmarks/FROZEN-CLAIM.md.
+The [source coverage report](benchmarks/PACK-COVERAGE.md) checks the text
+that survives selection on pre-fix revisions of four projects. With local
+structural retrieval and a limit of 1,024 estimated content tokens, the pack
+delivered a complete annotated region on **54 of 250 issues**, up from 31
+on the earlier build. With adaptive defaults the change from 116 to 118
+was inconclusive.
 
-### The compression-losslessness debunk (Paper #2)
+At 1,024, the new pack's full chunks alone reached 32 issues. Spending
+the excerpt allowance on leading lines reached 50. The difference from
+leading lines was inconclusive and varied by project. Text search reached
+65 with the same packer. These measurements do not establish patch quality
+or agent cost. For a strict input limit, [count the formatted prompt](docs/concepts/retrieval-pipeline.md#check-the-final-prompt-size).
 
-Pre-retrieval **LLMLingua-2 corpus compression is NOT lossless-enough for
-commit-level code retrieval**: 4 of 15 (regime × rate) cells hit the kill
-criterion (typescript@10x, rust@2x/5x/10x). The narrative and the per-cell
+### Historical corpus compression experiment
+
+In the historical LLMLingua-2 experiment, compressing the corpus **before**
+retrieval crossed the loss threshold in four of 15 configurations
+(TypeScript at 10×, Rust at 2×, 5× and 10×). The new selector runs **after**
+retrieval and keeps the indexed source. The historical narrative and per-cell
 manifest live in
 [`benchmarks/COMPRESSION-CLAIM.md`](benchmarks/COMPRESSION-CLAIM.md) and
 [`benchmarks/claims/compression-losslessness.json`](benchmarks/claims/compression-losslessness.json).
@@ -348,10 +337,9 @@ early that target appears in the ranked list:
 | NDCG@10 | The needed file appears high in the first 10, not buried near the bottom. |
 | MRR | The first correct hit appears early. A score near 1 means rank 1. |
 
-As a secondary structural-vs-keyword recall signal (not the headline — the
-scoped top-1 claim above is the headline), the large-repository snapshot
-captured on May 27, 2026 showed structural retrieval finding the target file in
-the top 10 more often than keyword search on completed 60-task held-out runs:
+An earlier snapshot from May 27, 2026 reported top-ten hits against a
+simple keyword control on three sets of 60 tasks. The generated inputs and
+outputs were temporary files, so these counts remain historical.
 
 - Combined: 139 / 180 with structural retrieval, compared with 35 / 180 for
   keyword search.
@@ -361,9 +349,6 @@ the top 10 more often than keyword search on completed 60-task held-out runs:
   keyword search.
 - Rust: 38 / 60 with structural retrieval, compared with 5 / 60 for keyword
   search.
-
-Structural retrieval does this by combining paths, symbols, references, FTS,
-vectors, and dependency signals instead of relying on one search signal alone.
 
 A larger Kibana retry tested a 1.8 GB checkout with 63,399 supported source
 files and 222,701 extracted symbols. In that 20-task structural run, every
@@ -394,6 +379,10 @@ the full tables, commands, and caveats.
 
 ## Development
 
+Use Node `22.17.0` for the full test suite. The benchmark judge checks this
+exact version. With nvm, run `nvm use` from the checkout before installing
+dependencies. On a fresh checkout, `npm ci` installs the locked versions.
+
 ```bash
 npm run build
 npm run lint
@@ -403,7 +392,10 @@ npm test
 npm run smoke:package
 ```
 
-Benchmark commands and acceptance criteria are documented in [run benchmarks](docs/howto/run-benchmarks.md). Current, honest benchmark numbers live in [benchmarks/COMMIT-DERIVED-FINDINGS.md](benchmarks/COMMIT-DERIVED-FINDINGS.md) ([RESULTS.md](benchmarks/RESULTS.md) / [E2E-RESULTS.md](benchmarks/E2E-RESULTS.md) are retired redirects).
+The [benchmark guide](docs/howto/run-benchmarks.md) covers acceptance
+criteria and replay commands. See [file localization](benchmarks/COMMIT-DERIVED-FINDINGS.md)
+for ranked paths and [source coverage](benchmarks/PACK-COVERAGE.md)
+for the code that reaches a pack.
 
 ## Contributing, Security, License
 

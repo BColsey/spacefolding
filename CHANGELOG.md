@@ -5,6 +5,43 @@ All notable changes to Spacefolding are documented here. This project adheres to
 
 ## [Unreleased]
 
+### Source coverage under tight retrieval budgets (2026-12-22)
+
+- The default packer can return query-focused excerpts of oversized code
+  using the existing compressed tier and original chunk IDs. Full chunks
+  keep their selection order. All summaries use the same content estimator.
+- Fixed repeated budget charges, repeated overlap, lost punctuation and imports,
+  broken Unicode boundaries, and non-advancing splits at high overlap.
+  The splitter checks the full numeric value of each size setting.
+  Language detection now recognizes code without common keywords. Use a
+  fresh index to apply the new boundaries and types to unchanged files.
+- Indexing falls back to the built-in parser when an optional extractor
+  exits before it reads the input.
+- Search streams narrower SQLite rows and reuses repeated reference names
+  within a query. Vector compatibility checks and searches use one snapshot
+  during concurrent model updates. Sparse retrieval loads ordered reference
+  names per chunk and can fall back to the full records on older SQLite builds.
+- The deterministic embedding provider reads each normalized input once
+  and produces the same vectors as existing indexes.
+- MCP resource links for excerpts point to the stored source. Concise and
+  detailed responses share one symbol lookup per returned chunk.
+- Set a token limit in the web inspector, see the returned lines alongside
+  their indexed source and page through matching chunks.
+- Added [source coverage diagnostics](docs/howto/run-benchmarks.md#measure-source-coverage)
+  for the calibration set, four ContextBench projects and four Git histories.
+  The public replay compares excerpts with complete chunks, leading lines
+  and whole files, including issues with no source match.
+- Spacefolding's own project scan and Docker build context skip benchmark
+  checkouts under the top-level `corpora/` directory. You can still index
+  a checkout directly.
+- After a successful build, remove obsolete JavaScript and declarations when
+  their source maps identify a deleted TypeScript module. This keeps removed
+  modules out of packages and benchmark fingerprints.
+- Updated the MCP SDK's transitive Hono dependency from 4.13.23 to
+  4.13.28 in the lockfile to address
+  [GHSA-fchq-xxfc-3c5m](https://github.com/advisories/GHSA-fchq-xxfc-3c5m).
+  The frozen judge still uses Vitest 4.1.9.
+
 ### Retrieval hot path and default reranker (2026-12-04)
 
 - The keyword-overlap reranker is no longer installed by default; set

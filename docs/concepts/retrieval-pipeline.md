@@ -1,7 +1,7 @@
 ---
 title: Retrieval Pipeline
 description: Explanation of Spacefolding query planning, retrieval strategies, selection modes, and token budgets.
-last_updated: 2026-07-08
+last_updated: 2026-12-22
 review_schedule: quarterly
 owner: maintainers
 doc_type: explanation
@@ -21,18 +21,21 @@ flowchart LR
   candidates --> rank[Score and merge sources]
   rank --> select[Focused/broad/exhaustive selection]
   select --> budget[Budget fill]
-  budget --> result[Chunks plus retrieval metadata]
+  budget --> overflow[Use spare space for excerpts or summaries]
+  overflow --> result[Chunks plus retrieval metadata]
 ```
 
 ## Fusion and relevance floor
 
-Sources are merged by Weighted Reciprocal Rank Fusion (RRF, k=60): a chunk at
+Most strategies use weighted reciprocal rank fusion (RRF, k=60). A chunk at
 1-based rank r in a source contributes weight/(60+r), summed across sources.
 RRF is scale-free and replaced the earlier min-max score normalization. An
 absolute relevance floor is applied per source before ranking: vector cosine
 < 0.2 is dropped, structural/dependency scores <= 0 are dropped, and fts/graph
 presence is kept as its own signal. Calibration numbers live in
 [`benchmarks/FROZEN-CLAIM.md`](../../benchmarks/FROZEN-CLAIM.md).
+With deterministic embeddings, `structural` uses lexical scores, paths, symbols
+and references directly. It skips vector fusion and the optional reranker.
 
 ## Query Planning
 
@@ -58,7 +61,9 @@ Narrow queries receive a smaller effective budget. Broad queries receive a large
 | `text` | FTS5 and lexical search | Deterministic embeddings or keyword-heavy tasks |
 | `graph` | Dependency links | Explicit relationship traversal |
 
-Adaptive strategy selection depends on `EMBEDDING_PROVIDER`:
+An explicit strategy wins. Otherwise the CLI and MCP use `structural` when the
+index has code symbols. For indexes without symbols, the planner uses
+`EMBEDDING_PROVIDER` to choose the default.
 
 | Provider | Adaptive strategy |
 | --- | --- |
@@ -72,8 +77,6 @@ vector-only is strictly dominated by it on the commit-derived benchmark (no
 universal winner — a correct path-aware BM25F leads top-1 on django/rust). See
 [`benchmarks/FROZEN-CLAIM.md`](../../benchmarks/FROZEN-CLAIM.md).
 
-When code symbols are indexed, CLI and MCP retrieval can use `structural` for code-aware matching.
-
 ## Selection Modes
 
 | Mode | Target budgets by complexity | Selection behavior |
@@ -82,7 +85,33 @@ When code symbols are indexed, CLI and MCP retrieval can use `structural` for co
 | `broad` | 16k narrow, 28k moderate, 40k broad | Widens coverage for ambiguous tasks. |
 | `exhaustive` | Caller hard budget | Preserves raw breadth for manual inspection and ranking benchmarks. |
 
-The hard budget still wins. If `maxTokens` is lower than the target budget, Spacefolding uses the lower hard limit.
+The first three candidates in focused mode and the first five in broad mode
+can raise the target. The caller's `maxTokens` still caps that target. A high
+rank alone does not guarantee that a large chunk fits.
+
+## What fits in a pack
+
+Spacefolding charges each returned chunk `ceil(text.length / 4)` estimated
+tokens. JavaScript counts UTF-16 code units here. This estimate includes
+clipping markers and overlap. Allow extra room for the prompt, formatting,
+diagnostics, tool output and differences in the model's tokenizer.
+
+1. The engine visits selected candidates in rank order and keeps each complete
+   chunk that fits. A smaller chunk can fit after a larger one was skipped.
+   A `hot` label based on dependencies does not move a chunk up the ranking.
+2. With space left, it considers up to five omitted candidates in score order.
+   The default deterministic compressor can return an excerpt around matching
+   identifiers in code. It copies consecutive lines from the indexed chunk.
+   A line containing `[…]` marks clipped text. A match can still fall outside
+   the excerpt, and a chunk may already cover only part of a file.
+3. An excerpt uses the existing `compressed` tier. Detailed JSON records the
+   original ID in `compressedFrom`. Markdown shows it as **Original chunk**.
+   A file reference can appear when no matching lines fit. Other configured
+   compressors produce their own summaries. The engine checks the final size
+   before including any of them.
+
+Full indexed text stays available. To inspect a clipped function, narrow the
+query to its identifier and increase the budget, or open the file directly.
 
 ## Example
 
@@ -91,10 +120,39 @@ node dist/main.js retrieve \
   --query "where does retrieve_context decide focused mode budgets" \
   --strategy structural \
   --mode focused \
-  --max-tokens 50000
+  --max-tokens 1024 \
+  --format pack
 ```
 
 Expected output includes query intent, strategy, mode, target budget, hard budget, selected chunks, retrieval sources, and dropped-candidate counts.
+
+## Check the final prompt size
+
+For a hard input limit, count the text you will send with the target
+model's tokenizer. A Markdown pack includes the query, chunk IDs, ranking
+details and omission reasons. A long issue description alone can exceed
+the requested content budget.
+
+For example, with [tiktoken](https://github.com/openai/tiktoken) installed,
+this checks the complete CLI output against a 2,048-token allowance using
+`o200k_base`. The first run may download the encoding. Tokenization runs
+locally. Use the encoding for your model and reserve space for the rest
+of the conversation and tool definitions.
+
+```sh
+node dist/main.js retrieve --query "where does fillBudget run" \
+  --max-tokens 1024 --format pack |
+python3 -c '
+import sys, tiktoken
+pack = sys.stdin.buffer.read().decode("utf-8")
+if not pack.strip():
+    raise SystemExit("No context pack received")
+count = len(tiktoken.get_encoding("o200k_base").encode_ordinary(pack))
+print(count, "tokens in the Markdown pack")
+if count > 2048:
+    raise SystemExit("Reduce the query, candidate count or content budget")
+'
+```
 
 ## See Also
 

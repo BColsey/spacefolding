@@ -1,7 +1,7 @@
 ---
 title: CLI Reference
 description: Command-line reference for running, ingesting, retrieving, exporting, and inspecting Spacefolding context.
-last_updated: 2026-07-08
+last_updated: 2026-12-22
 review_schedule: quarterly
 owner: maintainers
 doc_type: reference
@@ -105,7 +105,7 @@ node dist/main.js retrieve --query "fix auth timeout" --format pack
 | Option | Default | Description |
 | --- | --- | --- |
 | `--query <text>` | Required | Task-shaped retrieval query. |
-| `--max-tokens <number>` | Adaptive | Hard result budget. |
+| `--max-tokens <number>` | Adaptive | Limit on estimated chunk content, including excerpts. Formatting and diagnostics are extra. |
 | `--strategy <type>` | Adaptive | `structural`, `hybrid`, `vector`, `text`, or `graph`. |
 | `--mode <type>` | `focused` | `focused`, `broad`, or `exhaustive`. |
 | `--top-k <number>` | Adaptive | Retrieval candidates before selection. |
@@ -113,7 +113,10 @@ node dist/main.js retrieve --query "fix auth timeout" --format pack
 | `--max-hops <number>` | Strategy-dependent | Graph traversal hops. |
 | `--format <type>` | `summary` | `summary` for terminal diagnostics or `pack` for an agent-ready Markdown context pack. |
 
-See [retrieval pipeline](../concepts/retrieval-pipeline.md) for strategy and mode behavior.
+Use `--format pack` to see the full selected text. The terminal summary shows
+only a preview. See [what fits in a pack](../concepts/retrieval-pipeline.md#what-fits-in-a-pack)
+for clipping markers, source IDs and token accounting. To enforce a strict
+limit on the rendered Markdown, [check the final prompt size](../concepts/retrieval-pipeline.md#check-the-final-prompt-size).
 
 ## score
 

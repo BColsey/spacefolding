@@ -1,7 +1,7 @@
 ---
 title: Configuration Reference
 description: Environment variables, providers, retrieval defaults, routing weights, Docker, and web UI settings for Spacefolding.
-last_updated: 2026-07-08
+last_updated: 2026-12-22
 review_schedule: quarterly
 owner: maintainers
 doc_type: reference
@@ -38,8 +38,8 @@ Spacefolding is configured with environment variables. The default Docker setup 
 | `LLMLINGUA_USE_V2` | `true` | Use LLMLingua-2 token-classifier mode. Set `false` with a v1 causal-LM `LLMLINGUA_MODEL` for v1-family replication. |
 | `LLMLINGUA_RATE` | `0.5` | Target token compression rate. |
 | `LLMLINGUA_RPC_TIMEOUT_MS` | `300000` | Per-request timeout for the LLMLingua Python sidecar. |
-| `CHUNK_MAX_TOKENS` | `2000` | Max tokens per child chunk. |
-| `CHUNK_OVERLAP_TOKENS` | `200` | Overlap between child chunks. |
+| `CHUNK_MAX_TOKENS` | `2000` | Positive integer. Target size of a child in estimated content tokens before overlap. |
+| `CHUNK_OVERLAP_TOKENS` | `200` | Nonnegative integer. Prefix a child with up to this much of its predecessor and a clipping marker. Use `0` to disable overlap. |
 | `CHUNK_STRATEGY` | `auto` | `auto`, `recursive`, `code`, or `markdown`. |
 | `CHUNK_TREE_SITTER` | unset | Set to `1` for tree-sitter-backed code chunking when available. |
 | `SPACEFOLDING_DISABLE_AST_SUBPROCESS` | unset | Set to `1` to disable AST subprocess indexing. |
@@ -82,6 +82,25 @@ allowed roots (MCP). The orchestrator itself remains a trusted internal API and 
 not re-checked by this boundary.
 
 ## Index ownership and rebuilding
+
+Retrieval uses the current packer immediately, including for an existing index.
+The splitter and file classifier run at ingestion. Unchanged files can reuse
+their old chunks even after these rules change. Supported programming
+languages now identify code even in a file without a typical keyword, such
+as a Python constants module. To update all existing boundaries and types,
+ingest into a fresh database and keep the original for any stored memories.
+
+```sh
+node dist/main.js --db ./data/rebuilt.db ingest-project .
+node dist/main.js --db ./data/rebuilt.db retrieve --query "where does fillBudget run" --format pack
+```
+
+In this repository, the root `.gitignore` excludes the benchmark checkouts
+under `corpora/`. A successful root sync can remove files previously indexed
+from there as part of Spacefolding. To search a benchmark project, ingest
+its own directory as the project root. A separate database keeps those
+results out of Spacefolding queries. Other projects can use the name
+`corpora` without any special handling.
 
 Project ingestion synchronizes current files within a canonical project root.
 Changed files replace old chunk trees; removed or newly excluded files leave the
@@ -299,6 +318,18 @@ CHUNK_TREE_SITTER=1
 | `recursive` | Split by paragraph, sentence, then words. |
 
 ## Web UI
+
+Enter a query, choose a mode and select **Retrieve**. Leave **Token limit**
+empty for the adaptive budget or enter a positive integer. The bar shows
+how much of the target each returned chunk uses, in pack order. Blue marks
+full chunks and violet marks compressed content. The totals estimate source
+and summary text only.
+
+Expand a result to see the returned text and ranking details. For a
+compressed result, **Compare with indexed chunk** shows the stored source.
+The same ID appears near the top of **Indexed chunks**. Select it to see
+dependencies. The table shows 50 rows per page. **Refresh** reloads the
+index and clears the current selection.
 
 The web UI starts with the MCP server when `WEB_PORT` is greater than `0`.
 Both HTTP surfaces validate Host/Origin and reject cross-origin browser requests.

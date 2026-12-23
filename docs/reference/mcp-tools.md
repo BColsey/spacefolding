@@ -1,7 +1,7 @@
 ---
 title: MCP Tools Reference
 description: Reference for Spacefolding MCP tool names, inputs, outputs, and common workflows.
-last_updated: 2026-07-08
+last_updated: 2026-12-22
 review_schedule: quarterly
 owner: maintainers
 doc_type: reference
@@ -74,7 +74,7 @@ When the index is populated, it retrieves and packs. The response mirrors `retri
 | --- | --- | --- | --- |
 | `task` | Yes | — | The task to gather context for (used as the retrieval query). String. |
 | `rootPath` | No | — | Project root to ingest first if the index is empty. Must be within `SF_INGEST_ROOTS`. |
-| `maxTokens` | No | Auto | Maximum token budget for the packed context. |
+| `maxTokens` | No | Auto | Limit on estimated chunk content, including excerpts. Formatting and diagnostics are extra. |
 | `strategy` | No | Adaptive | `structural`, `hybrid`, `vector`, `text`, or `graph`. |
 | `mode` | No | `focused` | Retrieval selection mode: `focused`, `broad`, or `exhaustive`. |
 | `topK` | No | Adaptive | Max retrieval candidates before selection and token budgeting. |
@@ -106,7 +106,7 @@ Focused structural / vector / text retrieval with automatic token-budget control
 | Parameter | Required | Default | Description |
 | --- | --- | --- | --- |
 | `query` | Yes | — | Task-shaped search query. |
-| `maxTokens` | No | Adaptive | Hard token budget for returned context. |
+| `maxTokens` | No | Adaptive | Limit on estimated chunk content, including excerpts. Formatting and diagnostics are extra. |
 | `strategy` | No | Adaptive | `structural`, `hybrid`, `vector`, `text`, or `graph`. (`structural` when code symbols are indexed, otherwise adaptive on embedding provider.) |
 | `mode` | No | `focused` | `focused` (compact high-confidence), `broad` (more coverage), or `exhaustive` (legacy breadth). |
 | `topK` | No | Adaptive | Retrieval candidates before selection. |
@@ -115,15 +115,66 @@ Focused structural / vector / text retrieval with automatic token-budget control
 | `format` | No | `json` | `json` returns structured fields. `pack` returns an agent-ready Markdown context pack with selected chunks, reasons, token use, and omissions. |
 | `explain` | No | `false` | When `true`, include a `routingExplanation` object explaining why retrieved chunks were routed to their tiers. |
 | `score` | No | `false` | When `true`, score + route all chunks into hot/warm/cold for this query and include the `routing` object in the response. |
-| `response_format` | No | `detailed` | Model-visible text verbosity. `detailed` (default) returns the full legacy body. `concise` returns only id/path/type/text/tier per chunk and moves scores/diagnostics into structuredContent to cut tokens. |
+| `response_format` | No | `detailed` | `detailed` includes diagnostics. `concise` returns the ID, path, type, text, tier and display name per chunk. |
 
 ### Response surface
 
-Both `retrieve_context` and `get_context_for_task` return a **structuredContent** object (`{ scores, sources, chunks[] }`) plus one **resource_link** content block per chunk (`uri: sf://chunk/{id}`) for lazy resolution. The server advertises `tools: { structuredContent: true }` in capabilities.
+Both `retrieve_context` and `get_context_for_task` return a **structuredContent**
+object (`{ scores, sources, chunks[] }`) plus one **resource_link** content block
+per chunk. The URI `sf://chunk/{id}` identifies the stored source, including
+for excerpts. Scores and sources use the returned chunk ID. The server
+advertises `tools: { structuredContent: true }`. It does not advertise an MCP
+resource reader.
 
-`response_format: concise` strips per-chunk scores/sources/diagnostics from the model-visible text body (they remain in `structuredContent`). `format: pack` is an exception: it returns a plain Markdown context pack and does **not** include structuredContent or resource_link blocks.
+With `response_format: concise`, scores and sources remain available in
+`structuredContent`. The text body omits those fields and detailed ranking
+diagnostics. With `format: pack`, the response contains just the Markdown
+context pack, without `structuredContent` or `resource_link` blocks.
 
-See [retrieval pipeline](../concepts/retrieval-pipeline.md) for strategy and mode details.
+Detailed JSON uses `tier: "compressed"` for both excerpts and summaries.
+`compressedFrom` identifies the indexed source. An excerpt can include a
+`[…]` line on either side. Its symbol name comes from a visible indexed
+signature when available. See [what fits in a pack](../concepts/retrieval-pipeline.md#what-fits-in-a-pack)
+for the estimation rule and an example.
+
+### Enforce a limit in an MCP client
+
+If your client controls the text sent to the model, it can keep diagnostics
+locally and send a compact list of path and text pairs. Request
+`response_format: concise`, check that the call succeeded and parse the
+JSON in the first text block. Use its `chunks` array. The entries in
+`structuredContent` contain metadata and omit the text.
+
+The following Python example tries each returned chunk in order. It counts
+the exact serialized string after adding an entry, including escaped quotes,
+newlines and paths. Supply the target tokenizer's ordinary text encoder,
+such as `encoding.encode_ordinary` in [tiktoken](https://github.com/openai/tiktoken).
+
+```python
+import json
+
+def fit_context(chunks, encode, limit):
+    selected = []
+    payload = None
+    for chunk in chunks:
+        item = [chunk.get("path") or chunk["id"], chunk["text"]]
+        candidate = json.dumps(selected + [item], ensure_ascii=False, separators=(",", ":"))
+        if len(encode(candidate)) <= limit:
+            selected.append(item)
+            payload = candidate
+    return payload
+```
+
+Send the returned string as is. A large entry can be skipped even if it
+ranks first. If the function returns `None` for a nonempty result, try
+one more retrieval with a smaller `maxTokens`, for example half the first
+request. Check that result against the **same** final limit. A smaller
+request can fit more entries but lose relevant code. See the
+[measured tradeoff](../../benchmarks/PACK-COVERAGE.md#what-survives-a-strict-client-limit).
+
+Count the prompt, tools and message framing separately. This check only
+bounds the returned string. It cannot constrain a host that forwards the
+entire MCP result automatically.
 
 ## ingest
 
