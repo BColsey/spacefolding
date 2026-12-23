@@ -33,6 +33,27 @@ describe('watch-paths constants', () => {
 });
 
 describe('createProjectIgnore', () => {
+  it('preserves significant spaces, literal tabs and escaped first characters in project rules', () => {
+    const dir = freshDir('sf-spaces-');
+    writeFileSync(join(dir, '.gitignore'), '\uFEFF# comment\r\n  x.ts  \r\nname\\   \nonly\t\n\\#x.ts\n\\!x.ts\n');
+    const ignored = createProjectIgnore(dir);
+    for (const name of ['  x.ts', 'name ', 'only\t', '#x.ts', '!x.ts']) {
+      expect(ignored(join(dir, name)), name).toBe(true);
+    }
+    for (const name of ['x.ts', 'name', 'name  ', 'only']) expect(ignored(join(dir, name)), name).toBe(false);
+  });
+
+  it('keeps a malformed or descending range from disrupting other rules in the same file', () => {
+    const dir = freshDir('sf-bad-range-');
+    writeFileSync(join(dir, '.gitignore'), '[z-a].ts\n[ab.ts\n[!].ts\n*.env\n*.ts\\\n');
+    const ignored = createProjectIgnore(dir);
+    // Git still matches the first character of a descending range.
+    expect(ignored(join(dir, 'z.ts'))).toBe(true);
+    expect(ignored(join(dir, 'a.ts'))).toBe(false);
+    expect(ignored(join(dir, '[ab.ts'))).toBe(false);
+    expect(ignored(join(dir, 'settings.env'))).toBe(true);
+  });
+
   it('applies the last matching rule at each level and reads new rules on the next scan', () => {
     const dir = freshDir('sf-rule-snapshot-');
     const sub = join(dir, 'src');
@@ -117,6 +138,22 @@ describe('loadGitignorePatterns', () => {
 });
 
 describe('shouldIgnorePath', () => {
+  it('matches Git character classes, including escaped and negated members, within a component', () => {
+    const names = ['0', '9', 'a', 'd', 'z', 'Q', '_', '-', ']', '[', ' '];
+    const match = (pattern: string) => names.filter(name => shouldIgnorePath('src/' + name + '.ts', [pattern + '.ts']));
+    expect(match('[[:digit:]]')).toEqual(['0', '9']);
+    expect(match('[[:alpha:]_]')).toEqual(['a', 'd', 'z', 'Q', '_']);
+    expect(match('[![:alnum:]]')).toEqual(['_', '-', ']', '[', ' ']);
+    expect(match('[\\d]')).toEqual(['d']);
+    expect(match('[]]')).toEqual([']']);
+    expect(match('[\\]]')).toEqual([']']);
+    expect(match('[!]]')).toEqual(names.filter(n => n !== ']'));
+    expect(match('[a\\-z]')).toEqual(['a', 'z', '-']);
+    expect(match('[[:unknown:]]')).toEqual([]);
+    expect(shouldIgnorePath('src/q/app.ts', ['src/*[!0-9]app.ts'])).toBe(false);
+    expect(shouldIgnorePath('src/qaapp.ts', ['src/*[!0-9]app.ts'])).toBe(true);
+  });
+
   it('treats repeated stars as recursive only at directory boundaries', () => {
     const paths = ['docs/local.ts', 'docs/ui/local.ts', 'docs/ui/sub/local.ts'];
     const matched = (pattern: string) => paths.filter(path => shouldIgnorePath(path, [pattern]));

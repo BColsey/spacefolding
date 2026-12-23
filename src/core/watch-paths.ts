@@ -15,17 +15,80 @@ export function projectRootFor(root: string): string {
   try { return realpathSync(root); } catch { return resolve(root); }
 }
 
-export function loadGitignorePatterns(root: string): string[] {
+function ignoreLines(root: string): string[] {
   const path = join(root, '.gitignore');
   if (!existsSync(path)) return [];
   try {
     if (!lstatSync(path).isFile()) return [];
-    return readFileSync(path, 'utf-8').split(/\r?\n/).map(line => line.trim())
-      .filter(line => line.length > 0 && !line.startsWith('#'));
+    return readFileSync(path, 'utf-8').replace(/^\uFEFF/, '').split(/\r?\n/);
   } catch { return []; }
 }
 
-function globPattern(pattern: string): string {
+// Preserve the trimmed list used by callers of this helper. Project walks
+// need the original lines because leading and escaped spaces are literal.
+export function loadGitignorePatterns(root: string): string[] {
+  return ignoreLines(root).map(line => line.trim()).filter(line => line.length > 0 && !line.startsWith('#'));
+}
+
+function projectPattern(line: string): string {
+  if (line.startsWith('#')) return '';
+  if (!line.endsWith(' ')) return line;
+  let end = 0;
+  for (let i = 0; i < line.length; i++) {
+    if (line[i] === ' ') continue;
+    if (line[i] === '\\') i++;
+    end = i + 1;
+  }
+  return line.slice(0, end);
+}
+
+const namedClasses = new Map([
+  ['alnum', 'a-zA-Z0-9'], ['alpha', 'a-zA-Z'], ['blank', ' \\t'], ['cntrl', '\\x00-\\x1f\\x7f'],
+  ['digit', '0-9'], ['graph', '\\x21-\\x7e'], ['lower', 'a-z'], ['print', '\\x20-\\x7e'],
+  ['punct', '\\x21-\\x2f\\x3a-\\x40\\x5b-\\x60\\x7b-\\x7e'], ['space', '\\t\\n\\r '],
+  ['upper', 'A-Z'], ['xdigit', 'a-fA-F0-9'],
+]);
+
+// Parse Git's bracket syntax before building a RegExp. A literal such as
+// "\d" in a bracket matches d, and a negated set still cannot match '/'.
+function bracket(pattern: string, i: number) {
+  const negate = pattern[i] === '!' || pattern[i] === '^';
+  if (negate) i++;
+  const literal = () => {
+    if (pattern[i] === '\\') i++;
+    return pattern[i++];
+  };
+  const escape = (ch: string) => '\\u' + ch.charCodeAt(0).toString(16).padStart(4, '0');
+  let chars = '';
+  while (i < pattern.length) {
+    if (pattern[i] === ']' && chars) {
+      return { source: '(?!/)[' + (negate ? '^' : '') + chars + ']', end: i };
+    }
+    if (pattern.startsWith('[:', i)) {
+      const end = pattern.indexOf(':]', i + 2);
+      if (end >= 0) {
+        const members = namedClasses.get(pattern.slice(i + 2, end));
+        if (!members) return null;
+        chars += members;
+        i = end + 2;
+        continue;
+      }
+    }
+    const first = literal();
+    if (!first) return null;
+    chars += escape(first);
+    if (pattern[i] === '-' && pattern[i + 1] !== ']') {
+      i++;
+      const last = literal();
+      if (!last) return null;
+      // Git retains the first member when the range is descending.
+      if (last > first) chars += '-' + escape(last);
+    }
+  }
+  return null;
+}
+
+function globPattern(pattern: string): string | null {
   let result = '';
   for (let i = 0; i < pattern.length; i++) {
     const ch = pattern[i];
@@ -39,12 +102,12 @@ function globPattern(pattern: string): string {
       else result += '[^/]*';
     } else if (ch === '?') result += '[^/]';
     else if (ch === '[') {
-      const end = pattern.indexOf(']', i + 1);
-      if (end > i + 1) {
-        const chars = pattern.slice(i + 1, end).replace(/^!/, '^');
-        result += `[${chars}]`; i = end;
-      } else result += '\\[';
-    } else if (ch === '\\' && i + 1 < pattern.length) {
+      const group = bracket(pattern, i + 1);
+      if (!group) return null;
+      result += group.source;
+      i = group.end;
+    } else if (ch === '\\') {
+      if (i + 1 === pattern.length) return null;
       result += pattern[++i].replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
     } else result += ch.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
   }
@@ -63,7 +126,9 @@ function compileRules(patterns: readonly string[]): IgnoreRule[] {
     const anchored = pattern.includes('/');
     if (pattern.startsWith('/')) pattern = pattern.slice(1);
     if (!pattern) continue;
-    const matcher = new RegExp(`${anchored ? '^' : '(^|/)'}${globPattern(pattern)}$`);
+    const source = globPattern(pattern);
+    if (source === null) continue;
+    const matcher = new RegExp(`${anchored ? '^' : '(^|/)'}${source}$`, 's');
     rules.push({ matcher, directoriesOnly, ignore: !negate });
   }
   return rules;
@@ -125,7 +190,7 @@ export function createProjectIgnore(root: string): (path: string) => boolean {
       if (matchesDefaultIgnore(parts[i])) return true;
       let rules = cache.get(dir);
       if (!rules) {
-        rules = compileRules(loadGitignorePatterns(dir));
+        rules = compileRules(ignoreLines(dir).map(projectPattern));
         cache.set(dir, rules);
       }
       if (rules.length) ancestors.push({ depth: i, rules });

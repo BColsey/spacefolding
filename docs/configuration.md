@@ -134,8 +134,12 @@ parent between enumeration and reading, rerun the scan after the tree settles.
 
 Project selection supports nested `.gitignore` files and negation. For
 example, `src/**.ts` matches TypeScript files directly under `src`, while
-`src/**/*.ts` also matches subdirectories. A nested rule cannot re-include
-an excluded parent. The scanner reads rules once per directory per walk.
+`src/**/*.ts` also matches subdirectories. Bracket patterns such as
+`log[0-9].ts` and `log[[:digit:]].ts` match a single digit. An unclosed
+bracket or a final unpaired backslash makes that rule ineffective. Leading
+spaces and escaped trailing spaces are literal. A nested rule cannot
+re-include an excluded parent. The scanner reads rules once per directory
+per walk. See Git's [pattern format](https://git-scm.com/docs/gitignore#_pattern_format).
 Git's global excludes and `.git/info/exclude` are not consulted.
 
 Use `--include-tests`, `--include-benchmarks` and `--no-docs` to control
