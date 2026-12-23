@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { SQLiteRepository } from '../src/storage/repository.js';
 import { HybridRetriever } from '../src/core/retriever.js';
+import { parseStructuralQuery } from '../src/core/query-planner.js';
 import {
   budgetForSelectedCandidates,
   createRetrievalSelectionPolicy,
@@ -160,6 +161,44 @@ describe('deterministic structural reads', () => {
     const search = (query = 'ReadAccount') => retriever.retrieve(query, { strategy: 'structural' });
     return { reader, writer, chunk, set, search, refs, symbols };
   }
+
+  it('scores repeated reference rows in insertion order even when the lookup keys sort differently', () => {
+    const { reader, chunk } = fixture();
+    const second = makeChunk('two', 'src/other.ts', 3);
+    reader.storeChunk(second);
+    for (const [owner, targets] of [
+      [chunk, ['zShared', 'mShared', 'zShared']],
+      [second, ['bShared', 'aShared', 'bShared']],
+    ] as const) {
+      reader.storeCodeStructure(owner.id, [], targets.map((target, index) => ({
+        ...makeReference(owner, target), id: `${owner.id}:${index}`,
+      })));
+    }
+    const query = parseStructuralQuery('shared');
+    const results = reader.searchByStructure(query);
+    expect(results.map(r => r.chunkId)).toEqual(['one', 'two']);
+    expect(results[0].reasons).toEqual([
+      'direct reference partial match: zShared', 'reference token boost: zShared',
+      'direct reference partial match: mShared', 'reference token boost: mShared',
+    ]);
+    expect(results[0].structuralScore).toBeCloseTo(3 * (0.22 + 0.08));
+    expect(results[0].dependencyBoost).toBe(0.12);
+    const unused = Array.from({ length: 17 }, (_, i) => `unmatched${i}`);
+    expect(reader.searchByStructure({ ...query, identifierParts: [...query.identifierParts, ...unused] })).toEqual(results);
+  });
+
+  it('counts every matching symbol part, including short, mixed-case and non-ASCII tokens', () => {
+    const { reader, chunk } = fixture();
+    reader.storeCodeStructure(chunk.id, [
+      { ...makeSymbol(chunk, 'DbDbField'), normalizedName: 'stored_alias' },
+      makeSymbol(chunk, 'Ångström_value'),
+    ], []);
+    // The last symbol earns both a token match and a normalized partial match.
+    for (const [part, expected] of [['db', 0.55], ['field', 0.3], ['ångström', 0.7], ['fields', 0]] as const) {
+      const query = { ...parseStructuralQuery(''), identifierParts: [part] };
+      expect(reader.searchByStructure(query)[0]?.structuralScore ?? 0).toBeCloseTo(expected);
+    }
+  });
 
   it('reuses complete metadata for different queries and invalidates on either connection', async () => {
     const { reader, writer, chunk, set, search, refs, symbols } = fixture();

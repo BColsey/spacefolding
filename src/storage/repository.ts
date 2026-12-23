@@ -708,6 +708,8 @@ export class SQLiteRepository {
       }
     }
 
+    const parts = [...identifierParts];
+    const checkParts = parts.length <= 16 && parts.every(part => /^[a-z0-9]+$/.test(part));
     const symbolRows = this.db
       .prepare('SELECT chunkId, name, normalizedName, kind, isExported FROM code_symbols')
       .iterate() as Iterable<Pick<CodeSymbolRow, 'chunkId' | 'name' | 'normalizedName' | 'kind' | 'isExported'>>;
@@ -724,9 +726,14 @@ export class SQLiteRepository {
         continue;
       }
 
+      // The splitter only adds separators and folds case. An ASCII part
+      // must occur in the lowercased original name, even for stored aliases.
       let overlap = 0;
-      for (const part of splitSearchIdentifier(row.name)) {
-        if (identifierParts.has(part)) overlap++;
+      const name = checkParts && parts.length ? row.name.toLowerCase() : '';
+      if (!checkParts || parts.some(part => name.includes(part))) {
+        for (const part of splitSearchIdentifier(row.name)) {
+          if (identifierParts.has(part)) overlap++;
+        }
       }
       if (overlap > 0) {
         addScore(
@@ -750,7 +757,15 @@ export class SQLiteRepository {
     // and use the same streaming scan for unusually long queries.
     const terms = [...new Set([...exactIdentifiers, ...identifierParts])].filter(t => t.length > 2);
     const filter = terms.length <= 16 ? terms : [];
-    const where = filter.length ? ' WHERE ' + filter.map(() => 'instr(normalizedTarget, ?)').join(' OR ') : '';
+    // Check each distinct target once. LIMIT -1 keeps SQLite from moving
+    // the predicate below DISTINCT. Gather only rowids from the target index,
+    // then replay all matching rows in the original score and reason order.
+    const where = filter.length ? ` WHERE rowid IN (
+      SELECT rowid FROM code_references WHERE normalizedTarget IN (
+        SELECT normalizedTarget FROM (SELECT DISTINCT normalizedTarget FROM code_references LIMIT -1)
+        WHERE ${filter.map(() => 'instr(normalizedTarget, ?)').join(' OR ')}
+      )
+    ) ORDER BY rowid` : '';
     const referenceRows = terms.length ? this.db
       .prepare('SELECT chunkId, target, normalizedTarget FROM code_references' + where)
       .iterate(...filter) as Iterable<Pick<CodeReferenceRow, 'chunkId' | 'target' | 'normalizedTarget'>> : [];
