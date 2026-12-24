@@ -303,6 +303,15 @@ It does not measure whether an agent makes better edits.
 [Download the report, CSVs and verification archive](https://github.com/BColsey/spacefolding/releases/tag/benchmark-definition-recovery-b766e10)
 or [replay the benchmark](docs/howto/run-benchmarks.md#replay-direct-name-lookups).
 
+### Search time and response checks
+
+The [local timing report](https://github.com/BColsey/spacefolding/releases/tag/benchmark-reader-replay-488752c)
+compares two builds on TypeScript, Django, Rust and VS Code. All 464
+paired responses matched. Median time for later VS Code path searches
+fell by 19.1% and 23.4% on two indexes. The deterministic TypeScript
+results changed direction on the rebuild. See the [measurements and same-build control](docs/ROADMAP.md#paired-reader-replay)
+or [run the comparison offline](docs/howto/run-benchmarks.md#compare-two-reader-builds-offline).
+
 ### File ranking in the historical GPU configuration
 
 The [frozen report](benchmarks/FROZEN-CLAIM.md) covers 100 commit-derived

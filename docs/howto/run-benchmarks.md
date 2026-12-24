@@ -510,6 +510,78 @@ Repeat runs with both versions in alternating order. Compare returned
 tokens and ranking results alongside latency. Faster searches can also
 come from retrieving less context.
 
+### Compare two reader builds offline
+
+Use the [paired replay](../../benchmarks/reader-replay.ts) to check whether
+two builds return the same context. It stops on a changed response and
+writes one JSON report on success. Run it from a full Spacefolding clone
+with the locked packages installed. Both builds must be trusted and use
+the same lockfile. The example uses Node 22.17.0 and Bash.
+
+The replay reads Git objects from `corpora/<project>`. The project checkout
+can be bare. It needs the pinned commit and enough history to reproduce the
+commit subjects. VS Code uses paths and needs only the pinned tree.
+
+| Project | Commit | Queries |
+| --- | --- | --- |
+| `typescript` | `f3d3968058b5ee0f1c78dc1484a287d9f33bf638` | 20 compiler commit subjects and 20 unique names |
+| `django` | `0a2bc6d88ffd7918ca9bbe039ec2f4ed7dd639c9` | 12 commit subjects under `django` |
+| `rust` | `d1fc603d1788cc3c0eebdb94a45a61c4f33b1674` | 12 commit subjects under `compiler` |
+| `vscode` | `4b509f76747c4142475422fa11ffd058f1a6afb3` | 12 evenly spaced paths under `src/vs` |
+
+```bash
+set -euo pipefail
+trial=$(mktemp -d)
+build_reader() {
+  mkdir "$trial/$1"
+  git archive "$2" -- package.json package-lock.json tsconfig.json src scripts benchmarks |
+    tar -x -C "$trial/$1"
+  cmp package-lock.json "$trial/$1/package-lock.json"
+  ln -s "$PWD/node_modules" "$trial/$1/node_modules"
+  npm --prefix "$trial/$1" run build
+}
+build_reader old b7bab052be5156c038901e05273bbb97a87ba008
+build_reader new 488752c2d87c90eaf3e537e523a71056ad18f426
+replay_reader() {
+  node_modules/.bin/tsx "$trial/new/benchmarks/reader-replay.ts" \
+    --before "$trial/$1" --after "$trial/$2" --project "$3" "${@:4}"
+}
+replay_reader old new typescript > "$trial/comparison-typescript.json"
+replay_reader old old typescript > "$trial/control-typescript.json"
+replay_reader new old typescript > "$trial/rebuild-typescript.json"
+```
+
+Each invocation builds a new temporary index with the first build. Four
+fresh processes then search that index in the order A, B, B, A. The
+`before` fields describe A and the `after` fields describe B, so read
+them in reverse for the rebuild. Use the same-build control to judge
+timing noise. Keep all runs, including slow ones.
+
+Replace `typescript` in the three calls and their output names to run the
+other projects. Use `--corpora /path/to/checkouts` after the project name
+if the Git directories live outside `corpora/`.
+
+The default uses deterministic embeddings, focused structural retrieval,
+20 candidates and 4,096 estimated content tokens. It reports the first
+query separately. For the default local search settings, pass
+`--local-cache` explicitly with the existing parent directory of
+`Xenova/bge-small-en-v1.5`. The replay disables remote fetches. It checks
+all 1,334 vectors and warms each process with three calls before measuring
+the same 20 subjects and 20 names. To repeat the control and rebuild
+with BGE, keep the cache argument and change the pair of builds as above.
+
+```bash
+replay_reader old new typescript --local-cache "${MODEL_PATH:-${XDG_CACHE_HOME:-$HOME/.cache}/spacefolding/models}" \
+  > "$trial/local.json"
+```
+
+Inspect `abba` for individual wall and CPU times in milliseconds, process
+peak RSS in KiB and the change in JavaScript heap in bytes after garbage
+collection. The response hashes cover the ordered serialized results.
+Compare them within a run. Rebuilding can assign different chunk IDs.
+[See the measured results](../ROADMAP.md#paired-reader-replay) for the
+machine settings and limits of this comparison.
+
 ## Run Focused E2E Evaluation
 
 ```bash

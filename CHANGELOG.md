@@ -5,6 +5,16 @@ All notable changes to Spacefolding are documented here. This project adheres to
 
 ## [Unreleased]
 
+### Search performance (2026-12-24)
+
+- Adjacent chunks reuse path scores. SQLite can skip impossible symbol
+  matches. On large indexes the reader can retain a bounded vocabulary
+  between searches. Writes invalidate it. Existing indexes need no migration.
+- The [offline replay](docs/howto/run-benchmarks.md#compare-two-reader-builds-offline)
+  checks each response before reporting timings. The
+  [paired results](docs/ROADMAP.md#paired-reader-replay) include first
+  searches, later calls and a same-build control.
+
 ### Follow-up source reads (2026-12-24)
 
 - The [editing pilot](benchmarks/edit-pilot/README.md#what-can-another-file-read-recover)

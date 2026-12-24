@@ -172,20 +172,89 @@ separately before expanding reuse. To roll back this optimization, revert
 These are local engineering checks on a shared Linux machine. Absolute times,
 synthetic lookups and retrospective commit subjects cannot predict agent cost.
 
+#### Paired reader replay
+
+We compared `b7bab05` with `488752c` on the same SQLite index and repeated
+the comparison on an index built by the new version. The
+[reader](concepts/retrieval-pipeline.md#repeated-deterministic-queries)
+reuses scores for adjacent chunks of the same file, filters impossible
+symbol matches and can keep a bounded vocabulary on large indexes.
+All **464 paired searches** matched, including the first calls. We checked
+the entire serialized response in each pair. Repeating queries across
+workers and indexes does not give us 464 independent queries.
+
+The table shows old → new median elapsed time. The percentage is the
+change relative to the old median, computed before rounding. The last
+column shows how much the median moved between two pairs of processes
+running the **same old build**. A negative value means less time.
+
+| Workload | First index, ms | Rebuilt index, ms | Same build |
+| --- | ---: | ---: | ---: |
+| TypeScript commit subjects | 272 → 288 (+5.7%) | 213 → 196 (−8.0%) | +3.0% |
+| TypeScript names | 406 → 400 (−1.3%) | 276 → 279 (+1.1%) | −7.4% |
+| Django commit subjects | 176 → 160 (−8.7%) | 152 → 150 (−1.6%) | −5.2% |
+| Rust commit subjects | 1,158 → 1,091 (−5.8%) | 1,242 → 1,186 (−4.5%) | +1.7% |
+| VS Code paths | 4,536 → 3,671 (−19.1%) | 4,564 → 3,497 (−23.4%) | +1.4% |
+| BGE, TypeScript commit subjects | 268 → 216 (−19.5%) | 265 → 213 (−19.3%) | −1.9% |
+| BGE, TypeScript names | 238 → 194 (−18.3%) | 227 → 188 (−17.0%) | +9.3% |
+
+The largest tree was VS Code with 17,963 chunks. Median time for
+later path searches fell by 19.1% and 23.4%. The p95 went from 5,421
+to 5,309 ms and from 5,776 to 4,554 ms. In an exploratory check we
+paired the same query in adjacent processes (1 with 2, 4 with 3).
+The new build was faster in 21 of 22 later calls on the first index
+and all 22 on the rebuild. Each process searched the same 11 paths
+after its first call.
+
+On the first index, peak process memory went from 520 to 424 MiB while
+median retained JavaScript heap growth rose from 25.0 to 29.3 MiB.
+Peak memory varied by 32.3% even in the same-build control. Treat the
+memory figures with caution. Both deterministic TypeScript workloads
+changed direction on the rebuild.
+
+**How to read the timings.** For each workload, four fresh processes
+ran in the order old, new, new, old on the first index and in reverse
+on the rebuild. We ran the control on its own index between these
+comparisons. Workloads ran in sequence on a shared Linux Xeon E5-2690 v2
+host. Node 22.17.0 started on logical CPU 15. Native ONNX threads could
+use other cores.
+
+- The first five rows used deterministic embeddings, focused structural
+  retrieval, 20 candidates and 4,096 estimated content tokens. We kept
+  the first call separate, leaving 38 timed searches per build for each
+  TypeScript row and 22 for each other row per index.
+- The last two used default local retrieval on the same TypeScript
+  queries with the cached `Xenova/bge-small-en-v1.5` model. Each process
+  made three warm-up calls followed by 20 measured searches. Different
+  settings make these rows unsuitable for isolating model cost.
+
+[Research on JIT warm-up](https://arxiv.org/abs/1602.00602) cautions
+against assuming that dropping the first search establishes steady
+state. We included a [same-condition control](https://www.frontiersin.org/journals/computer-science/articles/10.3389/fcomp.2026.1928487/full)
+to show run-to-run variation. One control per workload cannot establish
+a confidence interval or a speed guarantee.
+
+[Download the timings and offline verifier](https://github.com/BColsey/spacefolding/releases/tag/benchmark-reader-replay-488752c)
+or [replay the comparison](howto/run-benchmarks.md#compare-two-reader-builds-offline).
+To roll back the vocabulary change, revert `c5bc6b1`. To roll back
+the SQLite changes, revert `74e6217`. Rebuild after either change.
+There is no on-disk migration.
+
 #### Current retrieval gates
 
-The [deterministic run at `e045aca`](https://github.com/BColsey/spacefolding/actions/runs/51305241101)
-passed the fixed-input non-regression gate. On ten live tasks, focused recall
-averaged 71.7%, precision 29.1% and estimated tokens 11,162. The focused
-check passed. The [previous source](https://github.com/BColsey/spacefolding/actions/runs/51299360245)
-gave 68.3% recall. The older `a9b83f7` engine reproduced the new result
-on identical files. Treat the difference as a change in the corpus.
+The [deterministic run at `488752c`](https://github.com/BColsey/spacefolding/actions/runs/51484155190)
+passed the fixed-input non-regression gate. On ten live tasks, focused
+recall averaged 76.7%, precision 30.2% and estimated content 11,153.5
+tokens. The focused check passed. The preceding engine at `b7bab05`
+produced the same per-task results on identical files across all four
+reports. The live corpus changes as the project evolves.
 
-The live ranking check still fails. On 19 queries, structural retrieval
-and FTS both averaged 83.3% recall at ten. The 95% paired interval for
-the difference extended to −8.8 percentage points, outside the five-point
-margin. The first-result interval included zero. Preserve the fixed and
-live checks and rerun both after changes to selection or ranking.
+The informational live ranking check still fails. On 19 queries the
+structural advantage over FTS in recall at ten was 2.6 percentage points
+with a paired 95% interval of −3.5 to 10.5. This clears the five-point
+non-inferiority margin. First-result accuracy differed by 21.1 points
+with an interval of 0 to 42.1. The gate requires a lower bound strictly
+above zero. Keep both checks when changing selection or ranking.
 
 ### Index maintenance checks
 

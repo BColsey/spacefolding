@@ -1,7 +1,7 @@
 ---
 title: Retrieval Pipeline
 description: Explanation of Spacefolding query planning, retrieval strategies, selection modes, and token budgets.
-last_updated: 2026-12-23
+last_updated: 2026-12-24
 review_schedule: quarterly
 owner: maintainers
 doc_type: explanation
@@ -76,18 +76,32 @@ Each occurrence still contributes its original weight. A successful
 scan can skip the separate exact-match lookup when the query contains
 neither a strong identifier nor a path fragment.
 
+The exact lookup scores adjacent chunks of a file from the same path
+evidence. Each chunk keeps its own reasons. For short lists of ASCII
+terms, SQLite skips symbols that cannot match. Aliases, Unicode names
+and embedded nulls still go through the JavaScript checks. Long queries
+use the full scan. Matching rows retain their original order, including
+ties and repeated references.
+
 Reuse stops on writes from this process or another connection. A lookup
 inside a caller's transaction bypasses reuse because its writes may roll
 back. Incomplete metadata batches cannot populate the cache.
 
 The full cache holds at most 100,000 combined symbol, reference and chunk
 entries and three million UTF-16 code units of input fields. When a tree
-exceeds that budget, the reader can retain only the distinct reference
-names for each chunk in their original order. It reads symbols again on
-the next search. This smaller representation has its own limits of
-128,000 combined target names and chunk IDs, four million code units of
-those strings and 500,000 links. A single chunk with 100,000 or more
-reference rows also rules it out.
+exceeds that budget, the reader can keep a smaller index. It reads
+per-chunk symbols and signatures again on the next search.
+
+- The smaller index preserves distinct reference names in first-occurrence
+  order per chunk. It allows 128,000 combined target names and chunk IDs,
+  four million code units of those strings and 500,000 links. A single
+  chunk with 100,000 or more reference rows rules it out.
+- Alongside those references, the reader can keep the vocabulary used to
+  expand query terms. A stem with one spelling needs a single string.
+  Other spellings keep their insertion order. The vocabulary has a separate
+  limit of 100,000 spellings. Input names can use up to three million code
+  units, and the stems and spellings together have the same limit. When
+  any limit is exceeded, the reader rebuilds the vocabulary on each search.
 
 These limits control what the connection retains between searches. Every
 eligible chunk is still scored. Close the pipeline to release the index.
