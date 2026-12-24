@@ -1,6 +1,28 @@
 import { spawnSync } from 'node:child_process';
 import { describe, expect, it } from 'vitest';
-import { referenceDefinitions } from '../benchmarks/definition-coverage.js';
+import { coveragePlan, referenceDefinitions } from '../benchmarks/definition-coverage.js';
+
+describe('definition coverage sampling', () => {
+  it('keeps the quick and published samples separate from the additional paths', () => {
+    const published = coveragePlan(['--all']).samples;
+    const extension = coveragePlan(['--extension']).samples;
+    expect(coveragePlan([])).toEqual({ samples: [published[0]], budget: 1024 });
+    expect(coveragePlan(['--budget', '512', '--all'])).toEqual({ samples: published, budget: 512 });
+    expect(published).toHaveLength(10);
+    expect(extension).toHaveLength(6);
+    const seen = new Set<string>();
+    for (const { project, prefix, offset = 0 } of [...published, ...extension]) {
+      for (let i = offset; i < offset + 120; i++) seen.add([project, prefix, i].join(':'));
+    }
+    expect(seen.size).toBe(16 * 120);
+  });
+
+  it('rejects unintended sample combinations and invalid limits', () => {
+    for (const args of [['--all', '--extension'], ['extra'], ['--budget'], ['--budget', '0'], ['--budget', '1.5']]) {
+      expect(() => coveragePlan(args)).toThrow();
+    }
+  });
+});
 
 describe('definition coverage references', () => {
   it('counts implementations across files before filtering on their size', () => {

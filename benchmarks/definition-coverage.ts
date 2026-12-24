@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { parseArgs } from 'node:util';
 import ts from 'typescript';
 import { DeterministicEmbeddingProvider } from '../src/providers/deterministic-embedding.js';
 import { estimateTokens } from '../src/providers/token-estimator.js';
@@ -31,10 +32,30 @@ const samples = [
   { project: 'django', prefix: 'django/', offset: 120 },
   { project: 'superset', prefix: 'superset/' },
 ] as const;
+// Separate paths at the same revisions. These share repository conventions
+// with the original samples and are not an independent editing benchmark.
+const additional = [
+  { project: 'vscode', prefix: 'src/vs/', offset: 240 },
+  { project: 'kibana', prefix: 'src/', offset: 240 },
+  { project: 'django', prefix: 'django/', offset: 240 },
+  { project: 'superset', prefix: 'superset/', offset: 120 },
+  { project: 'typescript', prefix: 'src/server/' },
+  { project: 'typescript', prefix: 'src/tsserver/' },
+] as const;
 type Sample = { project: keyof typeof repositories; prefix: string; offset?: number };
 type Definition = { path: string; line: number; name: string; body: string };
-const budget = 1024;
+const maxReferenceSize = 1024;
 const options = { strategy: 'structural', mode: 'focused', topK: 10 } as const;
+
+export function coveragePlan(args: string[]): { samples: readonly Sample[]; budget: number } {
+  const { values } = parseArgs({ args, options: {
+    all: { type: 'boolean' }, extension: { type: 'boolean' }, budget: { type: 'string', default: '1024' },
+  } });
+  if (values.all && values.extension) throw new Error('Choose either --all or --extension.');
+  const budget = Number(values.budget);
+  if (!Number.isSafeInteger(budget) || budget <= 0) throw new Error('Expected a positive integer for --budget.');
+  return { samples: values.extension ? additional : values.all ? samples : samples.slice(0, 1), budget };
+}
 
 // Keep the original sampling rule. Sort the paths by digest before slicing,
 // then ingest the selected files in path order in a fresh index per sample.
@@ -97,11 +118,12 @@ export function referenceDefinitions(files: Map<string, string>, language: 'type
   for (const row of definitions) unique.set(row.name, unique.has(row.name) ? null : row);
   return [...unique.values()].filter((row): row is Definition => {
     const size = row ? estimateTokens(row.body) : 0;
-    return size >= 256 && size <= budget;
+    // Keep the same names in the denominator at every retrieval budget.
+    return size >= 256 && size <= maxReferenceSize;
   });
 }
 
-async function measure(sample: Sample) {
+async function measure(sample: Sample, budget: number) {
   const { project } = sample;
   const language = project === 'django' || project === 'superset' ? 'python' : 'typescript';
   const files = inputs(sample, language === 'typescript' ? '.ts' : '.py');
@@ -158,14 +180,14 @@ async function measure(sample: Sample) {
 }
 
 async function main(args: string[]) {
-  if (args.length && (args.length !== 1 || args[0] !== '--all')) throw new Error('Usage: definition-coverage.ts [--all]');
+  const { samples: selected, budget } = coveragePlan(args);
   process.env.SPACEFOLDING_DISABLE_AST_SUBPROCESS = '1';
   delete process.env.CHUNK_TREE_SITTER;
   process.env.MAX_CHUNKS = '10000';
   const implementation = await readImplementationIdentity(root);
-  const pythonVersion = args.length ? execFileSync('python3', ['-I', '-V'], { encoding: 'utf8' }).trim() : undefined;
+  const pythonVersion = selected.length > 1 ? execFileSync('python3', ['-I', '-V'], { encoding: 'utf8' }).trim() : undefined;
   const results = [];
-  for (const sample of args.length ? samples : samples.slice(0, 1)) results.push(await measure(sample));
+  for (const sample of selected) results.push(await measure(sample, budget));
   assert.deepEqual(await readImplementationIdentity(root), implementation);
   console.log(JSON.stringify({
     implementation, node: process.version, typescript: ts.version, python: pythonVersion, options, budget,
