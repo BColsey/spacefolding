@@ -11,7 +11,7 @@ import type {
 } from '../types/index.js';
 import type { SearchSymbol, SQLiteRepository } from '../storage/repository.js';
 import { parseStructuralQuery } from './query-planner.js';
-import { normalizeSymbolName, splitIdentifier } from '../providers/structural-indexer.js';
+import { normalizeSymbolName, recoverJsDefinition, splitIdentifier } from '../providers/structural-indexer.js';
 
 export type { RetrievalMode } from '../types/index.js';
 
@@ -110,7 +110,7 @@ export class HybridRetriever {
       const chunks = new Map(rows.map(chunk => [chunk.id, chunk]));
       const hotIds = include === 'pack' ? this.storage.hotChunkIds(ids) : new Set<string>();
       const definition = includeDefinition && symbolName && rows.length
-        ? this.storage.uniqueDefinition(symbolName)
+        ? this.directDefinition(symbolName, rows)
         : undefined;
       return { chunks, hotIds, definition };
     };
@@ -214,6 +214,24 @@ export class HybridRetriever {
       return { chunkId, score: sourceScores.final, sources, sourceScores, reasons };
     });
     return { retrieval, chunks, hotIds, definition };
+  }
+
+  /** @internal Only recover a missing signature after the ranking is fixed. */
+  private directDefinition(name: string, rows: ContextChunk[]) {
+    const ranges = this.storage.definitionRanges(name);
+    if (ranges.length) return ranges.length === 1 ? ranges[0] : undefined;
+
+    // A missing signature can be recovered from the source already in this
+    // snapshot. Never assume a single shortlisted method is unique globally.
+    if (name.length > 128 || !/[a-z0-9]/i.test(name)) return;
+    if (!rows.some(c => c.type === 'code'
+      && (c.language === 'typescript' || c.language === 'javascript') && c.text.includes(name))) return;
+    const limit = Math.min(rows.length, 16);
+    const ids = new Set(this.storage.mentionIds(name, limit + 1));
+    if (ids.size > limit) return;
+    const sources = rows.filter(c => ids.has(c.id));
+    if (sources.length !== ids.size) return;
+    return recoverJsDefinition(name, sources);
   }
 
   /** @internal Only synchronous database reads belong in the ranking snapshot. */

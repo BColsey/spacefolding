@@ -97,7 +97,14 @@ const definition = `export function InstalledPackageSentinel() {
   ];
   return sample.join(' / ');
 }`;
-writeFileSync(resolve(process.argv[2], 'app.ts'), '// unrelated line\n'.repeat(80) + definition + '\n');
+const generic = `export function collectIds<T extends { id: string }>(
+  entries: T[],
+): { ids: string[] } {
+  const ids = entries.map(item => item.id);
+  return { ids };
+}`;
+const padding = '// unrelated line\n'.repeat(48);
+writeFileSync(resolve(process.argv[2], 'app.ts'), [padding, definition, padding, generic, padding].join('\n'));
 execFileSync(process.execPath, [cli, 'ingest-project', process.argv[2]], { timeout: 30_000, stdio: 'inherit' });
 // Exercise a merge into the original index before both clients retrieve.
 for (const command of ['export', 'import']) {
@@ -107,11 +114,6 @@ const output = execFileSync(process.execPath, [cli, 'retrieve', '--query', 'Inst
   timeout: 30_000, encoding: 'utf8',
 });
 if (!output.includes('app.ts')) throw new Error('Installed package did not retrieve the indexed file');
-const pack = execFileSync(process.execPath, [cli, 'retrieve', '--query', 'InstalledPackageSentinel',
-  '--strategy', 'structural', '--max-tokens', '64', '--format', 'pack'], { timeout: 30_000, encoding: 'utf8' });
-if (!pack.includes('app.ts [compressed]') || !pack.includes('Original chunk:') || !pack.includes(definition)) {
-  throw new Error('Installed package lost the complete definition or original ID');
-}
 
 // Open the CLI index from a separate MCP process, with no HTTP listener.
 const fromPackage = createRequire(resolve(cli));
@@ -125,9 +127,9 @@ const transport = new StdioClientTransport({
 });
 try {
   await client.connect(transport);
-  const retrieve = async maxTokens => {
+  const retrieve = async (query, maxTokens) => {
     const result = await client.callTool({ name: 'retrieve_context',
-      arguments: { query: 'InstalledPackageSentinel', strategy: 'structural', maxTokens } });
+      arguments: { query, strategy: 'structural', maxTokens } });
     const text = result.content.find(item => item.type === 'text')?.text;
     assert(!result.isError && text, text || 'Expected an MCP response');
     const { chunks, totalTokens } = JSON.parse(text);
@@ -138,14 +140,19 @@ try {
     assert.equal(link?.uri, 'sf://chunk/' + (chunks[0].compressedFrom ?? chunks[0].id));
     return chunks[0];
   };
-  const excerpt = await retrieve(64);
-  const original = await retrieve(1024);
-  assert.equal(excerpt.tier, 'compressed');
-  assert.equal(excerpt.compressedFrom, original.id);
-  assert(pack.includes(excerpt.text) && pack.includes(original.id));
-  assert(excerpt.text.includes(definition));
-  assert(original.text.length > excerpt.text.length);
-  assert(original.text.includes(definition));
+  const original = await retrieve('InstalledPackageSentinel', 1024);
+  for (const [query, expected] of [['InstalledPackageSentinel', definition], ['collectIds', generic]]) {
+    const pack = execFileSync(process.execPath, [cli, 'retrieve', '--query', query,
+      '--strategy', 'structural', '--max-tokens', '64', '--format', 'pack'], { timeout: 30_000, encoding: 'utf8' });
+    const excerpt = await retrieve(query, 64);
+    assert.equal(excerpt.tier, 'compressed');
+    assert.equal(excerpt.compressedFrom, original.id);
+    assert(pack.includes('app.ts [compressed]') && pack.includes('Original chunk:'));
+    assert(pack.includes(excerpt.text) && pack.includes(original.id));
+    assert(excerpt.text.includes(expected), 'Missing complete definition of ' + query);
+    assert(original.text.length > excerpt.text.length);
+    assert(original.text.includes(expected));
+  }
 } finally {
   await client.close();
 }

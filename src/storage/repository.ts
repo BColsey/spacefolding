@@ -527,14 +527,22 @@ export class SQLiteRepository {
     return rows.map(rowToCodeSymbol);
   }
 
-  /** @internal Resolve an exact name across the index, even if topK hides a second definition. */
-  uniqueDefinition(name: string) {
-    const rows = this.db.prepare(`
+  /** @internal Distinguish a missing range from a second definition hidden by topK. */
+  definitionRanges(name: string) {
+    return this.db.prepare(`
       SELECT chunkId, name, startLine, endLine FROM code_symbols
       WHERE normalizedName = ? AND name = ? AND kind IN ('function', 'method')
       LIMIT 2
     `).all(name.toLowerCase(), name) as Pick<CodeSymbolRow, 'chunkId' | 'name' | 'startLine' | 'endLine'>[];
-    return rows.length === 1 ? rows[0] : undefined;
+  }
+
+  /** @internal Bound the ambiguity check without loading or scoring additional source. */
+  mentionIds(name: string, limit: number) {
+    return this.db.prepare(`
+      SELECT chunks.id FROM chunks_fts JOIN chunks ON chunks.rowid = chunks_fts.rowid
+      WHERE chunks_fts MATCH ?
+      LIMIT ?
+    `).pluck().all('"' + name.replaceAll('"', '""') + '"', limit) as string[];
   }
 
   getCodeReferences(chunkId: string): CodeReference[] {

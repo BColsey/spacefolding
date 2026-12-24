@@ -918,6 +918,62 @@ describe('PipelineOrchestrator', () => {
     }
   });
 
+  it('recovers a missing generic range from the same snapshot without changing the stored index', async () => {
+    const { pipeline, dbPath, storage } = createTestPipeline();
+    const writer = new SQLiteRepository(dbPath);
+    try {
+      const name = 'normalize$Options';
+      const body = functionBlock(name, 'item').replace('()', '<T>(source: T)');
+      const padding = '// unrelated\n'.repeat(75);
+      const source = padding + body + '\n' + padding;
+      const chunk = await pipeline.ingest('file', source, 'code', 'src/options.ts');
+      expect(storage.definitionRanges(name)).toEqual([]);
+      const excerpt = '[…]\n' + body + '\n[…]';
+      const budget = estimateTokens(excerpt);
+      const options = { strategy: 'structural' as const, topK: 1 };
+      const lookup = () => pipeline.retrieve(name, budget, options);
+      const ordinary = codeExcerpt(name, source, budget);
+      expect(ordinary).not.toContain(body);
+      const ids = storage.mentionIds.bind(storage);
+      vi.spyOn(storage, 'mentionIds').mockImplementationOnce((query, limit) => {
+        writer.storeChunk({ ...chunk, id: 'second', path: 'src/other.ts' });
+        return ids(query, limit);
+      });
+      const result = await lookup();
+      expect(result.chunks.map(c => c.text)).toEqual([excerpt]);
+      expect(result.compressed).toEqual([{ chunkId: chunk.id, summary: excerpt, tokensEstimate: budget }]);
+      expect(result.totalTokens).toBe(budget);
+      expect(storage.definitionRanges(name)).toEqual([]);
+      expect((await lookup()).chunks[0].text).toBe(ordinary);
+      writer.deleteChunk('second');
+      expect((await lookup()).chunks[0].text).toBe(excerpt);
+    } finally {
+      writer.close();
+      pipeline.close();
+    }
+  });
+
+  it('recovers an unindexed multiline method only for an unambiguous direct name', async () => {
+    const { pipeline, storage } = createTestPipeline();
+    try {
+      const body = functionBlock('checkEntry', 'item').replace('export function checkEntry()', '  checkEntry(\n    item: string,\n  )');
+      const padding = '  // unrelated\n'.repeat(75);
+      const source = 'class Store {\n' + padding + body + '\n' + padding + '}';
+      await pipeline.ingest('file', source, 'code', 'src/store.ts');
+      const limit = estimateTokens('[…]\n' + body + '\n[…]');
+      const ids = vi.spyOn(storage, 'mentionIds');
+      const retrieve = (query: string) => pipeline.retrieve(query, limit, { strategy: 'text' });
+      expect((await retrieve('who calls checkEntry')).chunks[0].text).not.toContain(body);
+      expect(ids).not.toHaveBeenCalled();
+      expect((await retrieve('"checkEntry"')).chunks[0].text).toContain(body);
+      expect(storage.getAllCodeSymbols().some(s => s.name === 'checkEntry')).toBe(false);
+      await pipeline.ingest('file', source, 'code', 'src/other.ts');
+      expect((await retrieve('checkEntry')).chunks.every(c => !c.text.includes(body))).toBe(true);
+    } finally {
+      pipeline.close();
+    }
+  });
+
   it('preserves the ordinary window for prose, ambiguous names and an oversized definition', async () => {
     const { pipeline } = createTestPipeline();
     try {

@@ -8,6 +8,7 @@ import {
   StructuralIndexer,
   extractStructureFallback,
   normalizeIdentifier,
+  recoverJsDefinition,
 } from '../src/providers/structural-indexer.js';
 import { parseStructuralQuery } from '../src/core/query-planner.js';
 import { PipelineOrchestrator } from '../src/pipeline/orchestrator.js';
@@ -61,6 +62,113 @@ afterAll(() => {
   for (const path of dbPaths) {
     if (existsSync(path)) unlinkSync(path);
   }
+});
+
+describe('missing JavaScript and TypeScript definition ranges', () => {
+  const code = (text: string, id = 'source', language = 'typescript') => ({
+    id, text, type: 'code' as const, language,
+  });
+
+  it('skips overloads and matches a generic implementation with nested constraints', () => {
+    const source = [
+      'export function select<T>(source: T[]): T;',
+      'export function select<T extends { id: string }, U = Map<string, T>>(',
+      '  source: T[],',
+      '  transform: (value: T) => U,',
+      '): U {',
+      '  return transform(source[0]);',
+      '}',
+      'export function next() {}',
+    ].join('\r\n');
+    expect(recoverJsDefinition('select', [code(source)])).toEqual({
+      chunkId: 'source', name: 'select', startLine: 2, endLine: 7,
+    });
+  });
+
+  it('ignores type and callback braces, comments and strings in typed methods', () => {
+    const source = [
+      'class Loader {',
+      '  public async read<T extends Record<string, () => unknown>>(',
+      '    options: { key: string; fallback: T },',
+      '    convert = (data: T) => ({ data, label: ")" }),',
+      '  ): Promise<T> {',
+      '    /* } */ return convert(options.fallback).data;',
+      '  }',
+      '  store(item: { key: string; value: number }): void {',
+      '    save(item);',
+      '  }',
+      '}',
+    ].join('\n');
+    expect(recoverJsDefinition('read', [code(source)])).toMatchObject({ startLine: 2, endLine: 7 });
+    expect(recoverJsDefinition('store', [code(source)])).toMatchObject({ startLine: 8, endLine: 10 });
+  });
+
+  it.each(['typescript', 'javascript'])('distinguishes multiline %s methods from calls', language => {
+    const source = [
+      'class Loader {',
+      '  async read(',
+      '    value = defaultValue(), // ) {',
+      '    name = ")",',
+      '  ) {',
+      '    send(',
+      '      value,',
+      '      () => { process(name); },',
+      '    );',
+      '    other()',
+      '    { useValue(); }',
+      '  }',
+      '}',
+    ].join('\n');
+    const chunks = [code(source, 'file', language)];
+    expect(recoverJsDefinition('read', chunks)).toMatchObject({ startLine: 2, endLine: 12 });
+    for (const name of ['send', 'other', 'defaultValue']) {
+      expect(recoverJsDefinition(name, chunks)).toBeUndefined();
+    }
+  });
+
+  it('finds the body after object, generic, array and union return types', () => {
+    for (const result of [
+      '{ ids: T[] }', 'Promise<{\n  ok: boolean\n}>', 'T[] | undefined', 'T & { id: string }', '(n: number) => T',
+    ]) {
+      const text = `function test<T>(arg: T): ${result} {\n  throw new Error();\n}`;
+      expect(recoverJsDefinition('test', [code(text)])).toMatchObject({
+        startLine: 1, endLine: text.split('\n').length,
+      });
+      expect(recoverJsDefinition('test', [code('test<T>(item: T): ' + result + ';')])).toBeUndefined();
+    }
+  });
+
+  it('declines a second embedded or truncated body and an uncertain closing brace', () => {
+    const body = 'function test<T>(arg: T) {\n  return arg;\n}';
+    for (const text of [
+      'class Loader { test<T>(item: T) {\n    return item;\n  }\n}',
+      'function test<U>(item: U) {\n  return item;',
+      'test(\n  value: string,',
+    ]) {
+      expect(recoverJsDefinition('test', [code(body), code(text, 'other')])).toBeUndefined();
+    }
+    const regex = 'function test<T>(arg: T) {\n  if (arg) {\n    check(/[}]/);\n  }\n  return arg;\n}';
+    expect(recoverJsDefinition('test', [code(regex)])).toBeUndefined();
+    expect(recoverJsDefinition('test', [code(regex.replace('[}]', '[a-z]{2,}'))])).toMatchObject({ endLine: 6 });
+  });
+
+  it('declines incomplete, ambiguous and unsupported sources', () => {
+    const body = 'function test<T>(value: T) {\n  return value;\n}';
+    for (const text of [
+      'test<T>(value);', 'test<T>(key: T): { result: T };',
+      'test<T>(key: T): Promise<{ result: T }>;', 'function test<T>(',
+      'function test<T>(arg: T) {', 'test(\n  callback,\n);',
+      '/*\n' + body + '\n*/', 'const example = `\n' + body + '\n`;',
+      body + '\n' + body, body + ' '.repeat(32768), body + '\ntest();'.repeat(32),
+      'function test<T>(' + ' '.repeat(4096) + 'value: T) {}',
+    ]) {
+      expect(recoverJsDefinition('test', [code(text)])).toBeUndefined();
+    }
+    expect(recoverJsDefinition('test', [code(body), code(body, 'other')])).toBeUndefined();
+    expect(recoverJsDefinition('test', [code(body, 'sample', 'python')])).toBeUndefined();
+    expect(recoverJsDefinition('test', [code(body), code('def test(): pass', 'sample', 'python')])).toBeUndefined();
+    expect(recoverJsDefinition('Test', [code(body)])).toBeUndefined();
+  });
 });
 
 describe('structural extraction fallback', () => {

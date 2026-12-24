@@ -8,6 +8,7 @@ import type {
   CodeReferenceKind,
   CodeSymbol,
   CodeSymbolKind,
+  ContextChunk,
 } from '../types/index.js';
 
 export interface StructuralExtraction {
@@ -651,6 +652,120 @@ function stripStringLiterals(value: string): string {
 function stripComments(value: string, language: string): string {
   if (language === 'python') return value.replace(/#.*/, '');
   return value.replace(/\/\/.*/, '');
+}
+
+const JS_MODIFIERS = new Set([
+  'export', 'default', 'public', 'private', 'protected', 'static', 'override', 'async', 'function', 'get', 'set',
+]);
+
+// Match already-masked delimiters. Function types in a generic constraint
+// can contain an arrow, whose > does not close the type parameter list.
+function closingDelimiter(text: string, open: number, close: string, limit: number): number {
+  let depth = 1;
+  for (let i = open + 1; i < limit; i++) {
+    if (text[i] === text[open]) depth++;
+    if (text[i] !== close || (close === '>' && text[i - 1] === '=')) continue;
+    if (--depth === 0) return i;
+  }
+  return -1;
+}
+
+// A line break can separate a call from a new block. Only skip horizontal
+// whitespace when looking for the next part of a signature.
+function skipSpaces(text: string, i: number, limit: number): number {
+  while (i < limit && (text[i] === ' ' || text[i] === '\t')) i++;
+  return i;
+}
+
+// Skip ordinary references and overloads (undefined). A truncated or
+// uncertain body (-1) makes even a different complete match unsafe to use.
+function jsImplementationEnd(text: string, start: number): number | undefined {
+  const limit = Math.min(text.length, start + 4096);
+  let i = skipSpaces(text, start, limit);
+  if (text[i] === '<') {
+    const end = closingDelimiter(text, i, '>', limit);
+    if (end < 0) return -1;
+    i = skipSpaces(text, end + 1, limit);
+  }
+  if (text[i] !== '(') return;
+  const params = closingDelimiter(text, i, ')', limit);
+  if (params < 0) return -1;
+  i = skipSpaces(text, params + 1, limit);
+
+  // A return type such as Promise<{ id: T }> can itself have braces,
+  // even on a signature with no implementation.
+  if (text[i] === ':') {
+    do {
+      i = skipSpaces(text, i + 1, limit);
+      // A function can also return a callback, including on an overload.
+      if (text[i] === '(') {
+        const paramsEnd = closingDelimiter(text, i, ')', limit);
+        if (paramsEnd < 0) return -1;
+        const arrow = skipSpaces(text, paramsEnd + 1, limit);
+        if (!text.startsWith('=>', arrow)) return -1;
+        i = skipSpaces(text, arrow + 2, limit);
+      }
+      const object = text[i] === '{';
+      if (!object) {
+        const type = /^[\w$.]+/.exec(text.slice(i, limit));
+        if (!type) return -1;
+        i += type[0].length;
+      }
+      if (object || text[i] === '<') {
+        const end = closingDelimiter(text, i, object ? '}' : '>', limit);
+        if (end < 0) return -1;
+        i = end + 1;
+      }
+      while (i < limit && text.startsWith('[]', i)) i += 2;
+      i = skipSpaces(text, i, limit);
+    } while (i < limit && (text[i] === '|' || text[i] === '&'));
+  }
+  if (i >= limit) return -1;
+  if (text[i] !== '{') return;
+  const end = closingDelimiter(text, i, '}', text.length);
+  if (end < 0) return -1;
+  // A brace inside a regex can close a nested block prematurely. Decline
+  // ambiguous slash pairs except for balanced repetition counts like {2,}.
+  const after = text.indexOf('\n', end);
+  const lineEnd = after < 0 ? text.length : after;
+  const body = text.slice(start, lineEnd).replace(/\{\d+(?:,\d*)?\}/g, '');
+  if (/\/[^/\n{}]*[{}][^/\n]*\//.test(body)) return -1;
+  return /^[\t ;,\r]*$/.test(text.slice(end + 1, lineEnd)) ? end : -1;
+}
+
+/** @internal Recover generic functions and multiline methods missed by
+ * single-line indexing. The caller first checks for off-list mentions. */
+export function recoverJsDefinition(name: string, chunks: Pick<ContextChunk, 'id' | 'language' | 'type' | 'text'>[]) {
+  if (CONTROL_WORDS.has(name)) return;
+  let found;
+  let attempts = 0;
+  for (const chunk of chunks) {
+    if (chunk.type !== 'code') continue;
+    if (chunk.text.length > 32768) return;
+    if (!chunk.text.includes(name)) continue;
+    if (chunk.language !== 'typescript' && chunk.language !== 'javascript') return;
+    // Preserve positions when masking strings and comments, including
+    // multiline templates and block comments containing apparent methods.
+    const code = chunk.text.replace(
+      /\/\/[^\n]*|\/\*[\s\S]*?(?:\*\/|$)|"(?:\\.|[^"\\\n])*"?|'(?:\\.|[^'\\\n])*'?|`(?:\\[\s\S]|[^`\\])*`?/g,
+      value => value.replace(/[^\n]/g, ' '),
+    );
+    for (const match of code.matchAll(/[A-Za-z_$][\w$]*/g)) {
+      if (match[0] !== name) continue;
+      if (++attempts > 32) return;
+      const end = jsImplementationEnd(code, match.index + name.length);
+      if (end === undefined) continue;
+      if (end < 0 || found) return;
+      // Count embedded declarations as ambiguous, but do not center an
+      // excerpt on a line shared with a different declaration.
+      const prefix = code.slice(code.lastIndexOf('\n', match.index - 1) + 1, match.index).trim();
+      if (prefix && !prefix.split(/\s+/).every(word => JS_MODIFIERS.has(word))) return;
+      const startLine = code.slice(0, match.index).split('\n').length;
+      const endLine = code.slice(0, end).split('\n').length;
+      found = { name, chunkId: chunk.id, startLine, endLine };
+    }
+  }
+  return found;
 }
 
 function prunePythonClassStack(classIndents: number[], line: string): void {
