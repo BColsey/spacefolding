@@ -25,6 +25,11 @@ All notable changes to Spacefolding are documented here. This project adheres to
 
 ### Direct name lookups (2026-12-24)
 
+- If a complete definition still does not fit, the packer can now locate
+  repeated calls by their surrounding lines and try different cuts to
+  later excerpts. The [paired replay](benchmarks/PACK-COVERAGE.md#fitting-a-definition-on-retry)
+  gained five definitions at 1,024 estimated tokens. Seven supporting
+  excerpts got shorter. The retry needs no model or index rebuild.
 - Existing indexes can now return complete generic functions and multiline
   methods in JavaScript and TypeScript even when the index missed the
   declaration. The [follow-up replay](benchmarks/PACK-COVERAGE.md#recovering-missing-ranges)

@@ -463,6 +463,12 @@ can score a file hit. It gives the editor no code to work with.
   ranking from the evidence that fits. We score the candidate pool before
   selection. The [released tasks and tools](https://github.com/eyuansu62/agent-retrieval-bench)
   can also test abstention when a repository has no useful local answer.
+- [Does a Language Server Save Tokens for Coding Agents?](https://arxiv.org/abs/2608.13568)
+  reports different outcomes for locating definitions, finding references
+  and editing files. [How Should Agents See Code?](https://arxiv.org/abs/2611.07286)
+  also finds that the value of a repository view depends on the task.
+  Keep exact-name requests separate from caller queries. Count the source
+  lost from supporting excerpts alongside gains in definition coverage.
 - [CORE-Bench](https://arxiv.org/abs/2606.11864) separates locating a change
   from finding supporting code. Its [data](https://huggingface.co/datasets/zhangfw123/CORE-Bench)
   and [evaluation tools](https://github.com/zhangfw123/CORE-Bench-Eval) are
@@ -504,13 +510,16 @@ The inspector shows both the result and the indexed source. The [coverage
 report](../benchmarks/PACK-COVERAGE.md) separates ranking misses from losses
 during packing and reports cases where a simpler control wins.
 
-For [direct name lookups](../benchmarks/PACK-COVERAGE.md#recovering-missing-ranges),
-recovering missing signature ranges after retrieval improved complete
-definitions from 798 to 827 of 1,371 at 1,024 estimated content tokens.
-The earlier indexing prototype lost a hit and changed full chunks. Keep
-the current index and the separate check on 332 more names. The 147
-editing pilot requests remained byte-identical. Before trying this on
-prose, measure whether losing caller and helper lines affects actual edits.
+For [direct name lookups](../benchmarks/PACK-COVERAGE.md#fitting-a-definition-on-retry),
+recovering signature ranges improved complete definitions from 798 to
+827 of 1,371 at 1,024 estimated content tokens. Retrying failed fits
+raised this to 832. The retry preserved the earlier hits and removed
+96 nonblank lines from seven supporting excerpts. A first version lost
+name mentions on CPython, so the retry now leaves successful fits alone.
+The 147 editing pilot requests remained byte-identical. Before trying
+this on prose, measure whether losing caller and helper lines affects
+actual edits. To back out the retry alone, revert `5b14dab` and rebuild.
+The index and the replay tool are independent of that change.
 
 In the [TypeScript timing check](../benchmarks/PACK-COVERAGE.md#retrieval-time-on-the-same-typescript-index),
 median local retrieval time fell from 601 to 301 ms on a shared index

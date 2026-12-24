@@ -75,6 +75,80 @@ results once.
 
 ## Direct name lookups
 
+### Fitting a definition on retry
+
+Space Folding returned the full definition in **832 of 1,371** exact-name
+lookups at 1,024 estimated content tokens. The earlier build returned 827.
+Only five packs changed. All five gained a complete definition. The cost
+was 96 nonblank lines from seven supporting excerpts.
+
+The [research release](https://github.com/BColsey/spacefolding/releases/tag/benchmark-definition-margins-28b47c9)
+includes the PDF, three CSVs and an offline checker. The [replay guide](../docs/howto/run-benchmarks.md#replay-direct-name-lookups)
+compares `1386505` with `28b47c9`. Each build uses the same benchmark code.
+The earlier build reproduced the [previous results](#recovering-missing-ranges)
+row for row on all four budgets and on the additional files.
+
+| Estimated content tokens | Before | After | Gains | Losses | Shorter supporting excerpts | Nonblank lines removed from those excerpts |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 512 | 440 | 449 | 9 | 0 | 9 | 40 |
+| 1,024 | 827 | 832 | 5 | 0 | 7 | 96 |
+| 2,048 | 992 | 993 | 1 | 0 | 1 | 59 |
+| 4,096 | 1,250 | 1,250 | 0 | 0 | 0 | 0 |
+
+Each row uses the same 1,371 names from 1,073 TypeScript and Python files.
+The lookup receives only an identifier. One result from the right file
+must contain the complete declaration and body verbatim. The TypeScript
+compiler and Python AST supply the references. Only 1,253 names had that
+text in any retrieved chunk, which sets a ceiling for changes to packing.
+
+**What changed.** When a function would not fit, a repeated call could
+make the packer try to include several copies of a line even if it showed
+only one. A long line could also stop trimming at one edge when the other
+edge had space to give up. The [retry](../docs/PATTERN-compress-overflow.md#direct-name-lookups)
+checks whether the displayed passage has a unique position and tries
+alternative cuts. Every shortened excerpt kept at least 64 estimated
+tokens. The order of candidates and selected chunks, all whole chunks
+and the omission lists stayed fixed.
+
+**What the five gains cost.** Four came from TypeScript and one from
+Django. The seven shorter supporting excerpts went from 154 to 58
+nonblank lines. The five definition excerpts also changed position or
+size, losing 28 nonblank lines and adding 133. All 3,793 earlier lines
+containing the requested name remained visible, counting repeated lines
+within each item and ignoring case. Across all packs the change in content
+was an extra 26 estimated tokens in total. These checks give no assurance
+that a reader can do without the lost lines.
+
+#### Additional projects at 1,024 tokens
+
+| Sample | Files | Lookups | Before | After | Gains | Losses | Shorter supporting excerpts | Nonblank lines removed from those excerpts |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Other paths in the original projects | 495 | 332 | 177 | 180 | 3 | 0 | 2 | 33 |
+| CPython | 646 | 1,093 | 703 | 708 | 5 | 0 | 7 | 61 |
+| Pyright | 183 | 398 | 227 | 232 | 5 | 0 | 9 | 172 |
+| pandas | 276 | 792 | 495 | 504 | 9 | 0 | 13 | 204 |
+| Angular | 371 | 267 | 148 | 148 | 0 | 0 | 0 | 0 |
+
+CPython and Pyright informed development. An earlier version changed an
+already successful lookup for `warn` in CPython and lost two lines
+mentioning the name. At 512 tokens it lost another line on `commit_frame`.
+The shipped version first tries the previous plan and preserves it whenever
+it fits. The archive includes both experiments.
+
+We fixed the revised code before scoring pandas and Angular. For these
+four external projects we took every eligible file under the pinned
+prefix, ordered paths by SHA-256 and built a separate index for each
+successive group of up to 120 files. We included the partial final groups.
+A name must be unique within its group before the size filter applies.
+These are samples of code, with correlated names and repository conventions.
+The small gains do not establish a general improvement in developer tasks.
+
+The archive covers 13,466 paired lookups across 17 cohort and budget
+combinations. These include repeated names at different budgets. It also
+records separate controls, including local embeddings, quoted identifiers,
+questions and additional languages. All 147 [editing pilot requests](edit-pilot/README.md)
+were byte-identical. No editor ran in this comparison.
+
 ### Recovering missing ranges
 
 Space Folding returned a complete function or method in **827 of 1,371**

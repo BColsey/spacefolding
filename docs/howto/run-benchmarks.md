@@ -133,7 +133,9 @@ node -e 'console.table(require(process.argv[1]).results.map(({rows, ...r}) =>
   [r.project, r.prefix, r.offset || 0, r.queries, r.inPool, r.hits]))' "$work/direct.json"
 ```
 
-Append `--all` for the ten original samples or `--extension` for
+See [the retry comparison](#reproduce-the-retry-comparison) for
+the latest results and four more projects. Append `--all` for
+the ten original samples or `--extension` for
 the six separate samples in the [follow-up](../../benchmarks/PACK-COVERAGE.md#recovering-missing-ranges).
 Use `--budget 512`, `--budget 2048` or `--budget 4096` to change the
 default 1,024-token content limit. The reference set always includes
@@ -144,7 +146,7 @@ listed in the script. The benchmark reads the Git objects without
 fetching them or executing the source. It uses deterministic embeddings
 and requires no model files.
 
-To compare the two pinned builds, run the following from the same
+To reproduce the earlier range recovery comparison, run the following from the same
 project root. Both use the follow-up benchmark and the same locked
 dependencies. The script reads the Git histories from the current
 directory, even when the engine lives in a temporary directory.
@@ -175,6 +177,78 @@ new benchmark in both directories changes the earlier source digest.
 The runtime digest and result rows should still match. See the
 [original guide](https://github.com/BColsey/spacefolding/blob/e53da2318abc273aee1091e9d999e086f078bfd2/docs/howto/run-benchmarks.md#replay-direct-name-lookups)
 for the first comparison.
+
+### Reproduce the retry comparison
+
+The [latest report](../../benchmarks/PACK-COVERAGE.md#fitting-a-definition-on-retry)
+uses Node 22.17.0, TypeScript 5.9.3 and Python 3.14.4. Use Python 3.14
+to parse the CPython sample. All commands below run offline once the Git
+objects and locked packages are available. Running the benchmark never
+installs models or executes code from a sampled repository.
+
+From the project root, put both builds in a fresh directory. The earlier
+engine uses the same measurement code as the revised one. Each replay
+checks the ordered index, the token sums and the source of returned lines.
+
+```sh
+work=$(mktemp -d)
+repo="$PWD"
+for ref in 1386505 28b47c9; do
+  dir="$work/$ref"
+  mkdir "$dir"
+  git archive "$ref" src scripts package.json package-lock.json tsconfig.json | tar -x -C "$dir"
+  git archive 28b47c9 benchmarks | tar -x -C "$dir"
+  cmp package-lock.json "$dir/package-lock.json"
+  ln -s "$repo/node_modules" "$dir/node_modules"
+  npm --prefix "$dir" run build
+  for budget in 512 1024 2048 4096; do
+    node_modules/.bin/tsx "$dir/benchmarks/definition-coverage.ts" --all --budget "$budget" > "$work/$ref-all-$budget.json"
+  done
+  node_modules/.bin/tsx "$dir/benchmarks/definition-coverage.ts" --extension > "$work/$ref-extension-1024.json"
+done
+```
+
+To replay an external project, use `--external cpython`, `--external pyright`,
+`--external pandas` or `--external angular` on its own with the desired
+budget. The benchmark reads `corpora/<project>` under the working directory.
+The [source manifest](../../benchmarks/definition-coverage.ts) pins the
+commits, directory prefixes and eligible file counts.
+
+If the four Git histories are missing, this optional step explicitly
+downloads them into the temporary directory without a checkout.
+
+```sh
+mkdir "$work/corpora"
+git clone --no-checkout --depth 1 --branch v3.14.0 https://github.com/python/cpython.git "$work/corpora/cpython"
+git clone --no-checkout --depth 1 --branch 1.1.405 https://github.com/microsoft/pyright.git "$work/corpora/pyright"
+git clone --no-checkout --depth 1 --branch v2.3.3 https://github.com/pandas-dev/pandas.git "$work/corpora/pandas"
+git clone --no-checkout --depth 1 --branch 20.3.0 https://github.com/angular/angular.git "$work/corpora/angular"
+```
+
+For histories already in the project, omit `cd "$work"`. Each project
+runs separately, so you can also limit the loop to a single repository.
+
+```sh
+(
+  cd "$work"
+  for ref in 1386505 28b47c9; do
+    for project in cpython pyright pandas angular; do
+      for budget in 512 1024 2048; do
+        "$repo/node_modules/.bin/tsx" "$work/$ref/benchmarks/definition-coverage.ts" \
+          --external "$project" --budget "$budget" > "$work/$ref-$project-$budget.json"
+      done
+    done
+  done
+)
+```
+
+Compare each JSON file with the matching report in `engine/` in the
+[release archive](https://github.com/BColsey/spacefolding/releases/tag/benchmark-definition-margins-28b47c9).
+Use `before` for `1386505` and `after` for `28b47c9`. For example,
+`1386505-pandas-1024.json` corresponds to `engine/pandas-1024-before.json`.
+To verify the stored results without cloning any repositories, extract
+the archive and run `python3 -IB verify.py` inside it. Pass `--csv` with
+a new output directory outside the archive to rebuild the three tables.
 
 ## Run The Task-Success Qualification Pipeline
 

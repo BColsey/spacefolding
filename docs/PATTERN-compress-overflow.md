@@ -79,8 +79,17 @@ If the body needs more room, it uses unspent capacity first, then trims
 outer lines from later clipped code excerpts in reverse order. Trimming
 protects the span between mentions and leaves at least 64 estimated tokens
 per shortened excerpt. With only partial identifier matches it protects
-the middle line, so some supporting detail can disappear. If the edits
-cannot fit together, the entire original pack stands.
+the middle line, so some supporting detail can disappear.
+
+If this first plan fails, the packer retries from the original excerpts.
+Identical calls can occur far apart. When the entire displayed passage
+matches at just one position in the indexed chunk, the retry protects the
+calls at that position. With an ambiguous match it still protects every
+copy. For each later excerpt it checks both margins in one linear scan.
+It keeps the longest passage that fits its allowance or, if that fails,
+the shortest permitted passage to free space for the next step. The
+64-token floor and protected lines still apply. The original pack stands
+unless the entire plan fits. See the [paired replay](../benchmarks/PACK-COVERAGE.md#fitting-a-definition-on-retry).
 
 A range can be incomplete at a chunk boundary or when the fallback
 parser misreads a signature.
