@@ -254,8 +254,14 @@ describe('fitDefinition', () => {
       const text = `// ${'.'.repeat(3000)}\n${content}\n// end`;
       return makeChunk({ id, text, tokensEstimate: estimateTokens(text) });
     }));
-    const ranked = [...chunks.keys()].map((id, i) => makeResult(id, 4 - i));
     const budget = [...excerpts.values()].reduce((sum, s) => sum + estimateTokens(s), 0);
+    const result = await packExcerpts(chunks, excerpts, budget);
+    expect(result.totalTokens).toBe(budget);
+    return { result, chunks };
+  }
+
+  async function packExcerpts(chunks: Map<string, ContextChunk>, excerpts: Map<string, string>, budget: number) {
+    const ranked = [...chunks.keys()].map((id, i) => makeResult(id, 4 - i));
     const result = fillBudget(ranked, chunks, budget);
     await compressOmitted(result, ranked, chunks, {
       estimateCompressed: () => 1,
@@ -264,9 +270,82 @@ describe('fitDefinition', () => {
         return { summary, tokensEstimate: estimateTokens(summary) };
       },
     });
-    expect(result.totalTokens).toBe(budget);
-    return { result, chunks };
+    expect(result.compressed.map(c => c.summary)).toEqual([...excerpts.values()]);
+    return result;
   }
+
+  it('retains duplicate calls when the original plan fits and locates the displayed one only on retry', async () => {
+    const gap = '// prepare the options\n';
+    const repeated = call + line.repeat(12) + gap;
+    const prefix = repeated + call + line;
+    const text = `// ${'.'.repeat(3000)}\n${prefix}${body}\n// end`;
+    const chunks = buildChunksMap([makeChunk({ id: 'target', text, tokensEstimate: estimateTokens(text) })]);
+    const startLine = 1 + prefix.split('\n').length;
+    const range = { ...definition, startLine, endLine: startLine + body.split('\n').length - 1 };
+    const current = `[…]\n${gap}${call}[…]`;
+    const both = `[…]\n${prefix}${body}\n[…]`;
+    const nearest = `[…]\n${call}${line}${body}\n[…]`;
+    for (const expected of [both, nearest]) {
+      const result = await packExcerpts(chunks, new Map([['target', current]]), estimateTokens(expected));
+      fitDefinition(result, chunks, range);
+      expect(result.selected[0].text).toBe(expected);
+      expect(result.compressed[0].summary).toBe(expected);
+      expect(result.totalTokens).toBe(result.budget);
+    }
+    // The call alone occurs twice. Guessing which copy was visible could
+    // discard evidence, so neither occurrence may be clipped away.
+    const ambiguous = new Map([['target', `[…]\n${call}[…]`]]);
+    const result = await packExcerpts(chunks, ambiguous, estimateTokens(nearest));
+    const before = structuredClone(result);
+    fitDefinition(result, chunks, range);
+    expect(result).toEqual(before);
+  });
+
+  function withSupport(support: string) {
+    const excerpts = new Map([['target', `[…]\n${header}[…]`], ['support', `[…]\n${support}\n[…]`]]);
+    const chunks = buildChunksMap([body, support].map((content, i) => {
+      const text = `// ${'.'.repeat(3000)}\n${content}\n// end`;
+      return makeChunk({ id: i ? 'support' : 'target', text, tokensEstimate: estimateTokens(text) });
+    }));
+    return { chunks, excerpts };
+  }
+
+  it.each([252, 253, 256, 257])('respects the 64-token floor with a %i-unit alternative', async units => {
+    const target = `[…]\n${body}\n[…]`;
+    const content = (call.toUpperCase() + '🔑').padEnd(units - '[…]\n\n[…]'.length, '.');
+    const alternative = `[…]\n${content}\n[…]`;
+    // Removing the long last line would cross the floor. Removing only
+    // the first line leaves the call and the complete line after it.
+    const { chunks, excerpts } = withSupport('// configuration\r\n' + content);
+    const originals = structuredClone(chunks);
+    const budget = estimateTokens(target) + 64;
+    const result = await packExcerpts(chunks, excerpts, budget);
+    const before = structuredClone(result);
+    fitDefinition(result, chunks, definition);
+    if (estimateTokens(alternative) === 64) {
+      expect(result.compressed.map(c => c.summary)).toEqual([target, alternative]);
+      expect(result.selected.map(c => c.text)).toEqual([target, alternative]);
+      expect(result.selected.map(c => c.tokensEstimate)).toEqual([estimateTokens(target), 64]);
+      expect(result.totalTokens).toBe(budget);
+      expect(result.utilization).toBe(1);
+      expect(result.tiers).toEqual(before.tiers);
+    } else {
+      expect(result).toEqual(before);
+    }
+    expect(chunks).toEqual(originals);
+  });
+
+  it('keeps the longest fitting passage around the center when only parts of the name matched', async () => {
+    const target = `[…]\n${body}\n[…]`;
+    const center = '// normalize settings'.padEnd(180, '.');
+    const lines = ['a'.repeat(20), 'b'.repeat(25), center, 'c'.repeat(12), 'd'.repeat(70)];
+    const expected = `[…]\n${lines.slice(1).join('\n')}\n[…]`;
+    const { chunks, excerpts } = withSupport(lines.join('\n'));
+    const result = await packExcerpts(chunks, excerpts, estimateTokens(target) + estimateTokens(expected));
+    fitDefinition(result, chunks, definition);
+    expect(result.selected.map(c => c.text)).toEqual([target, expected]);
+    expect(result.totalTokens).toBe(result.budget);
+  });
 
   it('borrows from multiple later windows without shrinking an earlier one', async () => {
     const { result, chunks } = await pack(line.repeat(16) + call + line.repeat(16));

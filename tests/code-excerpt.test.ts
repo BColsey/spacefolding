@@ -59,6 +59,27 @@ describe('definitionExcerpt', () => {
     expect(definitionExcerpt(source, range, 12, { current, limit: required })).toContain(both);
   });
 
+  it('locates a displayed call by complete lines even if a second block ends with the same characters', () => {
+    const call = 'await job.refresh$Key();\r';
+    const shown = `// one\r\n${call}`;
+    const source = `prefix${shown}\n${padding}\n${shown}\n${body}\n// after`;
+    const range = { ...span, startLine: 85, endLine: 87 };
+    const wanted = `[…]\n${call}\n${body}\n[…]`;
+    const options = { current: `[…]\n${shown}\n[…]`, limit: estimateTokens(wanted), locate: true };
+    expect(definitionExcerpt(source, range, 8, options)).toBe(wanted);
+    expect(definitionExcerpt(source, range, 8, { ...options, limit: options.limit - 1 })).toBeNull();
+  });
+
+  it('treats overlapping matches and missing passages as ambiguous on retry', () => {
+    const call = 'await job.refresh$Key();';
+    const source = `${call}\n${call}\n${call}\n${body}\n// after`;
+    const range = { ...span, startLine: 4, endLine: 6 };
+    const limit = estimateTokens(`[…]\n${call}\n${call}\n${body}\n[…]`);
+    for (const current of [`[…]\n${call}\n${call}\n[…]`, `[…]\n// changed\n${call}\n[…]`]) {
+      expect(definitionExcerpt(source, range, 10, { current, limit, locate: true })).toBeNull();
+    }
+  });
+
   it('does not assume a non-final Python chunk contains the end of an indented function', () => {
     const part = 'def load():\n    read()\n';
     const range = { name: 'load', startLine: 1, endLine: 2 };

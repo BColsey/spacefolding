@@ -23,12 +23,13 @@ export function definitionExcerpt(
   text: string,
   { name, startLine, endLine }: Definition,
   allowance: number,
-  { current = '', siblings = [], limit = allowance, language, requireDedent = false }: {
+  { current = '', siblings = [], limit = allowance, language, requireDedent = false, locate = false }: {
     current?: string;
     siblings?: string[];
     limit?: number;
     language?: string;
     requireDedent?: boolean;
+    locate?: boolean;
   } = {},
 ): string | null {
   if (!Number.isSafeInteger(startLine) || !Number.isSafeInteger(endLine)
@@ -65,7 +66,20 @@ export function definitionExcerpt(
   const lower = name.toLowerCase();
   const mentions = new Set(current.split('\n').filter(line => line.toLowerCase().includes(lower)));
   if (mentions.size) {
-    for (let i = 0; i < lines.length; i++) {
+    let first = 0, last = lines.length;
+    if (locate) {
+      // A call line can also occur outside the displayed passage. Narrow
+      // the search only when the complete lines identify one occurrence.
+      const visible = current.replace(/^\[…\]\n/, '').replace(/\n\[…\]$/, '');
+      const needle = '\n' + visible + '\n';
+      const source = '\n' + text + '\n';
+      const offset = source.indexOf(needle);
+      if (offset >= 0 && offset === source.lastIndexOf(needle)) {
+        first = text.slice(0, offset).split('\n').length - 1;
+        last = first + visible.split('\n').length;
+      }
+    }
+    for (let i = first; i < last; i++) {
       if (!mentions.has(lines[i])) continue;
       start = Math.min(start, i);
       end = Math.max(end, i + 1);
@@ -107,14 +121,45 @@ function clipped(text: string): boolean {
   return text.startsWith(CLIP + '\n') || text.endsWith('\n' + CLIP);
 }
 
+// Keep the most text that meets the target. If no window fits, leave
+// as much room as possible for the definition and the other excerpts.
+function fitMargins(lines: string[], left: number, right: number, target: number): string {
+  const offsets = [0];
+  for (const line of lines) offsets.push(offsets[offsets.length - 1] + line.length + 1);
+  const floor = characterBudget(MIN_EXCERPT_TOKENS - 1);
+  const capacity = Math.max(floor, characterBudget(target));
+  const n = lines.length;
+  const size = (start: number, end: number) =>
+    offsets[end] - offsets[start] - 1 + (start ? MARKER : 0) + (end < n ? MARKER : 0);
+  let start = 0, end = n, best = size(0, n);
+  for (let i = 0, j = right + 1; i <= left; i++) {
+    // For interior cuts the first ending over capacity moves only right.
+    // Check both edges separately. A marker can cost more than a short line.
+    if (i === 1) j = right + 1;
+    while (j < n && size(i, j) <= capacity) j++;
+    for (const k of [j - 1, j, n]) {
+      if (k <= right) continue;
+      const length = size(i, k);
+      if (length <= floor) continue;
+      if (best > capacity ? length < best : length > best && length <= capacity) {
+        start = i;
+        end = k;
+        best = length;
+      }
+    }
+  }
+  return render(lines, start, end);
+}
+
 // Trim only the outer lines of an existing excerpt. Protect the entire
 // span between mentions, or its center if it matched only identifier parts.
-function trimMargins(text: string, name: string, target: number): string {
+function trimMargins(text: string, name: string, target: number, retry: boolean): string {
   const lines = text.split('\n');
   const matches = lines.map(line => line.toLowerCase().includes(name));
   const first = matches.indexOf(true);
   const left = first < 0 ? Math.floor(lines.length / 2) : first;
   const right = first < 0 ? left : matches.lastIndexOf(true);
+  if (retry) return fitMargins(lines, left, right, target);
   let start = 0, end = lines.length, size = text.length;
   const capacity = characterBudget(target);
   while (size > capacity && (start < left || end > right + 1)) {
@@ -143,7 +188,7 @@ export function fitDefinition(
   if (at < 0 || source?.type !== 'code' || !clipped(compressed[at].summary)) return;
   const current = compressed[at];
   const { splitIndex, splitTotal } = source.metadata;
-  const text = definitionExcerpt(source.text, definition, current.tokensEstimate, {
+  const options = {
     current: current.summary,
     siblings: source.parentId
       ? selected.filter(c => c.parentId === source.parentId && c.text !== current.summary).map(c => c.text)
@@ -152,22 +197,31 @@ export function fitDefinition(
     language: source.language,
     requireDedent: source.language === 'python' && typeof splitIndex === 'number'
       && typeof splitTotal === 'number' && splitIndex + 1 < splitTotal,
-  });
-  if (!text) return;
-
+  };
   const name = definition.name.toLowerCase();
-  const changes = new Map([[at, text]]);
-  let total = result.totalTokens + estimateTokens(text) - current.tokensEstimate;
-  for (let i = compressed.length - 1; i > at && total > result.budget; i--) {
-    const c = compressed[i];
-    if (chunks.get(c.chunkId)?.type !== 'code' || !clipped(c.summary)) continue;
-    const shorter = trimMargins(c.summary, name, c.tokensEstimate - (total - result.budget));
-    const saved = c.tokensEstimate - estimateTokens(shorter);
-    if (saved <= 0) continue;
-    total -= saved;
-    changes.set(i, shorter);
-  }
-  if (total > result.budget) return;
+  // Leave every successful pack alone. If necessary, retry from the
+  // original excerpts so a failed trim never constrains the next attempt.
+  const plan = (retry: boolean) => {
+    const text = definitionExcerpt(source.text, definition, current.tokensEstimate, { ...options, locate: retry });
+    if (!text) return;
+    const changes = new Map([[at, text]]);
+    let total = result.totalTokens + estimateTokens(text) - current.tokensEstimate;
+    for (let i = compressed.length - 1; i > at && total > result.budget; i--) {
+      const c = compressed[i];
+      if (c.tokensEstimate <= MIN_EXCERPT_TOKENS
+        || chunks.get(c.chunkId)?.type !== 'code' || !clipped(c.summary)) continue;
+      const target = c.tokensEstimate - (total - result.budget);
+      const shorter = trimMargins(c.summary, name, target, retry);
+      const saved = c.tokensEstimate - estimateTokens(shorter);
+      if (saved <= 0) continue;
+      total -= saved;
+      changes.set(i, shorter);
+    }
+    if (total <= result.budget) return { changes, total };
+  };
+  const fitted = plan(false) ?? plan(true);
+  if (!fitted) return;
+  const { changes, total } = fitted;
 
   // compressOmitted appends synthetic views in the same order as its report.
   // Never edit the original chunks or their stored token counts.
