@@ -75,7 +75,60 @@ results once.
 
 ## Direct name lookups
 
-The [published results](https://github.com/BColsey/spacefolding/releases/tag/benchmark-definition-coverage-e53da23)
+### Recovering missing ranges
+
+Space Folding returned a complete function or method in **827 of 1,371**
+exact-name lookups at 1,024 estimated content tokens, up from 798.
+The [follow-up results](https://github.com/BColsey/spacefolding/releases/tag/benchmark-definition-recovery-b766e10)
+include the paired lookups, report and offline verification program.
+The [replay guide](../docs/howto/run-benchmarks.md#replay-direct-name-lookups)
+compares `05fb62a` and `b766e10` on the same ten samples as the
+[original comparison](#original-comparison).
+
+| Estimated content tokens | Earlier hits | Current hits | Gains | Losses | Shorter supporting excerpts |
+| ---: | ---: | ---: | ---: | ---: | ---: |
+| 512 | 425 | 440 | 15 | 0 | 2 |
+| 1,024 | 798 | 827 | 29 | 0 | 22 |
+| 2,048 | 979 | 992 | 13 | 0 | 7 |
+| 4,096 | 1,250 | 1,250 | 0 | 0 | 0 |
+
+Only the name goes to retrieval. A hit requires the complete reference
+declaration and body together, verbatim, in one result from the right
+file. Every row uses the same 1,371 names, including definitions too
+large for the 512-token limit. These are estimates for source text and
+clipping markers. They exclude prompts and serialization.
+
+**Why the hits changed.** The index can miss a generic function or a
+method that spans several lines. When no indexed range exists, the
+[packer](../docs/PATTERN-compress-overflow.md#direct-name-lookups)
+can now find the boundaries in source it already retrieved. All 29
+changed requests at 1,024 tokens became complete hits. All were in
+TypeScript. Candidate scores, selected chunks, their order and the
+contents of full chunks stayed the same. The new excerpts kept all
+3,790 earlier lines containing the name, counting occurrences per
+result. Trimming 22 supporting excerpts removed 180 other nonblank
+lines, which may matter to a reader. Of 544 remaining misses, 118
+had no complete candidate and 426 had one in the top ten.
+
+**Separate check.** We used the ten original samples during development.
+After fixing the implementation, we compared six more samples with 495
+different paths at the same revisions. At 1,024 tokens, hits rose from
+171 to 177 of 332. Five gains came from VS Code and one from Kibana.
+There were no losses and five supporting excerpts got shorter. The
+remaining samples cover Django, Superset and TypeScript's server and
+tsserver directories. These paths can share repository conventions.
+We report them separately.
+
+**Alternatives and limits.** Changing the index itself gained 39 hits
+and lost one on the original sample. It also changed whole chunks in
+14 requests, so we kept the narrower change. The 172 prose and two-name
+controls and all 147 regenerated editing pilot requests stayed identical.
+The experiment measures context coverage. It cannot establish whether the
+shorter excerpts help an agent edit code or reduce its costs.
+
+### Original comparison
+
+The [first published results](https://github.com/BColsey/spacefolding/releases/tag/benchmark-definition-coverage-e53da23)
 include a one-page report, CSVs for all four budgets and the paired
 measurements. You can verify the archive offline with Python 3.10 or later.
 

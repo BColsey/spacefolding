@@ -1,7 +1,7 @@
 ---
 title: Run Benchmarks
 description: How to run Spacefolding quality gates, task qualification, context experiments, and claim protocols.
-last_updated: 2026-12-23
+last_updated: 2026-12-24
 review_schedule: quarterly
 owner: maintainers
 doc_type: howto
@@ -133,26 +133,35 @@ node -e 'console.table(require(process.argv[1]).results.map(({rows, ...r}) =>
   [r.project, r.prefix, r.offset || 0, r.queries, r.inPool, r.hits]))' "$work/direct.json"
 ```
 
-Append `--all` to the benchmark command for the ten samples in the
-[comparison](../../benchmarks/PACK-COVERAGE.md#direct-name-lookups).
+Append `--all` for the ten original samples or `--extension` for
+the six separate samples in the [follow-up](../../benchmarks/PACK-COVERAGE.md#recovering-missing-ranges).
+Use `--budget 512`, `--budget 2048` or `--budget 4096` to change the
+default 1,024-token content limit. The reference set always includes
+definitions of 256 through 1,024 estimated tokens.
 This needs Python 3.8 or later and local histories in
 `corpora/{typescript,vscode,kibana,django,superset}` at the commits
 listed in the script. The benchmark reads the Git objects without
 fetching them or executing the source. It uses deterministic embeddings
 and requires no model files.
 
-To replay the earlier engine, export it to a temporary directory and use
-the same benchmark and dependencies. Keep the working directory at the
-project root when invoking both benchmarks so they see the same histories.
+To compare the two pinned builds, run the following from the same
+project root. Both use the follow-up benchmark and the same locked
+dependencies. The script reads the Git histories from the current
+directory, even when the engine lives in a temporary directory.
 
 ```sh
-mkdir "$work/before"
-git archive 731f05a src scripts package.json package-lock.json tsconfig.json | tar -x -C "$work/before"
-git archive da569b5 benchmarks | tar -x -C "$work/before"
-ln -s "$PWD/node_modules" "$work/before/node_modules"
-npm --prefix "$work/before" run build
-node_modules/.bin/tsx "$work/before/benchmarks/definition-coverage.ts" --all > "$work/before.json"
-node_modules/.bin/tsx benchmarks/definition-coverage.ts --all > "$work/after.json"
+for ref in 05fb62a b766e10; do
+  dir="$work/$ref"
+  mkdir "$dir"
+  git archive "$ref" src scripts package.json package-lock.json tsconfig.json | tar -x -C "$dir"
+  git archive b766e10 benchmarks | tar -x -C "$dir"
+  cmp package-lock.json "$dir/package-lock.json"
+  ln -s "$PWD/node_modules" "$dir/node_modules"
+  npm --prefix "$dir" run build
+  for sample in all extension; do
+    node_modules/.bin/tsx "$dir/benchmarks/definition-coverage.ts" "--$sample" > "$work/$ref-$sample.json"
+  done
+done
 ```
 
 Check `sha256` for the source files and `indexSha256` for ordered chunks
@@ -160,6 +169,12 @@ before comparing each sample. Pair rows by path, line and name. A `rank`
 of zero means no candidate contained the entire definition. Each
 `selection` entry records a chunk index and either the full text hash
 or `null` for a compressed view. Count misses and losses as well as gains.
+The [release archive](https://github.com/BColsey/spacefolding/releases/tag/benchmark-definition-recovery-b766e10)
+includes an offline checker and hashes for the earlier report. Using the
+new benchmark in both directories changes the earlier source digest.
+The runtime digest and result rows should still match. See the
+[original guide](https://github.com/BColsey/spacefolding/blob/e53da2318abc273aee1091e9d999e086f078bfd2/docs/howto/run-benchmarks.md#replay-direct-name-lookups)
+for the first comparison.
 
 ## Run The Task-Success Qualification Pipeline
 

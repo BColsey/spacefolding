@@ -5,6 +5,14 @@ All notable changes to Spacefolding are documented here. This project adheres to
 
 ## [Unreleased]
 
+### Direct name lookups (2026-12-24)
+
+- Existing indexes can now return complete generic functions and multiline
+  methods in JavaScript and TypeScript even when the index missed the
+  declaration. The [follow-up replay](benchmarks/PACK-COVERAGE.md#recovering-missing-ranges)
+  found 29 more complete definitions at 1,024 estimated content tokens.
+  Selected chunks stayed in order and 22 supporting excerpts got shorter.
+
 ### Editing evaluation (2026-12-23)
 
 - Added a [local model trial](benchmarks/edit-pilot/README.md#literal-edit-results)

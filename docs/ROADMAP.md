@@ -3,7 +3,7 @@
 Make Spacefolding a dependable local context tool, then establish whether it
 helps coding agents complete real tasks at an acceptable cost.
 
-**Updated** 2026-12-23
+**Updated** 2026-12-24 UTC
 
 **Keep full chunks first** and spend spare capacity on
 [matching source lines](PATTERN-compress-overflow.md). The [public replay](../benchmarks/PACK-COVERAGE.md)
@@ -406,6 +406,12 @@ can score a file hit. It gives the editor no code to work with.
   that copies contiguous lines after retrieval. It needs no extra inference
   and leaves indexed code available in full. This is a design hypothesis,
   with no claim of research priority.
+- [cAST](https://aclanthology.org/2025.findings-emnlp.430/) uses syntax
+  trees to keep related code together. A [controlled comparison on
+  RepoEval and CrossCodeEval](https://arxiv.org/abs/2605.04763) found
+  weaker RepoEval results with function-only chunks and a strong effect
+  from the context limit. Test boundaries and budget separately. These
+  studies do not predict the outcome for a reader who knows the name.
 - [Skip the Compressor](https://arxiv.org/abs/2610.21073) reports better
   patch outcomes from selecting complete files in a 300-issue SWE-rebench
   experiment. Include a whole-file control at each budget. Our greedy
@@ -429,13 +435,13 @@ The inspector shows both the result and the indexed source. The [coverage
 report](../benchmarks/PACK-COVERAGE.md) separates ranking misses from losses
 during packing and reports cases where a simpler control wins.
 
-For [direct name lookups](../benchmarks/PACK-COVERAGE.md#direct-name-lookups),
-the default packer keeps a unique function intact when space permits.
-At 1,024 estimated tokens it returned the complete definition on 798
-of 1,371 requests, up from 348. The 147 requests in the editing pilot
-remained byte-identical. Keep the change narrow. Before trying it on
-prose, measure whether the caller and helper code lost from shorter
-excerpts affects actual edits.
+For [direct name lookups](../benchmarks/PACK-COVERAGE.md#recovering-missing-ranges),
+recovering missing signature ranges after retrieval improved complete
+definitions from 798 to 827 of 1,371 at 1,024 estimated content tokens.
+The earlier indexing prototype lost a hit and changed full chunks. Keep
+the current index and the separate check on 332 more names. The 147
+editing pilot requests remained byte-identical. Before trying this on
+prose, measure whether losing caller and helper lines affects actual edits.
 
 In the [TypeScript timing check](../benchmarks/PACK-COVERAGE.md#retrieval-time-on-the-same-typescript-index),
 median local retrieval time fell from 601 to 301 ms on a shared index
@@ -483,8 +489,9 @@ Reservation displaced 42 full chunks and reduced complete regions from
    missed imports and supporting definitions separately. Only revisit ranking
    or allocation once those outcomes identify a specific failure to fix.
 
-Keep the diagnostic independent of release gates. To roll back only
-direct name lookups, disable the optional range read in `retrieveSnapshot`
+Keep the diagnostic independent of release gates. To roll back missing
+range recovery alone, revert `1e91378` and rerun the lookup replay.
+To disable all direct name handling, skip the range read in `retrieveSnapshot`
 and remove the `fitDefinition` call in the orchestrator. For a broader
 excerpt regression, bypass the call to `codeExcerpt` and use
 the existing provider fallback. Keep the accounting fixes, regenerate

@@ -293,12 +293,14 @@ code reaches the agent.
 ### Looking up a function or method by name
 
 At a limit of 1,024 estimated content tokens, Space Folding returned the
-complete definition in **798 of 1,371 exact-name lookups**, up from 348.
-It kept every earlier hit but shortened 373 supporting excerpts, so some
-useful detail can disappear. This offline test measured context coverage
-in TypeScript and Python. It did not evaluate edits.
+complete definition in **827 of 1,371 exact-name lookups**, up from
+[798 in the previous benchmark](https://github.com/BColsey/spacefolding/releases/tag/benchmark-definition-coverage-e53da23).
+It kept every earlier hit and shortened 22 supporting excerpts. On 332
+lookups from different files, complete results rose from 171 to 177.
+This offline test measures context coverage in TypeScript and Python.
+It does not measure whether an agent makes better edits.
 
-[Download the report, CSVs and verification archive](https://github.com/BColsey/spacefolding/releases/tag/benchmark-definition-coverage-e53da23)
+[Download the report, CSVs and verification archive](https://github.com/BColsey/spacefolding/releases/tag/benchmark-definition-recovery-b766e10)
 or [replay the benchmark](docs/howto/run-benchmarks.md#replay-direct-name-lookups).
 
 ### File ranking in the historical GPU configuration

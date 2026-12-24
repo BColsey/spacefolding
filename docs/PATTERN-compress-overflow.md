@@ -56,9 +56,22 @@ single quotes, double quotes or backticks. A question like `who calls
 fillBudget` keeps the ordinary matching window.
 
 The default packer reads the function or method range in the same database
-snapshot as the ranked source. It requires one matching definition across
-the index, even beyond the candidate limit. Two methods with the same
-name, or two indexed copies from overlapping chunks, disable this step.
+snapshot as the ranked source. Two indexed definitions with the same name
+disable this step, even when the candidate limit hides the second one.
+This includes two indexed copies from overlapping chunks.
+
+When the index has no range, the packer can recognize a JavaScript or
+TypeScript signature such as `function collectIds<T>(items: T[])` in
+the retrieved source. It first checks the full-text index for mentions.
+If any matching chunk falls outside the captured candidates, or more
+than 16 chunks match, it keeps the ordinary excerpt. The scan accepts
+one implementation and skips calls and overloads without a body. It
+does not write new symbols or change the ranking. No reindex is needed.
+
+This fallback is conservative. It checks at most 32 exact occurrences,
+with limits of 128 characters for the name, 4,096 UTF-16 code units
+after it for the signature and 32,768 per source chunk. It can miss
+unusual syntax or decline a name that also appears in unrelated files.
 
 After ordinary packing, the engine can move an existing clipped excerpt
 to include the entire range. It keeps the lines that mention the name.
@@ -69,8 +82,8 @@ per shortened excerpt. With only partial identifier matches it protects
 the middle line, so some supporting detail can disappear. If the edits
 cannot fit together, the entire original pack stands.
 
-This works with existing indexes. A range can be incomplete, particularly
-at a chunk boundary or when the fallback parser misreads a signature.
+A range can be incomplete at a chunk boundary or when the fallback
+parser misreads a signature.
 The engine skips an unconfirmed Python ending at a nonfinal split. It
 keeps adjacent Rust doc comments and simple attributes, and single-line
 Java annotations. A marker denotes a cut in the indexed source. Check the
