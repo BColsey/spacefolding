@@ -205,6 +205,48 @@ describe('deterministic structural reads', () => {
     expect(reader.searchByStructure({ ...query, identifierParts: [...query.identifierParts, ...unused] })).toEqual(results);
   });
 
+  it('keeps path matches tied and their reasons independent across pieces of a file', () => {
+    const { reader, chunk } = fixture();
+    const second = makeChunk('second', chunk.path!, 3);
+    const third = makeChunk('third', chunk.path!, 3);
+    const elsewhere = makeChunk('elsewhere', 'lib/unrelated.ts', 3);
+    const last = makeChunk('last', chunk.path!, 3);
+    for (const c of [second, third, elsewhere, last]) reader.storeChunk(c);
+    reader.storeCodeStructure(chunk.id, [makeSymbol(chunk, 'Logic')], []);
+    reader.storeCodeStructure(second.id, [], [makeReference(second, 'Logic')]);
+    const query = { ...parseStructuralQuery(''), identifiers: ['logic'], pathFragments: [chunk.path!] };
+    const rows = reader.searchByStructure(query);
+    expect(rows.map(row => row.chunkId)).toEqual([chunk.id, second.id, third.id, last.id]);
+    expect(rows.every(row => row.pathExact)).toBe(true);
+    const path = 'path exact match: ' + chunk.path;
+    expect(rows.map(row => row.reasons)).toEqual([
+      [path, 'symbol exact match: Logic'], [path, 'direct reference exact match: Logic'], [path], [path],
+    ]);
+    expect(rows.map(row => row.symbolExact)).toEqual([true, false, false, false]);
+    expect(rows[2].score).toBe(rows[3].score);
+    for (const row of rows) expect(row.score).toBe(row.structuralScore + row.dependencyBoost);
+    expect(new Set(rows.map(row => row.reasons)).size).toBe(rows.length);
+    expect(reader.searchByStructure(query, 2)).toEqual(rows.slice(0, 2));
+  });
+
+  it('preserves aliases, Unicode case folding and short quoted names when filtering symbol rows', () => {
+    const { reader, chunk } = fixture();
+    reader.storeCodeStructure(chunk.id, [
+      { ...makeSymbol(chunk, 'UpperValue'), normalizedName: 'UPPERVALUE' },
+      { ...makeSymbol(chunk, 'Kelvin'), normalizedName: 'Kelvin' },
+      { ...makeSymbol(chunk, 'raw\0_visible'), normalizedName: 'raw\0_visible' },
+      makeSymbol(chunk, 'X'),
+    ], []);
+    const query = { ...parseStructuralQuery(''), identifierParts: ['upper', 'kelvin', 'visible'], quotedTerms: ['X'] };
+    const [hit] = reader.searchByStructure(query);
+    expect(hit.reasons).toEqual([
+      'symbol token match: UpperValue', 'symbol token match: Kelvin',
+      'symbol token match: raw\0_visible', 'symbol partial match: raw\0_visible', 'symbol exact match: X',
+    ]);
+    const unused = Array.from({ length: 17 }, (_, i) => `unmatched${i}`);
+    expect(reader.searchByStructure({ ...query, identifierParts: [...query.identifierParts, ...unused] })).toEqual([hit]);
+  });
+
   it('counts every matching symbol part, including short, mixed-case and non-ASCII tokens', () => {
     const { reader, chunk } = fixture();
     reader.storeCodeStructure(chunk.id, [

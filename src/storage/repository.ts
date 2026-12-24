@@ -696,12 +696,21 @@ export class SQLiteRepository {
     const pathRows = this.db
       .prepare(`SELECT id, path FROM chunks WHERE path IS NOT NULL AND path != ''`)
       .iterate() as Iterable<{ id: string; path: string }>;
+    // Adjacent chunks from one file share path evidence. Give each its own
+    // reasons array before adding chunk-specific symbols and references.
+    let previous: { id: string; path: string } | undefined;
     for (const row of pathRows) {
+      if (row.path === previous?.path) {
+        const prior = scores.get(previous.id);
+        if (prior) scores.set(row.id, { ...prior, chunkId: row.id, reasons: [...prior.reasons] });
+        continue;
+      }
+      previous = row;
       const lowerPath = row.path.toLowerCase();
       const lowerPathStem = lowerPath.replace(/\.[^.]+$/, '');
       const basename = lowerPath.split('/').pop() ?? lowerPath;
       const basenameStem = basename.replace(/\.[^.]+$/, '');
-      const basenameParts = splitSearchIdentifier(basename.replace(/\.[^.]+$/, ''));
+      const basenameParts = splitSearchIdentifier(basenameStem);
 
       for (const fragment of query.pathFragments) {
         const lowerFragment = fragment.toLowerCase();
@@ -744,9 +753,17 @@ export class SQLiteRepository {
 
     const parts = [...identifierParts];
     const checkParts = parts.length <= 16 && parts.every(part => /^[a-z0-9]+$/.test(part));
+    // Every ASCII match needs a literal substring. Keep aliases and names
+    // with multibyte characters or NULs for the full JS check. SQLite's
+    // lower() only folds ASCII. Replay survivors in insertion order for ties.
+    const symbolTerms = checkParts ? [...new Set([...parts, ...exactIdentifiers, ...quotedTerms])] : [];
+    const symbolFilter = symbolTerms.length <= 16 ? symbolTerms : [];
+    const symbolWhere = symbolFilter.length ? ` WHERE normalizedName != lower(name)
+      OR length(CAST(name AS BLOB)) != length(name)
+      OR ${symbolFilter.map(() => 'instr(normalizedName, ?)').join(' OR ')} ORDER BY rowid` : '';
     const symbolRows = this.db
-      .prepare('SELECT chunkId, name, normalizedName, kind, isExported FROM code_symbols')
-      .iterate() as Iterable<Pick<CodeSymbolRow, 'chunkId' | 'name' | 'normalizedName' | 'kind' | 'isExported'>>;
+      .prepare('SELECT chunkId, name, normalizedName, kind, isExported FROM code_symbols' + symbolWhere)
+      .iterate(...symbolFilter) as Iterable<Pick<CodeSymbolRow, 'chunkId' | 'name' | 'normalizedName' | 'kind' | 'isExported'>>;
     for (const row of symbolRows) {
       const normalizedName = row.normalizedName;
       if (strongExactIdentifiers.has(normalizedName)) {
@@ -800,40 +817,40 @@ export class SQLiteRepository {
         WHERE ${filter.map(() => 'instr(normalizedTarget, ?)').join(' OR ')}
       )
     ) ORDER BY rowid` : '';
+    // This cursor can yield many occurrences per target. Stream tuples to
+    // avoid creating a named row object per occurrence.
     const referenceRows = terms.length ? this.db
       .prepare('SELECT chunkId, target, normalizedTarget FROM code_references' + where)
-      .iterate(...filter) as Iterable<Pick<CodeReferenceRow, 'chunkId' | 'target' | 'normalizedTarget'>> : [];
-    for (const row of referenceRows) {
-      const target = row.normalizedTarget;
+      .raw().iterate(...filter) as Iterable<[string, string, string]> : [];
+    const scoreReference = (chunkId: string, target: string, normalizedTarget: string) => {
       for (const identifier of exactIdentifiers) {
         if (identifier.length <= 2) continue;
-        if (target === identifier) {
+        if (normalizedTarget === identifier) {
           if (strongExactIdentifiers.has(identifier)) {
-            addScore(row.chunkId, 1.4, 0.1, `direct reference strong exact match: ${row.target}`);
+            addScore(chunkId, 1.4, 0.1, `direct reference strong exact match: ${target}`);
           } else {
-            addScore(row.chunkId, 0.7, 0.08, `direct reference exact match: ${row.target}`);
+            addScore(chunkId, 0.7, 0.08, `direct reference exact match: ${target}`);
           }
-        } else if (identifier.length > 4 && target.includes(identifier)) {
+        } else if (identifier.length > 4 && normalizedTarget.includes(identifier)) {
           if (strongExactIdentifiers.has(identifier)) {
-            addScore(row.chunkId, 0.5, 0.05, `direct reference strong partial match: ${row.target}`);
+            addScore(chunkId, 0.5, 0.05, `direct reference strong partial match: ${target}`);
           } else {
-            addScore(row.chunkId, 0.22, 0.03, `direct reference partial match: ${row.target}`);
+            addScore(chunkId, 0.22, 0.03, `direct reference partial match: ${target}`);
           }
         }
       }
       for (const part of identifierParts) {
-        if (part.length > 2 && target.includes(part)) {
-          addScore(row.chunkId, 0.08, 0.02, `reference token boost: ${row.target}`);
+        if (part.length > 2 && normalizedTarget.includes(part)) {
+          addScore(chunkId, 0.08, 0.02, `reference token boost: ${target}`);
         }
       }
+    };
+    for (const [chunkId, target, normalizedTarget] of referenceRows) {
+      scoreReference(chunkId, target, normalizedTarget);
     }
 
+    // addScore keeps the total current and only inserts positive hits.
     return [...scores.values()]
-      .map((result) => ({
-        ...result,
-        score: result.structuralScore + result.dependencyBoost,
-      }))
-      .filter((result) => result.score > 0)
       .sort((a, b) => b.score - a.score)
       .slice(0, topK);
   }
