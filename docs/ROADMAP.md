@@ -504,7 +504,7 @@ packs and rerun the frozen gate. No data migration is needed.
 The [paired trial](../benchmarks/edit-pilot/README.md) used a local
 Qwen2.5-Coder-7B editor, one request per task and condition, and no tools.
 Only the leading-lines control recorded a pass. A single success does not
-justify switching selectors. Four separate questions matter here.
+justify switching selectors. Keep these questions separate.
 
 1. **What can be expressed?** A complete whole-line rendering of the
    reviewed fix fit the response cap on eight tasks. Text and structural
@@ -527,13 +527,19 @@ justify switching selectors. Four separate questions matter here.
    clean case. The validators prevented changes in 15 and six clean
    cases respectively. Always distinguish explicit skips, invalid edits and
    edits that actually change a clean file.
-
 5. **Does a separate decision help?** On the
    [other 16 files](../benchmarks/edit-pilot/README.md#does-an-explicit-choice-prevent-unnecessary-edits),
    both literal formats repaired the same 14 comparisons. Making the
    model choose `keep` or `edit` increased pairs passing both checks from
    zero to two and cut unnecessary edits from seven to five. Output rose
    from 1,266 to 1,735 tokens. Keep this as an experimental control.
+6. **What can a client recover by reading more?** In a
+   [whole-file simulation](../benchmarks/edit-pilot/README.md#what-can-another-file-read-recover),
+   the ten candidates included every changed path on 17 of 21 tasks for
+   each search method. With 4,096 extra estimated source tokens, reading
+   in order exposed every required literal match on only two tasks for
+   either method. Charge the actual reads and test how a client chooses
+   files. No additional edit outcomes came from this simulation.
 
 Compare a more capable editor on the same calibration tasks, allowing
 enough output for the reviewed fixes and charging for every extra read.

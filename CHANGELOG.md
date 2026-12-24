@@ -5,6 +5,14 @@ All notable changes to Spacefolding are documented here. This project adheres to
 
 ## [Unreleased]
 
+### Follow-up source reads (2026-12-24)
+
+- The [editing pilot](benchmarks/edit-pilot/README.md#what-can-another-file-read-recover)
+  now measures how much extra source a client would read to find the
+  literal text of a reviewed fix. With 4,096 extra estimated content
+  tokens, reading whole files in order exposed every match on two of
+  21 calibration tasks for each retrieval method. No editor ran here.
+
 ### Direct name lookups (2026-12-24)
 
 - Existing indexes can now return complete generic functions and multiline

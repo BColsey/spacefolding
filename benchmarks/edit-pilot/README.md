@@ -249,6 +249,76 @@ Each cell counts tasks out of 21. A match requires the full literal
 An unrepresented fix contributes zero matches. The model may infer missing
 text. These counts neither determine task success nor exclude any tasks.
 
+### What can another file read recover?
+
+[CORE-Bench](https://aclanthology.org/2026.emnlp-main.1604/) separates
+finding edit locations from gathering broader context. Here we ask a
+narrower question after the original trial. If a client keeps its initial
+pack and can request whole files, how often could it quote every old
+string in the whole-line reference above?
+
+The [follow-up diagnostic](follow-up.ts) uses the same 21 tasks and
+frozen requests. **Shown** means the paths in the original 1,024-token
+pack, in first appearance order. **Ranked** uses the paths of the ten
+retrieved chunks before packing. Only the harness had that wider list.
+The original editor had no tools.
+
+For each task and allowance, start with an empty list of extra reads.
+Visit each distinct path once, in order. Skip files that do not fit and
+read later files if space remains. Charge the complete pre-fix text,
+including repeated lines, at one estimated token per four UTF-16 code
+units rounded up per file. Every initial pack stays visible. The selector
+sees neither the fix nor the editor's answer.
+
+Each cell counts tasks out of 21 with every literal match visible in the
+combined context. A match must occur inside one item at the correct path.
+The one fix without an encoding remains a miss. The final column gives
+the best possible result on the ranked list if the choice of files used
+the answer. Compute its cost by summing the full files that contain
+missing matches, once per path. This bound applies only to whole-file
+reads and this particular encoding.
+
+| Initial search | Extra tokens per task | Shown | Ranked | Ranked with known fix |
+| --- | ---: | ---: | ---: | ---: |
+| Structural | 0 | 1 | 1 | 1 |
+| Structural | 1,024 | 1 | 1 | 1 |
+| Structural | 4,096 | 2 | 2 | 3 |
+| Structural | 8,192 | 5 | 6 | 10 |
+| Structural | 16,384 | 10 | 12 | 17 |
+| Structural | 32,768 | 10 | 17 | 17 |
+| Text | 0 | 1 | 1 | 1 |
+| Text | 1,024 | 1 | 1 | 1 |
+| Text | 4,096 | 2 | 2 | 3 |
+| Text | 8,192 | 5 | 7 | 11 |
+| Text | 16,384 | 9 | 13 | 17 |
+| Text | 32,768 | 11 | 16 | 17 |
+
+At 4,096 extra tokens, the wider list increased total source read from
+36,790 to 71,702 estimated tokens for structural search and from 20,141
+to 61,939 for text. Both stayed at two complete tasks. At 16,384 extra
+tokens, the ranked lists cost 314,198 and 313,650 tokens respectively.
+They contained every changed path on 17 tasks each. Reading them in order
+left five and four of those tasks incomplete.
+
+This simulation excludes tool messages, paths, prompt formatting and
+generation. Larger budgets exceed the original editor's input limit.
+No editor ran here. Keep the original pass counts and test a client's
+read decisions separately before changing retrieval.
+
+Use a full clone with the reviewed Git objects and project dependencies.
+If you already have the original `requests.jsonl` and `audit.json`,
+set `run` to their directory and skip the first command. Otherwise,
+`prepare.ts` rebuilds the requests from a local cache of
+`Xenova/bge-small-en-v1.5` with remote model access disabled.
+The second command needs no model. It verifies the request stream,
+candidate lists, pre-fix sources and patches. The JSON report includes
+the actual read count, estimated extra tokens and misses at each limit.
+
+```bash
+run="$(node_modules/.bin/tsx benchmarks/edit-pilot/prepare.ts)"
+node_modules/.bin/tsx benchmarks/edit-pilot/follow-up.ts "$run" > "$run/follow-up.json"
+```
+
 ### How much of a replacement is unchanged?
 
 [To Diff or Not to Diff?](https://aclanthology.org/2026.findings-acl.1483/)

@@ -228,7 +228,7 @@ export function evidenceTargets(files: Map<string, string>, regions: Source[]) {
 // A different unit of selection. Buy each raw pre-fix file at most once,
 // at the rank of its first non-parent chunk. Skip files that cannot fit.
 // This control never sees the issue annotations or the packed text.
-export function selectWholeFiles(files: Map<string, string>, pool: ContextChunk[], budget: number) {
+export function selectWholeFiles(files: ReadonlyMap<string, string>, pool: Pick<ContextChunk, 'path'>[], budget: number) {
   const selected: Source[] = [];
   let tokens = 0;
   for (const path of new Set(pool.map(chunk => chunk.path))) {
