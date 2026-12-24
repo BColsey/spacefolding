@@ -12,6 +12,7 @@ import {
 } from '../src/core/retrieval-policy.js';
 import { fillBudget } from '../src/core/budget.js';
 import { DeterministicEmbeddingProvider } from '../src/providers/deterministic-embedding.js';
+import * as structuralIndexer from '../src/providers/structural-indexer.js';
 import type {
   CodeReference,
   CodeSymbol,
@@ -418,7 +419,7 @@ describe('deterministic structural reads', () => {
     expect(results[2].reasons).toContain('sparse reference exact: truck');
   });
 
-  it('reuses only the distinct references when the full index overflows, until an external write', async () => {
+  it('reuses the distinct references when the full index overflows, until an external write', async () => {
     const { chunk, refs, symbols, set, writer, search } = fixture();
     // The chunk and symbol push the full index over budget. Two distinct
     // calls fit comfortably in the smaller representation.
@@ -435,6 +436,56 @@ describe('deterministic structural reads', () => {
     expect(await search('rocket')).toEqual([]);
     expect((await search('wallet'))[0].reasons).toContain('sparse symbol token: ProcessWallet');
     expect(refs).toHaveBeenCalledTimes(2);
+  });
+
+  it('keeps spelling order on overflow and drops expansions on batch failure or an external write', async () => {
+    const { chunk, reader, writer, symbols, search } = fixture();
+    const names = ['Shipping', 'Shipped', 'Booking', 'UnusedMarker'];
+    reader.storeCodeStructure(chunk.id, names.map(name => makeSymbol(chunk, name)), []);
+    // Discard full fields but keep the small vocabulary.
+    const rows = reader.searchSymbols();
+    symbols.mockReturnValueOnce([...rows, { ...rows[0], signature: 'x'.repeat(3_000_001) }]);
+    const split = vi.spyOn(structuralIndexer, 'splitIdentifier');
+    cleanup.push(() => split.mockRestore());
+    const first = await search('shipp');
+    expect(first[0].reasons.slice(0, 3)).toEqual([
+      'sparse symbol partial: Shipped', 'sparse symbol exact: Shipped', 'sparse symbol exact: Shipping',
+    ]);
+    expect(split).toHaveBeenCalledWith('UnusedMarker');
+    split.mockClear();
+    expect((await search('booked'))[0].reasons).toContain('sparse symbol exact: Booking');
+    expect(await search('shipp')).toEqual(first);
+    expect(split).not.toHaveBeenCalledWith('UnusedMarker');
+
+    symbols.mockImplementationOnce(() => { throw new Error('interrupted'); });
+    const [fallback] = await search('shipp');
+    expect(fallback.reasons).toContain('sparse symbol partial: Shipped');
+    expect(fallback.reasons).not.toContain('sparse symbol exact: Shipping');
+    expect(await search('shipp')).toEqual(first);
+
+    writer.storeCodeStructure(chunk.id, [makeSymbol(chunk, 'Other')], [makeReference(chunk, 'Shipped')]);
+    const [updated] = await search('shipp');
+    expect(updated.reasons).toContain('sparse reference partial: Shipped');
+    expect(updated.reasons).not.toContain('sparse reference exact: Shipped');
+  });
+
+  it.each([
+    ['source names', 3, 1_000_001],
+    ['stems and spellings', 1, 1_500_001],
+  ] as const)('rebuilds oversized %s without discarding eligible references', async (_, count, length) => {
+    const { refs, symbols, reader, search } = fixture();
+    const rows = reader.searchSymbols();
+    // Include a signature so both cases exceed the full index budget.
+    // Repeated names contribute only one spelling to the vocabulary.
+    const name = 'q'.repeat(length);
+    symbols.mockReturnValue([...rows, ...Array(count).fill({ ...rows[0], name, signature: name })]);
+    const split = vi.spyOn(structuralIndexer, 'splitIdentifier');
+    cleanup.push(() => split.mockRestore());
+    const first = await search('unrelated');
+    split.mockClear();
+    expect(await search('unrelated')).toEqual(first);
+    expect(split).toHaveBeenCalledWith('ReadAccount');
+    expect(refs).toHaveBeenCalledTimes(1);
   });
 
   it('does not keep a reference dictionary with oversized strings', async () => {

@@ -1056,6 +1056,10 @@ const PATH_INTENT_STOP_WORDS = new Set([
 /** Max corpus identifiers added per query term during corpus-derived expansion. */
 const CORPUS_EXPANSION_PER_TERM = 6;
 
+// Most stems have only one spelling. Allocate an ordered set only when a
+// second spelling appears. The first six alternatives affect ranking.
+type StemIndex = Map<string, string | Set<string>>;
+
 /**
  * Build a stem -> {corpus identifiers with that stem} index from the indexed
  * code symbols. This is the principled, repository-agnostic replacement for the
@@ -1063,19 +1067,17 @@ const CORPUS_EXPANSION_PER_TERM = 6;
  * that actually exist in THIS corpus, so the mechanism generalizes to any repo
  * instead of only matching this project's own names.
  */
-function buildCorpusStemIndex(symbols: SearchSymbol[]): Map<string, Set<string>> {
-  const index = new Map<string, Set<string>>();
+function buildCorpusStemIndex(symbols: SearchSymbol[]): StemIndex {
+  const index: StemIndex = new Map();
   const addVocab = (raw: string) => {
     const term = normalizeSymbolName(raw);
     if (term.length <= 2 || SPARSE_STOP_WORDS.has(term)) return;
-    const stem = stemSparseTerm(term);
+    const stem = stemNormalizedTerm(term);
     if (stem.length < 3) return;
-    let set = index.get(stem);
-    if (!set) {
-      set = new Set<string>();
-      index.set(stem, set);
-    }
-    set.add(term);
+    const related = index.get(stem);
+    if (!related) index.set(stem, term);
+    else if (typeof related !== 'string') related.add(term);
+    else if (related !== term) index.set(stem, new Set([related, term]));
   };
   // A duplicate contributes the same terms in the same order.
   const seen = new Set<string>();
@@ -1097,7 +1099,7 @@ function buildCorpusStemIndex(symbols: SearchSymbol[]): Map<string, Set<string>>
 // (e.g. "scoring" -> corpus symbols "scorer"/"score"), whatever repo is indexed.
 function buildSparseStructuralTerms(
   structuralQuery: StructuralQuery,
-  corpusStemIndex?: Map<string, Set<string>>
+  corpusStemIndex?: StemIndex
 ): SparseStructuralTerm[] {
   const terms = new Map<string, SparseStructuralTerm>();
   const add = (value: string, weight: number, origin: string) => {
@@ -1111,7 +1113,7 @@ function buildSparseStructuralTerms(
 
   for (const term of [...structuralQuery.tokens, ...structuralQuery.identifierParts]) {
     add(term, 0.55, 'query');
-    const stem = stemSparseTerm(term);
+    const stem = stemNormalizedTerm(normalizeSymbolName(term));
     if (stem !== term) add(stem, 0.45, 'stem');
   }
   for (const identifier of structuralQuery.identifiers) {
@@ -1122,12 +1124,12 @@ function buildSparseStructuralTerms(
   if (corpusStemIndex) {
     for (const { term, weight, origin } of [...terms.values()]) {
       if (origin === 'corpus') continue;
-      const stem = stemSparseTerm(term);
+      const stem = stemNormalizedTerm(term);
       if (stem.length < 3) continue;
       const related = corpusStemIndex.get(stem);
       if (!related) continue;
       let added = 0;
-      for (const corpusTerm of related) {
+      for (const corpusTerm of typeof related === 'string' ? [related] : related) {
         if (corpusTerm === term) continue;
         add(corpusTerm, Math.min(0.5, weight * 0.7), 'corpus');
         if (++added >= CORPUS_EXPANSION_PER_TERM) break;
@@ -1161,8 +1163,7 @@ const STEM_DENYLIST = new Set([
   'string', 'bytes', 'native', 'series', 'species', 'analysis', 'business', 'success',
 ]);
 
-function stemSparseTerm(value: string): string {
-  const term = normalizeSymbolName(value);
+function stemNormalizedTerm(term: string): string {
   if (STEM_DENYLIST.has(term)) return term;
   let stem = term;
   if (term.endsWith('ies') && term.length > 5) stem = `${term.slice(0, -3)}y`;
@@ -1226,25 +1227,41 @@ type SparseFields = { symbolFields: SymbolField[]; referenceFields: ReferenceFie
 // bypass the limit. These bound what survives a query, not what can be scored.
 const SPARSE_CACHE_MAX_ENTRIES = 100_000;
 const SPARSE_CACHE_MAX_CHARS = 3_000_000;
-type FullIndex = { stems: ReturnType<typeof buildCorpusStemIndex>; chunks: Map<string, SparseFields> };
+type FullIndex = { stems: StemIndex; chunks: Map<string, SparseFields> };
 type References = Map<string, ReferenceField[]>;
-const sparseIndexes = new WeakMap<object, FullIndex | References>();
+type CompactIndex = { references: References; stems?: StemIndex };
+const sparseIndexes = new WeakMap<object, FullIndex | CompactIndex>();
 
-// When symbols, signatures and repeated calls exceed the full-index budget,
-// keep only the interned targets and their first-occurrence order per chunk.
-// Bound the dictionary, its input strings and the links separately.
+// The compact index discards signatures and per-chunk symbols. Retain the
+// vocabulary only if it fits independently of the reference dictionary.
 const MAX_REFERENCE_NAMES = 128_000;
 const MAX_REFERENCE_CHARS = 4_000_000;
 const MAX_REFERENCE_LINKS = 500_000;
+
+function boundedStems(stems: StemIndex, symbols: SearchSymbol[]): StemIndex | undefined {
+  // A short token can be a slice of a much longer source identifier.
+  if (symbols.reduce((n, s) => n + s.name.length, 0) > SPARSE_CACHE_MAX_CHARS) return;
+  let entries = 0, chars = 0;
+  for (const [stem, related] of stems) {
+    chars += stem.length;
+    for (const term of typeof related === 'string' ? [related] : related) {
+      chars += term.length;
+      if (++entries > SPARSE_CACHE_MAX_ENTRIES || chars > SPARSE_CACHE_MAX_CHARS) return;
+    }
+  }
+  return stems;
+}
 
 /** Reuse only query-independent fields. Keep source text, scores, warnings
  * and fallbacks out of the cache. */
 function prepareSparseFields(storage: SQLiteRepository, warnings: string[], revision?: object) {
   const prior = revision && sparseIndexes.get(revision);
-  const cached = prior instanceof Map ? undefined : prior;
+  const cached = prior && 'chunks' in prior ? prior : undefined;
+  const compact = prior && 'references' in prior ? prior : undefined;
   const data = createStructuralDataCache(storage, warnings);
   const symbols = cached ? [] : data.allSymbols();
-  const stems = cached?.stems ?? buildCorpusStemIndex(symbols);
+  // A failed symbol batch falls back to per-chunk reads without expansion.
+  const stems = cached?.stems ?? (symbols.length ? compact?.stems : undefined) ?? buildCorpusStemIndex(symbols);
   const targets = new Map<string, ReferenceField>();
   let chunks = revision && !prior ? new Map<string, SparseFields>() : undefined;
   let references: References | undefined = chunks && new Map();
@@ -1257,7 +1274,7 @@ function prepareSparseFields(storage: SQLiteRepository, warnings: string[], revi
       const ready = cached?.chunks.get(id);
       if (ready) return ready;
       const symbolFields = prepareSymbols(data.symbolsFor(id));
-      if (prior instanceof Map) return { symbolFields, referenceFields: prior.get(id) ?? [] };
+      if (compact) return { symbolFields, referenceFields: compact.references.get(id) ?? [] };
       const refs = data.referenceTargetsFor(id);
       const fields = { symbolFields, referenceFields: prepareReferences(refs, targets) };
       if (references && refs.length) {
@@ -1280,7 +1297,9 @@ function prepareSparseFields(storage: SQLiteRepository, warnings: string[], revi
       if (chunks) sparseIndexes.set(revision, { stems, chunks });
       else if (references) {
         for (const name of targets.keys()) referenceChars += name.length;
-        if (referenceChars <= MAX_REFERENCE_CHARS) sparseIndexes.set(revision, references);
+        if (referenceChars <= MAX_REFERENCE_CHARS) {
+          sparseIndexes.set(revision, { references, stems: boundedStems(stems, symbols) });
+        }
       }
     },
   };
