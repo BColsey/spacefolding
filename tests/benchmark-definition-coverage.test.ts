@@ -17,8 +17,23 @@ describe('definition coverage sampling', () => {
     expect(seen.size).toBe(16 * 120);
   });
 
+  it.each([
+    ['cpython', 'Lib/', 6],
+    ['pyright', 'packages/pyright-internal/src/', 2],
+    ['pandas', 'pandas/', 3],
+    ['angular', 'packages/core/src/', 4],
+  ] as const)('includes the last partial group of %s exactly once', (project, prefix, groups) => {
+    const { samples, budget } = coveragePlan(['--external', project, '--budget', '512']);
+    expect(budget).toBe(512);
+    expect(samples).toEqual(Array.from({ length: groups }, (_, i) => ({ project, prefix, offset: i * 120 })));
+  });
+
   it('rejects unintended sample combinations and invalid limits', () => {
-    for (const args of [['--all', '--extension'], ['extra'], ['--budget'], ['--budget', '0'], ['--budget', '1.5']]) {
+    for (const args of [
+      ['--all', '--extension'], ['--all', '--external', 'cpython'], ['--external', 'pandas', '--extension'],
+      ['--external', 'constructor'], ['--external', '../repo'], ['--external='], ['--external'],
+      ['extra'], ['--budget'], ['--budget', '0'], ['--budget', '1.5'],
+    ]) {
       expect(() => coveragePlan(args)).toThrow();
     }
   });

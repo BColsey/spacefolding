@@ -19,6 +19,10 @@ const repositories = {
   django: '0a2bc6d88ffd7918ca9bbe039ec2f4ed7dd639c9',
   kibana: '5d61b52fa307e601e5d476473e897e4d2b708ecd',
   superset: '09a94fa26b4c0aa1bc97629031de3cd9077caf23',
+  cpython: 'ebf955df7a89ed0c7968f79faec1de49f61ed7cb',
+  pyright: '7ee305848a71a931fcc6c851048ec5cab293a808',
+  pandas: '9c8bc3e55188c8aff37207a74f1dd144980b8874',
+  angular: '9096d453779a584f9427efbc94138291679bc5f5',
 };
 const samples = [
   { project: 'spacefolding', prefix: 'src/' },
@@ -42,6 +46,19 @@ const additional = [
   { project: 'typescript', prefix: 'src/server/' },
   { project: 'typescript', prefix: 'src/tsserver/' },
 ] as const;
+// Partition every eligible file, including the final partial sample. Pin
+// the counts so a filter change cannot silently drop a group of queries.
+const external = {
+  cpython: { prefix: 'Lib/', files: 646 },
+  pyright: { prefix: 'packages/pyright-internal/src/', files: 183 },
+  pandas: { prefix: 'pandas/', files: 276 },
+  angular: { prefix: 'packages/core/src/', files: 371 },
+} as const;
+const sampleSize = 120;
+function isExternal(name: string): name is keyof typeof external {
+  return Object.hasOwn(external, name);
+}
+
 type Sample = { project: keyof typeof repositories; prefix: string; offset?: number };
 type Definition = { path: string; line: number; name: string; body: string };
 const maxReferenceSize = 1024;
@@ -49,11 +66,22 @@ const options = { strategy: 'structural', mode: 'focused', topK: 10 } as const;
 
 export function coveragePlan(args: string[]): { samples: readonly Sample[]; budget: number } {
   const { values } = parseArgs({ args, options: {
-    all: { type: 'boolean' }, extension: { type: 'boolean' }, budget: { type: 'string', default: '1024' },
+    all: { type: 'boolean' }, extension: { type: 'boolean' }, external: { type: 'string' },
+    budget: { type: 'string', default: '1024' },
   } });
-  if (values.all && values.extension) throw new Error('Choose either --all or --extension.');
+  if ([values.all, values.extension, values.external !== undefined].filter(Boolean).length > 1) {
+    throw new Error('Choose one of --all, --extension or --external.');
+  }
   const budget = Number(values.budget);
   if (!Number.isSafeInteger(budget) || budget <= 0) throw new Error('Expected a positive integer for --budget.');
+  const project = values.external;
+  if (project !== undefined) {
+    if (!isExternal(project)) throw new Error(`Expected --external to name one of ${Object.keys(external).join(', ')}.`);
+    const { prefix, files } = external[project];
+    const groups = Array.from({ length: Math.ceil(files / sampleSize) },
+      (_, i) => ({ project, prefix, offset: i * sampleSize }));
+    return { samples: groups, budget };
+  }
   return { samples: values.extension ? additional : values.all ? samples : samples.slice(0, 1), budget };
 }
 
@@ -69,8 +97,9 @@ function inputs({ project, prefix, offset = 0 }: Sample, extension: string) {
       || !Number(size) || Number(size) > 131072) return [];
     return [{ path, id, hash: sha256(path) }];
   });
+  if (isExternal(project)) assert.equal(entries.length, external[project].files, project);
   const selected = project === 'spacefolding' ? entries
-    : entries.sort((a, b) => a.hash.localeCompare(b.hash)).slice(offset, offset + 120);
+    : entries.sort((a, b) => a.hash.localeCompare(b.hash)).slice(offset, offset + sampleSize);
   assert(selected.length, `Empty source sample for ${project}`);
   const objects = new Map(selected.sort((a, b) => a.path < b.path ? -1 : a.path > b.path ? 1 : 0)
     .map(f => [f.path, f.id]));
@@ -123,9 +152,13 @@ export function referenceDefinitions(files: Map<string, string>, language: 'type
   });
 }
 
+function isPython({ project }: Sample) {
+  return project === 'django' || project === 'superset' || project === 'cpython' || project === 'pandas';
+}
+
 async function measure(sample: Sample, budget: number) {
   const { project } = sample;
-  const language = project === 'django' || project === 'superset' ? 'python' : 'typescript';
+  const language = isPython(sample) ? 'python' : 'typescript';
   const files = inputs(sample, language === 'typescript' ? '.ts' : '.py');
   const queries = referenceDefinitions(files, language);
   assert(queries.length, `No reference definitions for ${project}`);
@@ -185,7 +218,7 @@ async function main(args: string[]) {
   delete process.env.CHUNK_TREE_SITTER;
   process.env.MAX_CHUNKS = '10000';
   const implementation = await readImplementationIdentity(root);
-  const pythonVersion = selected.length > 1 ? execFileSync('python3', ['-I', '-V'], { encoding: 'utf8' }).trim() : undefined;
+  const pythonVersion = selected.some(isPython) ? execFileSync('python3', ['-I', '-V'], { encoding: 'utf8' }).trim() : undefined;
   const results = [];
   for (const sample of selected) results.push(await measure(sample, budget));
   assert.deepEqual(await readImplementationIdentity(root), implementation);
