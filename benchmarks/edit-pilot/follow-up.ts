@@ -5,26 +5,29 @@ import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { estimateTokens } from '../../src/providers/token-estimator.js';
 import { canonicalJson, sha256 } from '../input-identity.js';
-import { baseSources, selectWholeFiles } from '../pack-coverage.js';
+import { baseSources, selectWholeFiles, type ReadInput } from '../pack-coverage.js';
 import { calibrationInputs } from '../task-success/replay-calibration.js';
 import { recordedInputs } from './line-control.js';
 import { root } from './prepare.js';
 import { reconstruct } from './reference.js';
 import { visibleEdits } from './reference-edits.js';
 
-const limits = [1024, 4096, 8192, 16384, 32768];
+export const limits = [1024, 4096, 8192, 16384, 32768];
 const candidates = '21db593a2d622f65d0e82f6aa38c28b6e2cb62228b5b05d6c06c4c9fe11fa3a1';
 type Context = { path: string; text: string }[];
 type Snapshot = { id: string; base: string; source: string; textPaths: string[]; structuralPaths: string[] };
 type Reference = ReturnType<typeof reconstruct>;
 
 // The ranked list was available to the harness, not to the original editor.
-// Read whole files in first-appearance order and pay in full even for repeated text.
-export function planReads(files: ReadonlyMap<string, string>, initial: Context, ranked: string[], budgets = limits) {
+export function readScopes(initial: Context, ranked: string[]) {
   const shown = initial.map(item => item.path);
   assert.ok(shown.every(path => ranked.includes(path)), 'Unexpected path in original context');
-  return (['shown', 'ranked'] as const).map(scope => {
-    const paths = new Set(scope === 'shown' ? shown : ranked);
+  return (['shown', 'ranked'] as const).map(scope => ({ scope, paths: new Set(scope === 'shown' ? shown : ranked) }));
+}
+
+// Read whole files in first-appearance order and pay in full even for repeated text.
+export function planReads(files: ReadonlyMap<string, string>, initial: Context, ranked: string[], budgets = limits) {
+  return readScopes(initial, ranked).map(({ scope, paths }) => {
     const pool = [...paths].map(path => ({ path }));
     const trials = budgets.map(limit => ({ limit, ...selectWholeFiles(files, pool, limit) }));
     return { scope, paths, trials };
@@ -50,7 +53,8 @@ export function scoreReads(
   });
 }
 
-export function followUpReport(dir: string) {
+// Recover only public inputs for planning. Reconstruct the reviewed edit after both arms have selected.
+export function frozenReadCases(dir: string) {
   const { rows: requests, audit } = recordedInputs(dir);
   const { snapshots }: { snapshots: Snapshot[] } = JSON.parse(readFileSync(join(dir, 'audit.json'), 'utf8'));
   const inputs = snapshots.map(({ id, base, source, textPaths, structuralPaths }) =>
@@ -58,18 +62,28 @@ export function followUpReport(dir: string) {
   assert.equal(sha256(canonicalJson(inputs)), candidates, 'Expected the original candidate lists');
   const { data: { tasks } } = calibrationInputs();
   const blobs = new Map<string, string>();
-  const rows = tasks.flatMap((task, index) => {
+  const cases = tasks.map((task, index) => {
     const { id, base, source, textPaths, structuralPaths } = inputs[index];
     assert.ok(id === task.id && base === task.repository.baseRevision);
     const files = baseSources(base, blobs, root);
     assert.equal(sha256(canonicalJson([...files])), source);
-    const plans = (['structural', 'text'] as const).map(arm => {
+    const arms = (['structural', 'text'] as const).map(arm => {
       const original = requests.find(r => r.id === id && r.arm === arm)!;
-      const initial = original.body.context;
       const ranked = arm === 'text' ? textPaths : structuralPaths;
-      return { arm, initial, plans: planReads(files, initial, ranked) };
+      const input: ReadInput = { query: original.body.text, initial: original.body.context, ranked };
+      return { arm, input };
     });
-    const reference = reconstruct(task, blobs);
+    return { id, files, arms, reference: () => reconstruct(task, blobs) };
+  });
+  return { cases, requests: audit.sha256, candidates };
+}
+
+export function followUpReport(dir: string) {
+  const { cases, requests } = frozenReadCases(dir);
+  const rows = cases.flatMap(({ id, files, arms, reference: reconstructEdits }) => {
+    const plans = arms.map(({ arm, input: { initial, ranked } }) =>
+      ({ arm, initial, plans: planReads(files, initial, ranked) }));
+    const reference = reconstructEdits();
     return plans.flatMap(({ arm, initial, plans }) =>
       scoreReads(files, initial, plans, reference).map(row => ({
         id, arm, encoded: reference.edits !== null,
@@ -78,7 +92,7 @@ export function followUpReport(dir: string) {
   });
   const summary = ['structural', 'text'].flatMap(arm => ['shown', 'ranked'].map(scope => {
     const group = rows.filter(row => row.arm === arm && row.scope === scope);
-    assert.equal(group.length, tasks.length);
+    assert.equal(group.length, cases.length);
     return {
       arm, scope, tasks: group.length, encoded: group.filter(r => r.encoded).length,
       original: group.filter(r => r.initialComplete).length, allPaths: group.filter(r => r.allPaths).length,
@@ -93,7 +107,7 @@ export function followUpReport(dir: string) {
       }),
     };
   }));
-  return { schemaVersion: 1, scope: 'calibration-follow-up', requests: audit.sha256, candidates, summary, rows };
+  return { schemaVersion: 1, scope: 'calibration-follow-up', requests, candidates, summary, rows };
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {

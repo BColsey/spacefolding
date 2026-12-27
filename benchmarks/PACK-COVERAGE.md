@@ -732,6 +732,152 @@ to justify further testing of this rule. The other two rankings gained
 issues here, but the deterministic variant lost one at 512 tokens. This
 decision applies to the tested allocation rule and model.
 
+## Which extra reads recover a reference?
+
+**Query excerpts find a reference on more issues. Whole files complete
+more issues.** After the pack is fixed, a client can still read source.
+We compared four ways to spend an extra allowance on the same 250 issues,
+base commits, frozen 1,024-token packs and candidate order as the main
+comparison, and fixed the rule and primary comparison before scoring.
+These are exploratory measurements. Nothing here changes retrieval,
+packing or defaults, and no editor ran.
+
+[read-policies.ts](read-policies.ts) visits each distinct path once, in
+first-appearance order, on two lists: **ranked**, the paths of the ten
+retrieved chunks, and **shown**, the paths in the pack. **Whole** opens
+files that fit and skips the rest, as in the
+[editing pilot](edit-pilot/README.md#what-can-another-file-read-recover).
+**Prefix**, **Match** and **Unseen** divide what remains across the paths
+left, rounding up and carrying unspent space forward. A file that fits
+its share is read in full. Otherwise Prefix takes the longest run of
+complete opening lines, Match takes the built-in query excerpt, and
+Unseen scores that excerpt while ignoring lines the pack already showed
+for the path. A policy without an excerpt skips the path.
+
+Selectors see only the issue text, the pack, candidate paths and pre-fix
+source. Each returned item is charged separately, including repeated
+lines and clipping markers. Items and examined bytes are recorded beside
+the tokens: each returned file for Whole, the returned lines for Prefix,
+and every scored line of every candidate for Match and Unseen. These are
+not total agent cost. A hit needs one complete aligned reference inside a
+single item at the correct path; separate excerpts never join. The 15
+issues without an aligned reference stay in every count as misses.
+
+The primary comparison used **local BGE structural search on ranked
+paths**. Each cell counts issues with at least one complete reference.
+Gains, losses and ties pair Unseen with Whole on the same issue. The
+frozen packs alone showed a reference on 54 issues.
+
+| Extra tokens | Whole | Prefix | Match | Unseen | Gains | Losses | Ties |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 1,024 | 56 | 65 | 74 | 78 | 23 | 1 | 226 |
+| 4,096 | 89 | 100 | 117 | 114 | 39 | 14 | 197 |
+| 8,192 | 116 | 124 | 139 | 136 | 36 | 16 | 198 |
+| 16,384 | 144 | 154 | 163 | 163 | 33 | 14 | 203 |
+| 32,768 | 163 | 175 | 177 | 177 | 21 | 7 | 222 |
+
+At 4,096 extra tokens Unseen reached 10.0 percentage points more issues
+than Whole, with a paired 95% interval from 4.4 to 15.6. Match reached
+11.2 points more (5.6 to 16.8). Ignoring lines already shown did not
+help consistently: Match and Unseen traded places under the other
+rankings below. Whole spent 76% of its allowance because the next file
+often did not fit. The excerpt policies spent 98%.
+
+Whole files complete more issues. Each cell counts issues with every
+aligned reference visible:
+
+| Extra tokens | Whole | Prefix | Match | Unseen |
+| ---: | ---: | ---: | ---: | ---: |
+| 0 (pack only) | 14 | 14 | 14 | 14 |
+| 1,024 | 14 | 14 | 15 | 16 |
+| 4,096 | 40 | 21 | 27 | 26 |
+| 8,192 | 58 | 36 | 43 | 44 |
+| 16,384 | 80 | 61 | 72 | 66 |
+| 32,768 | 97 | 95 | 99 | 99 |
+
+Unseen trailed Whole by 5.6 points at 4,096 (interval −9.6 to −1.6) and
+by 5.6 at 16,384 (−10.8 to −0.4). At 32,768 the difference was 0.8 points
+(−3.2 to 4.8). Costs and partial evidence at 4,096 on ranked paths:
+
+| Policy | Items | Tokens | Examined | Regions found | Lines found |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Whole | 571 | 783,088 | 3.1 MB | 247 of 1,298 | 3,052 of 28,316 |
+| Prefix | 1,971 | 1,012,215 | 4.1 MB | 211 of 1,298 | 4,885 of 28,316 |
+| Match | 1,967 | 1,011,687 | 45.6 MB | 248 of 1,298 | 4,039 of 28,316 |
+| Unseen | 1,884 | 1,007,351 | 45.6 MB | 246 of 1,298 | 4,373 of 28,316 |
+
+The excerpt policies reach about 400 tokens per candidate file, so they
+show part of many files. Whole files spend on the few that fit and then
+show every reference in them. The reference regions of an issue often
+sit in one or two files, which is why whole files complete more issues
+until the allowance is large enough for most of them. The same pattern
+appeared on the
+[21 calibration tasks](edit-pilot/README.md#do-smaller-reads-recover-more),
+where a task counts only with every literal match.
+
+Per project at 4,096 extra tokens on ranked paths, local BGE structural
+search. Each cell counts issues with at least one complete reference.
+
+| Project | Issues | Pack only | Whole | Prefix | Match | Unseen | Gains | Losses | Ties |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Django | 129 | 25 | 42 | 48 | 65 | 62 | 26 | 6 | 97 |
+| GitHub CLI | 70 | 22 | 36 | 34 | 36 | 36 | 6 | 6 | 58 |
+| clap | 36 | 5 | 8 | 15 | 13 | 13 | 7 | 2 | 27 |
+| Vue | 15 | 2 | 3 | 3 | 3 | 3 | 0 | 0 | 15 |
+
+Twenty of the 25 net gains came from Django. On Vue every policy matched
+Whole, and on GitHub CLI the gains and losses balanced. On the shown
+paths the gap was smaller and Whole never lost to Unseen
+(74 against 96 issues at 4,096; 22 gains and no losses), and the excerpt
+policies also completed more issues there (41 for Match against 33 for
+Whole). Re-reading a file the pack already shows adds less than opening
+a new one.
+
+The other rankings at 4,096 extra tokens on ranked paths agree with the
+primary comparison:
+
+| Ranking | Whole | Prefix | Match | Unseen | Gains | Losses | Ties | Unseen − Whole (95% interval) |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | --- |
+| Local structural | 89 | 100 | 117 | 114 | 39 | 14 | 197 | +10.0 (4.4 to 15.6) |
+| Deterministic structural | 101 | 102 | 113 | 118 | 29 | 12 | 209 | +6.8 (2.0 to 11.6) |
+| Text | 104 | 112 | 118 | 120 | 35 | 19 | 196 | +6.4 (0.8 to 12.0) |
+
+Whole files showed every reference on more issues under each ranking
+(40, 40 and 48 against 26, 27 and 31). Scores at different allowances
+are correlated observations of the same issues, not independent
+evidence.
+
+**Decision.** Change nothing in the product. A client that needs one
+anchor per issue should read query excerpts; a client that needs every
+reference of an issue should read whole files as the allowance grows.
+Either way, count items and bytes examined beside tokens when comparing
+read strategies. Keep excerpt reads experimental until an editor run
+shows an effect on tasks.
+
+Replay after preparing the inputs above, with the local model cached.
+Each provider builds 250 in-memory indexes and makes 500 retrieval
+calls. Run the local provider one project at a time; concurrent
+onnxruntime processes slow each other down.
+
+```bash
+for provider in deterministic local
+do
+  for name in django cli clap core
+  do
+    BENCH_EMBEDDING="$provider" npx tsx benchmarks/read-policies.ts \
+      --contextbench "$work/$name-input.json" "$work/$name-history.git" \
+      > "$work/$name-reads-$provider.json"
+  done
+  npx tsx benchmarks/read-policies.ts --compare \
+    "$work"/{django,cli,clap,core}-reads-"$provider".json > "$work/reads-pooled-$provider.json"
+done
+```
+
+The comparison checks each matrix, recomputes every total and interval,
+and refuses mixed builds, settings, providers or duplicate datasets. It
+cannot authenticate a report or substitute for replaying the pinned
+inputs.
+
 ## Known-file check across four languages
 
 [Excerpt localization](excerpt-localization.ts) supplies the selector with

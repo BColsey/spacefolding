@@ -7,6 +7,7 @@ import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { codeExcerpt } from '../src/core/code-excerpt.js';
 import { ContextIngester } from '../src/core/ingester.js';
 import { ContextRouter, DEFAULT_ROUTING_CONFIG } from '../src/core/router.js';
 import { ContextScorer } from '../src/core/scorer.js';
@@ -28,11 +29,11 @@ import type { TaskPatchHunk } from './task-success/types.js';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const calibration = join(root, 'benchmarks/task-success/calibration/qualification-v2');
-const budgets = [512, 1024, 2048, 4096];
 const strategies = ['structural', 'text'] as const;
 const chunking = { strategy: 'auto', maxTokens: 2000, overlapTokens: 200 } as const;
 const topK = 10;
 type Source = { path: string; text: string };
+export type ReadInput = { query: string; initial: Source[]; ranked: string[] };
 type PublicCase = { id: string; base: string; text: string; contexts: Source[] };
 
 // The projection digest also selects the source scope. An annotation can
@@ -249,8 +250,54 @@ export function prefixControl(text: string, tokens: number): string {
   return end > 0 ? text.slice(0, end) : '';
 }
 
+// Follow-up read policies after a fixed pack. Whole keeps the control above.
+// The others split what remains across the paths left, rounding up and
+// carrying unspent space forward. A file that fits its share is read in
+// full; otherwise take one excerpt, or nothing when the policy has none.
+// Unseen scores a window as Match does but ignores lines already shown.
+export const readPolicies = ['whole', 'prefix', 'match', 'unseen'] as const;
+export type ReadPolicy = typeof readPolicies[number];
+
+/** `examined` counts the UTF-8 bytes the selector had to read: each returned
+ * whole file, the returned opening lines, or every scored line of a
+ * candidate. It is not a measure of total agent cost. */
+export function selectReads(
+  files: ReadonlyMap<string, string>, { query, initial }: ReadInput, paths: Iterable<string>, policy: ReadPolicy, budget: number,
+) {
+  const order = [...new Set(paths)];
+  if (policy === 'whole') {
+    const { selected, tokens } = selectWholeFiles(files, order.map(path => ({ path })), budget);
+    return { selected, tokens, items: selected.length, examined: selected.reduce((n, s) => n + Buffer.byteLength(s.text), 0) };
+  }
+  const selected: Source[] = [];
+  let tokens = 0, examined = 0;
+  order.forEach((path, i) => {
+    const text = files.get(path);
+    if (text === undefined) throw new Error('Candidate missing from the source snapshot');
+    const share = Math.ceil((budget - tokens) / (order.length - i));
+    const item = estimateTokens(text) <= share ? text
+      : policy === 'prefix' ? prefixControl(text, share)
+      : codeExcerpt(query, text, share, policy === 'unseen'
+        ? initial.filter(item => item.path === path).map(item => item.text) : []);
+    // A prefix needs only what it returns. A scored window reads every line.
+    examined += Buffer.byteLength(policy === 'prefix' ? item ?? '' : text);
+    if (!item) return;
+    selected.push({ path, text: item });
+    tokens += estimateTokens(item);
+  });
+  return { selected, tokens, items: selected.length, examined };
+}
+
 type Result = Pick<Awaited<ReturnType<PipelineOrchestrator['retrieve']>>,
   'chunks' | 'totalTokens' | 'targetBudget' | 'hardBudget' | 'retrieval'>;
+
+function candidatePool(originals: Map<string, ContextChunk>, result: Result) {
+  return result.retrieval.map(({ chunkId }) => {
+    const original = originals.get(chunkId);
+    if (!original) throw new Error('Missing retrieval candidate');
+    return original;
+  }).filter(c => !c.metadata.split);
+}
 
 export function measurePack(targets: ReturnType<typeof evidenceTargets>, originals: Map<string, ContextChunk>, result: Result) {
   const { regions, count } = targets;
@@ -258,11 +305,7 @@ export function measurePack(targets: ReturnType<typeof evidenceTargets>, origina
   if (tokens !== result.totalTokens || !(tokens <= result.targetBudget && result.targetBudget <= result.hardBudget)) {
     throw new Error('Inconsistent or over-budget content');
   }
-  const pool = result.retrieval.map(({ chunkId }) => {
-    const original = originals.get(chunkId);
-    if (!original) throw new Error('Missing retrieval candidate');
-    return original;
-  }).filter(c => !c.metadata.split);
+  const pool = candidatePool(originals, result);
   const available = new Set(pool.map(c => c.id));
   if (available.size !== pool.length) throw new Error('Duplicate retrieval candidate');
   const files = selectWholeFiles(targets.files, pool, result.targetBudget);
@@ -407,12 +450,16 @@ function loadCases(args: string[]) {
   return { input, cases, project: undefined, repo: root };
 }
 
-async function runCoverage() {
+export async function runCoverage(
+  args = process.argv.slice(2),
+  budgets = [512, 1024, 2048, 4096],
+  observe?: (input: ReadInput, targets: ReturnType<typeof evidenceTargets>, row: Observation) => void,
+) {
   process.env.SPACEFOLDING_DISABLE_AST_SUBPROCESS = '1';
   delete process.env.CHUNK_TREE_SITTER;
   process.env.MAX_CHUNKS = '10000';
   process.env.EMBEDDING_MODEL = 'Xenova/bge-small-en-v1.5';
-  const { input, cases, project, repo } = loadCases(process.argv.slice(2));
+  const { input, cases, project, repo } = loadCases(args);
   const implementation = await readImplementationIdentity(root);
   const cache = new Map<string, string>();
   const rows: Observation[] = [];
@@ -452,7 +499,13 @@ async function runCoverage() {
           const ids = JSON.stringify(result.retrieval.map(r => r.chunkId));
           if (pool !== undefined && ids !== pool) throw new Error(`Candidate order drift for ${id}`);
           pool = ids;
-          rows.push({ id, strategy, budget, regions: regions.length, ...measurePack(targets, originals, result) });
+          const row = { id, strategy, budget, regions: regions.length, ...measurePack(targets, originals, result) };
+          rows.push(row);
+          observe?.({
+            query: text,
+            initial: result.chunks.map(c => ({ path: c.path!, text: c.text })),
+            ranked: candidatePool(originals, result).map(c => c.path!),
+          }, targets, row);
         }
       }
     } finally {

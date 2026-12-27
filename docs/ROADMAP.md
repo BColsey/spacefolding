@@ -562,7 +562,12 @@ Reservation displaced 42 full chunks and reduced complete regions from
    downstream comparison.
 2. Measure the full rendered prompt, including diagnostics, with the target
    model's tokenizer. Compare fixed limits and the normal adaptive setting.
-   Retain omissions, unsuccessful requests and follow-up source reads.
+   Retain omissions, unsuccessful requests and follow-up source reads, and
+   count items and bytes examined beside tokens when comparing read
+   strategies. [Extra reads](../benchmarks/PACK-COVERAGE.md#which-extra-reads-recover-a-reference)
+   found a reference on more issues with query excerpts and completed more
+   issues with whole files; keep both out of the defaults until an editor
+   run shows an effect on tasks.
 3. Use executable tests to decide whether excerpts help on a task. Inspect
    missed imports and supporting definitions separately. Only revisit ranking
    or allocation once those outcomes identify a specific failure to fix.

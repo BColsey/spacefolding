@@ -15,6 +15,22 @@ All notable changes to Spacefolding are documented here. This project adheres to
   [paired results](docs/ROADMAP.md#paired-reader-replay) include first
   searches, later calls and a same-build control.
 
+### Extra reads after the pack (2026-12-24)
+
+- A [read-policy comparison](benchmarks/PACK-COVERAGE.md#which-extra-reads-recover-a-reference)
+  tested whether smaller follow-up reads recover more evidence than whole
+  files at the same extra allowance. With local BGE structural search on
+  the 250 public issues, query excerpts showed a complete reference on
+  114 to 117 issues against 89 for whole files at 4,096 extra estimated
+  tokens (paired 95% interval +4.4 to +15.6 points). Whole files showed
+  every reference on more issues, 40 against 26 to 27, and kept that lead
+  up to 16,384 tokens. Excerpts added three times the items and examined
+  fifteen times the source. On the
+  [21 calibration tasks](benchmarks/edit-pilot/README.md#do-smaller-reads-recover-more),
+  where every literal match must be visible, smaller reads completed no
+  more tasks at 4,096 tokens and whole files led from 8,192. No editor ran
+  and no default changed.
+
 ### Follow-up source reads (2026-12-24)
 
 - The [editing pilot](benchmarks/edit-pilot/README.md#what-can-another-file-read-recover)

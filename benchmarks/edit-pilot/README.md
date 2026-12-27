@@ -319,6 +319,83 @@ run="$(node_modules/.bin/tsx benchmarks/edit-pilot/prepare.ts)"
 node_modules/.bin/tsx benchmarks/edit-pilot/follow-up.ts "$run" > "$run/follow-up.json"
 ```
 
+#### Do smaller reads recover more?
+
+[read-policies.ts](../read-policies.ts) repeats the study with smaller
+reads. It keeps the same 21 tasks, frozen requests, 1,024-token packs and
+candidate order, and compares four policies on each path list:
+
+- **Whole** is the control above.
+- **Prefix**, **Match** and **Unseen** divide what remains across the paths
+  left, rounding up and carrying unspent space forward. A file that fits
+  its share is read in full. Otherwise Prefix takes the longest run of
+  complete opening lines, Match takes the built-in query excerpt, and
+  Unseen takes the same excerpt while ignoring lines the pack already
+  showed for that path. A policy without an excerpt skips the path.
+
+Selectors see only the task text, the initial pack, candidate paths and
+pre-fix source. The reviewed fix is reconstructed after every policy has
+selected. Each returned item is charged separately, including repeated
+lines and clipping markers. Items and the UTF-8 bytes the selector
+examined are recorded beside the tokens: each returned file for Whole,
+the returned lines for Prefix, and every scored line of every candidate
+for Match and Unseen. These are not total agent cost. No editor ran.
+
+Tasks out of 21 with every literal match visible, ranked paths:
+
+| Initial search | Extra tokens | Whole | Prefix | Match | Unseen | Gains | Losses | Ties |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Structural | 0 (initial pack) | 1 | 1 | 1 | 1 | 0 | 0 | 21 |
+| Structural | 1,024 | 1 | 1 | 1 | 1 | 0 | 0 | 21 |
+| Structural | 4,096 | 2 | 1 | 1 | 1 | 0 | 1 | 20 |
+| Structural | 8,192 | 6 | 1 | 1 | 1 | 0 | 5 | 16 |
+| Structural | 16,384 | 12 | 4 | 2 | 3 | 1 | 10 | 10 |
+| Structural | 32,768 | 17 | 8 | 7 | 9 | 0 | 8 | 13 |
+| Text | 0 (initial pack) | 1 | 1 | 1 | 1 | 0 | 0 | 21 |
+| Text | 1,024 | 1 | 1 | 1 | 1 | 0 | 0 | 21 |
+| Text | 4,096 | 2 | 1 | 1 | 2 | 1 | 1 | 19 |
+| Text | 8,192 | 7 | 2 | 1 | 2 | 0 | 5 | 16 |
+| Text | 16,384 | 13 | 4 | 2 | 3 | 0 | 10 | 11 |
+| Text | 32,768 | 16 | 11 | 11 | 10 | 1 | 7 | 13 |
+
+Gains, losses and ties pair Unseen with Whole on the same task. Reading
+only the paths already shown never exceeded Whole beyond 4,096 tokens.
+There Prefix completed 3 tasks under structural search and 4 under text
+search, against 2 for Whole. At 32,768 tokens every policy completed the
+same 10 and 11 tasks from the shown paths, against 17 and 16 for Whole on
+all ranked paths, because the wider list holds changed files the pack
+never showed.
+
+At 4,096 extra tokens on ranked paths:
+
+| Initial search | Policy | Items | Tokens | Examined | Matches visible | Unique lines visible |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| Structural | Whole | 43 | 71,702 | 0.29 MB | 14 of 86 | 30 of 323 |
+| Structural | Prefix | 144 | 85,707 | 0.34 MB | 20 of 86 | 48 of 323 |
+| Structural | Match | 144 | 85,741 | 2.97 MB | 23 of 86 | 79 of 323 |
+| Structural | Unseen | 142 | 85,613 | 2.97 MB | 26 of 86 | 73 of 323 |
+| Text | Whole | 39 | 61,939 | 0.25 MB | 15 of 86 | 42 of 323 |
+| Text | Prefix | 127 | 85,824 | 0.34 MB | 22 of 86 | 67 of 323 |
+| Text | Match | 127 | 85,912 | 2.63 MB | 23 of 86 | 92 of 323 |
+| Text | Unseen | 124 | 85,886 | 2.63 MB | 32 of 86 | 114 of 323 |
+
+Smaller reads showed more individual matches and reference lines but
+completed no more tasks. A task counts only when every literal match is
+visible, and the missing matches often sit in different parts of large
+files. Whole files completed more tasks from 8,192 tokens upward under
+either search. The excerpt policies always spend the whole allowance,
+adding three times the items and examining ten times the source, while
+Whole left a sixth to a quarter of its allowance unspent. The
+[public issues](../PACK-COVERAGE.md#which-extra-reads-recover-a-reference)
+ask the narrower question of a single reference.
+
+Reproduce with the same run directory. The command needs no model and
+verifies the request stream, candidate lists, sources and patches again.
+
+```bash
+node_modules/.bin/tsx benchmarks/read-policies.ts --calibration "$run" > "$run/read-policies.json"
+```
+
 ### How much of a replacement is unchanged?
 
 [To Diff or Not to Diff?](https://aclanthology.org/2026.findings-acl.1483/)
