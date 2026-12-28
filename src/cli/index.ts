@@ -384,7 +384,6 @@ export function buildCLI(): Command {
     .command('ingest')
     .description('Ingest a file or directory')
     .argument('<path>', 'File or directory path to ingest')
-    .option('--source <source>', 'Source label', 'file')
     .option('--type <type>', 'Chunk type override')
     .action(async (inputPath, opts, cmd) => {
       assertIngestAllowed(inputPath, cmd);
@@ -670,7 +669,7 @@ export function buildCLI(): Command {
 
   program
     .command('export')
-    .description('Export memory state to a JSON file')
+    .description('Export the index to a JSON file')
     .argument('<output-path>', 'Output JSON path')
     .action(async (outputPath, _opts, cmd) => {
       const dbPath = cmd.parent?.opts().db ?? process.env.DB_PATH ?? './data/spacefolding.db';
@@ -680,7 +679,7 @@ export function buildCLI(): Command {
 
   program
     .command('import')
-    .description('Import memory state from a JSON file')
+    .description('Import an index from a JSON file')
     .argument('<input-path>', 'Input JSON path')
     .action(async (inputPath, _opts, cmd) => {
       const dbPath = cmd.parent?.opts().db ?? process.env.DB_PATH ?? './data/spacefolding.db';

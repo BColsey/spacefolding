@@ -42,9 +42,10 @@ Spacefolding has two roles:
   retained outcome ledgers, longitudinal controls, blinded context arms,
   paired-bootstrap CIs, positive controls, and explicit promotion/kill criteria.
 
-The current strategic direction is research-first. The engine remains useful
-local infrastructure, but the defensible contribution is the methodology for
-stress-testing claims such as "rerankers reliably improve code localization" or
+The goal is a tool that coding agents use. For now the direction is
+research-first. The engine remains useful local infrastructure, but the
+defensible contribution is the methodology for stress-testing claims such as
+"rerankers reliably improve code localization" or
 "long context obviates retrieval." The [roadmap](docs/ROADMAP.md) owns the
 implementation order and evidence gates; the [claims index](CLAIMS.md) records
 the scope and limitations of existing benchmark claims.
@@ -93,25 +94,22 @@ GPU ranking results use a different model and reranker from the local defaults.
 | The repo is larger than the model context window. | Index the repo once, then retrieve only the files and chunks that match the current task. |
 | Keyword search misses code because names are indirect. | Use paths, symbols, references, FTS, vectors, and dependency signals together. |
 | The agent needs exact source snippets. | Keep full chunks that fit and use spare capacity for matching lines of oversized code. |
-| Useful background is too verbose. | Score the context for a task and save a separate summary of warm items. |
-| Old context might matter later. | Keep cold context in SQLite so it can be searched instead of discarded. |
 
 | If you ask an agent to... | Spacefolding is useful when it can... |
 | --- | --- |
 | Fix a bug in unfamiliar code. | Put the likely owning files and symbols in front of the agent before it guesses. |
 | Add a feature across a large repo. | Retrieve the interfaces, implementations, and related references that define the pattern. |
 | Explain a subsystem. | Return a compact trail of source files instead of forcing the agent to scan the whole tree. |
-| Work inside a long-running session. | Preserve decisions, constraints, and older context without carrying all of it in every prompt. |
 
 ## How It Works
 
 Retrieval and routing share the SQLite index. Retrieval builds a pack for
-one query. Routing scores items against a task and can store a summary for
-later use. A retrieval request can run directly on a fresh index.
+one query. Routing scores items against a task and can store a summary.
+A retrieval request can run directly on a fresh index.
 
 ```mermaid
 flowchart LR
-  inputs[Files and context items] --> ingest[Classify and split]
+  inputs[Project files] --> ingest[Classify and split]
   ingest --> index[(SQLite index)]
   index --> rank[Rank for a query]
   rank --> budget[Select full chunks]
@@ -282,8 +280,8 @@ npm run benchmark:promotion-gate -- \
 See [run benchmarks](docs/howto/run-benchmarks.md) for schemas, exit codes,
 trust boundaries, and the complete workflow. See the
 [roadmap](docs/ROADMAP.md) for implementation priorities and evidence gates.
-These are repository-development commands; the published npm package
-intentionally excludes benchmark sources.
+These are repository-development commands. A packed build intentionally
+excludes benchmark sources.
 
 ## Large Repository Benchmarks
 

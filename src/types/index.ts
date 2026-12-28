@@ -245,28 +245,6 @@ export interface MCPCompressInput {
 
 export type MCPCompressOutput = CompressionResult;
 
-export interface MCPMemoryInput {
-  task: TaskDescription;
-  filters?: ContextFilter;
-}
-
-export interface MCPMemoryOutput {
-  chunks: ContextChunk[];
-  explanations: string[];
-}
-
-export interface MCPIngestInput {
-  source: string;
-  text: string;
-  type?: ChunkType;
-  path?: string;
-  language?: string;
-}
-
-export interface MCPIngestOutput {
-  chunkId: string;
-}
-
 export interface MCPGraphInput {
   chunkId: string;
   operation: 'add' | 'remove';

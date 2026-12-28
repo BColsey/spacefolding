@@ -16,7 +16,6 @@ import { join } from 'node:path';
 import { assertHttpBinding, httpPolicyOptions, validateHttpRequest, type HttpPolicyOptions } from '../security/http-policy.js';
 
 const MAX_TASK_TEXT_LENGTH = 10_000;
-const MAX_TEXT_LENGTH = 100_000;
 const MAX_CHUNK_IDS = 1_000;
 
 const VALID_STRATEGIES: readonly string[] = RETRIEVAL_STRATEGIES;
@@ -25,16 +24,16 @@ const VALID_RETRIEVE_FORMATS = ['json', 'pack'] as const;
 const VALID_RESPONSE_FORMATS = ['concise', 'detailed'] as const;
 const VALID_GRAPH_OPERATIONS = ['add', 'remove'] as const;
 const VALID_DEPENDENCY_TYPES = ['references', 'defines', 'summarizes', 'overrides', 'contains'] as const;
-/** The 9-value chunk-type enum shared by ingest_context (alias) and ingest (canonical). */
+/** The 9-value chunk-type enum shared by the canonical `ingest` schema and validateArgs. */
 const VALID_INGEST_TYPES = ['fact', 'constraint', 'instruction', 'code', 'log', 'background', 'summary', 'diff', 'reference'] as const;
-/** The 4-value ingest mode enum shared by the canonical `ingest` schema and validateArgs. */
-const VALID_INGEST_MODES = ['auto', 'item', 'project', 'directory'] as const;
+/** The 3-value ingest mode enum shared by the canonical `ingest` schema and validateArgs. */
+const VALID_INGEST_MODES = ['auto', 'project', 'directory'] as const;
 
 // ---- Shared input schemas (single-source-of-truth) -------------------------
-// retrieve_context and get_relevant_memory each have ONE canonical schema. The
-// legacy alias entries in TOOL_DEFINITIONS reference these same objects so the
-// two definitions cannot drift. (Legacy retrieve_context gaining the optional
-// explain/score flags is fine — default behavior is unchanged.)
+// retrieve_context has ONE canonical schema. The legacy alias entry in
+// TOOL_DEFINITIONS references this same object so the two definitions cannot
+// drift. (Legacy retrieve_context gaining the optional explain/score flags is
+// fine — default behavior is unchanged.)
 
 const RETRIEVE_CONTEXT_INPUT_SCHEMA = {
   type: 'object' as const,
@@ -93,41 +92,6 @@ const RETRIEVE_CONTEXT_INPUT_SCHEMA = {
   required: ['query'],
 };
 
-const GET_RELEVANT_MEMORY_INPUT_SCHEMA = {
-  type: 'object' as const,
-  properties: {
-    task: {
-      type: 'object' as const,
-      properties: {
-        text: { type: 'string' },
-        type: { type: 'string' },
-        priority: { type: 'string' },
-      },
-      required: ['text'],
-    },
-    filters: {
-      type: 'object' as const,
-      properties: {
-        source: { type: 'string' },
-        type: { type: 'string' },
-        tier: { type: 'string' },
-        path: { type: 'string' },
-        textContains: { type: 'string' },
-      },
-    },
-  },
-  required: ['task'],
-};
-
-// The ingest `type` property, shared by ingest_context (alias) and ingest
-// (canonical) so the 9-value enum cannot drift from VALID_INGEST_TYPES.
-const INGEST_TYPE_PROPERTY = {
-  type: 'string' as const,
-  enum: VALID_INGEST_TYPES,
-  description:
-    'Chunk type: fact, constraint, instruction, code, log, background, summary, diff, reference',
-};
-
 export const TOOL_DEFINITIONS = [
   {
     name: 'score_context',
@@ -181,28 +145,6 @@ export const TOOL_DEFINITIONS = [
         },
       },
       required: ['task', 'chunkIds'],
-    },
-  },
-  {
-    name: 'get_relevant_memory',
-    description: 'Retrieve context chunks from warm/cold storage that are relevant to a task',
-    annotations: { readOnlyHint: true },
-    inputSchema: GET_RELEVANT_MEMORY_INPUT_SCHEMA,
-  },
-  {
-    name: 'ingest_context',
-    description: 'Ingest a new context item (text, code, diff, log, etc.)',
-    annotations: { destructiveHint: false },
-    inputSchema: {
-      type: 'object' as const,
-      properties: {
-        source: { type: 'string', description: 'Where this context came from' },
-        text: { type: 'string', description: 'The context text' },
-        type: INGEST_TYPE_PROPERTY,
-        path: { type: 'string', description: 'File path if from a file' },
-        language: { type: 'string', description: 'Programming language if code' },
-      },
-      required: ['source', 'text'],
     },
   },
   {
@@ -372,16 +314,15 @@ export const TOOL_DEFINITIONS = [
 /**
  * Canonical tool surface — what ListTools advertises to agents.
  *
- * Goal: a token-cheap surface (4 tools) instead of the historical 12. The full
- * 12-name set in TOOL_DEFINITIONS is kept for backward compatibility: every old
- * name remains callable via CallTool through its own dedicated handler (output
- * shapes preserved); only the 4 canonical tools are advertised in ListTools.
+ * Goal: a token-cheap surface (3 tools) instead of the historical 12. The 10
+ * names in TOOL_DEFINITIONS are kept for backward compatibility: each remains
+ * callable via CallTool through its own dedicated handler (output shapes
+ * preserved); only the 3 canonical tools are advertised in ListTools.
  *
  * Canonical tools:
  *  - retrieve_context: focused retrieval (with optional explain/score folds).
- *  - ingest: unified ingest (item | project | directory | auto).
+ *  - ingest: unified ingest (project | directory | auto).
  *  - get_context_for_task: composite (ensure-ingested -> retrieve -> pack).
- *  - get_relevant_memory: cold/warm memory search (distinct from retrieve).
  */
 export const CANONICAL_TOOL_DEFINITIONS = [
   // 1. retrieve_context (canonical copy; mirrors the alias in TOOL_DEFINITIONS).
@@ -394,7 +335,7 @@ export const CANONICAL_TOOL_DEFINITIONS = [
   // 2. ingest (unified).
   {
     name: 'ingest',
-    description: 'Unified ingest. By default (mode=auto) detects intent: content present -> ingest a single item; else path is a directory or project root to index. Use mode=item|project|directory to be explicit. Path modes are confined to SF_INGEST_ROOTS.',
+    description: 'Index a project or directory. By default (mode=auto) a path with a project marker such as package.json or .git is indexed as a project, any other path as a plain directory. Use mode=project|directory to be explicit. The path must be inside the server working directory or SF_INGEST_ROOTS.',
     annotations: { destructiveHint: true },
     inputSchema: {
       type: 'object' as const,
@@ -402,39 +343,28 @@ export const CANONICAL_TOOL_DEFINITIONS = [
         mode: {
           type: 'string',
           enum: VALID_INGEST_MODES,
-          description: 'Ingest mode (default: auto). item ingests a single content string; project/directory index a path tree.',
+          description: 'Ingest mode (default: auto). project: source, docs, config and agent instructions. directory: all files except common image, font, media and archive types, outside node_modules, .git, dist, .next and .cache.',
         },
         path: {
           type: 'string',
-          description: 'Absolute path to ingest (project/directory modes). Must be within SF_INGEST_ROOTS.',
-        },
-        content: {
-          type: 'string',
-          description: 'The context text to ingest (item mode). Alias for the text body.',
-        },
-        source: {
-          type: 'string',
-          description: 'Where this context came from (item mode, e.g. "file", "diff", "log").',
+          description: 'Absolute path to ingest. Must be inside the server working directory or SF_INGEST_ROOTS.',
         },
         type: {
           type: 'string',
           enum: VALID_INGEST_TYPES,
-          description: 'Chunk type for item mode, or an optional override type for directory mode.',
-        },
-        language: {
-          type: 'string',
-          description: 'Programming language if code (item mode).',
+          description: 'directory mode: optional chunk type for all files except agent rule files such as CLAUDE.md',
         },
         includeDocs: { type: 'boolean', description: 'project mode: include docs/**/*.md and README files (default: true)' },
         includeTests: { type: 'boolean', description: 'project mode: include test/spec files and test directories (default: false)' },
         includeBenchmarks: { type: 'boolean', description: 'project mode: include benchmark directories (default: false)' },
       },
+      required: ['path'],
     },
   },
   // 3. get_context_for_task (composite).
   {
     name: 'get_context_for_task',
-    description: 'One-shot composite: if the index is empty and rootPath is within SF_INGEST_ROOTS, ingest that project first; then retrieve context for the task and pack it into the token budget. Returns ready-to-use context in a single call.',
+    description: 'One-shot composite: if the index is empty and rootPath is inside the server working directory or SF_INGEST_ROOTS, ingest that project first; then retrieve context for the task and pack it into the token budget. Returns ready-to-use context in a single call.',
     annotations: { readOnlyHint: true },
     inputSchema: {
       type: 'object' as const,
@@ -445,7 +375,7 @@ export const CANONICAL_TOOL_DEFINITIONS = [
         },
         rootPath: {
           type: 'string',
-          description: 'Optional project root to ingest first if the index is empty. Must be within SF_INGEST_ROOTS.',
+          description: 'Optional project root to ingest first if the index is empty. Must be inside the server working directory or SF_INGEST_ROOTS.',
         },
         maxTokens: {
           type: 'number',
@@ -477,13 +407,6 @@ export const CANONICAL_TOOL_DEFINITIONS = [
       required: ['task'],
     },
   },
-  // 4. get_relevant_memory.
-  {
-    name: 'get_relevant_memory',
-    description: 'Retrieve context chunks from warm/cold storage that are relevant to a task',
-    annotations: { readOnlyHint: true },
-    inputSchema: GET_RELEVANT_MEMORY_INPUT_SCHEMA,
-  },
 ];
 
 /**
@@ -495,7 +418,7 @@ export const CANONICAL_TOOL_NAMES = new Set(
 
 /**
  * Gate set for CallTool: the union of canonical names AND all legacy aliases.
- * Every old tool name remains callable (backward compatibility invariant).
+ * Every name in either list is callable (backward compatibility invariant).
  */
 const TOOL_NAMES = new Set([
   ...CANONICAL_TOOL_NAMES,
@@ -507,7 +430,7 @@ const TOOL_NAMES = new Set([
 // exact output shape (and any pre-D4 behavior clients may depend on) is
 // preserved byte-for-byte. They remain callable via CallTool (all are in the
 // TOOL_NAMES union); they are simply no longer ADVERTISED in ListTools, which
-// only surfaces the 4 canonical tools.
+// only surfaces the 3 canonical tools.
 
 export function createMCPServer(pipeline: PipelineOrchestrator): Server {
   // Trust boundary: confine ingest paths to the configured roots (cwd +
@@ -590,38 +513,6 @@ export function createMCPServer(pipeline: PipelineOrchestrator): Server {
             pipeline.getSelectedChunks(chunkIds)
           );
           return jsonResponse(compression);
-        }
-
-        case 'get_relevant_memory': {
-          if (pipeline.getChunkCount() === 0) {
-            return jsonResponse(emptyIndexHint());
-          }
-          const filters = args!.filters as Record<string, string> | undefined;
-          const typedFilters: import('../types/index.js').ContextFilter | undefined = filters
-            ? { ...filters, type: filters.type as import('../types/index.js').ChunkType | undefined }
-            : undefined;
-          const result = await pipeline.getRelevantMemory(
-            args!.task as { text: string; type?: string; priority?: string },
-            typedFilters
-          );
-          return jsonResponse(result);
-        }
-
-        case 'ingest_context': {
-          const chunk = await pipeline.ingest(
-            args!.source as string,
-            args!.text as string,
-            args!.type as string | undefined,
-            args!.path as string | undefined,
-            args!.language as string | undefined
-          );
-          const result: { chunkId: string; split?: { childCount: number; childIds: string[] } } = {
-            chunkId: chunk.id,
-          };
-          if (chunk.childrenIds.length > 0) {
-            result.split = { childCount: chunk.childrenIds.length, childIds: chunk.childrenIds };
-          }
-          return jsonResponse(result);
         }
 
         case 'update_context_graph': {
@@ -783,42 +674,7 @@ export function createMCPServer(pipeline: PipelineOrchestrator): Server {
 
         case 'ingest': {
           const mode = (args!.mode as string | undefined) ?? 'auto';
-          const content = args!.content as string | undefined;
-          const pathArg = args!.path as string | undefined;
-          // Content counts as "present" only when it's a non-empty string. An
-          // empty string (content: "") with a valid path must route to
-          // directory/project ingest, not the item branch.
-          const hasContent = typeof content === 'string' && content.length > 0;
-
-          if (mode === 'item' || (mode === 'auto' && hasContent)) {
-            // Single-item ingest (folds ingest_context). content or text both
-            // accepted; source defaults to 'inline'.
-            const text = content ?? (args!.text as string | undefined);
-            if (typeof text !== 'string' || text.length === 0) {
-              return errorResponse('content (or text) must be a non-empty string for item ingest');
-            }
-            const source = (args!.source as string | undefined) ?? 'inline';
-            const chunk = await pipeline.ingest(
-              source,
-              text,
-              args!.type as string | undefined,
-              args!.path as string | undefined,
-              args!.language as string | undefined
-            );
-            const result: { chunkId: string; mode: string; split?: { childCount: number; childIds: string[] } } = {
-              chunkId: chunk.id,
-              mode: 'item',
-            };
-            if (chunk.childrenIds.length > 0) {
-              result.split = { childCount: chunk.childrenIds.length, childIds: chunk.childrenIds };
-            }
-            return jsonResponse(result);
-          }
-
-          // Path modes (project | directory | auto-with-path).
-          if (typeof pathArg !== 'string' || pathArg.length === 0) {
-            return errorResponse('path must be a non-empty string for project/directory ingest');
-          }
+          const pathArg = args!.path as string;
           const ingestDenied = ingestPolicy.assertAllowed(pathArg);
           if (ingestDenied) {
             return errorResponse(ingestDenied);
@@ -1021,7 +877,7 @@ function buildRetrieveResponseBody(result: RetrieveResult, entries: RetrieveEntr
  * Conservative heuristic used by the unified `ingest` tool in auto mode to
  * decide whether a directory should be ingested as a project (with docs/agent
  * instructions/context files) or as a plain directory tree. Only consulted in
- * auto mode; explicit mode=item|project|directory always wins.
+ * auto mode; explicit mode=project|directory always wins.
  */
 function hasProjectMarker(dirPath: string): boolean {
   // A directory containing any of these is treated as a project root. Note this
@@ -1046,13 +902,12 @@ function hasProjectMarker(dirPath: string): boolean {
  * to ingest first instead of treating silence as "nothing matched".
  *
  * The hint names the canonical `ingest` tool (the only ingest tool an agent
- * sees post-collapse) in path mode, since ListTools advertises just the 4
- * canonical tools.
+ * sees post-collapse), since ListTools advertises just the 3 canonical tools.
  */
 function emptyIndexHint() {
   return {
     hint:
-      'The Spacefolding index is empty — no context has been ingested yet. Call the ingest tool (path mode, e.g. ingest with a project/directory path) to index a codebase first; retrieve_context / get_relevant_memory will then return relevant chunks.',
+      'The Spacefolding index is empty — no context has been ingested yet. Call the ingest tool with a project or directory path to index a codebase first; retrieve_context / get_context_for_task will then return relevant chunks.',
     empty: true,
     suggestedTools: ['ingest'],
     chunks: [] as unknown[],
@@ -1088,7 +943,6 @@ export function validateArgs(args: Record<string, unknown> | undefined, toolName
   if (
     toolName === 'score_context' ||
     toolName === 'compress_context' ||
-    toolName === 'get_relevant_memory' ||
     toolName === 'explain_routing'
   ) {
     if (!args.task || typeof args.task !== 'object') {
@@ -1096,19 +950,12 @@ export function validateArgs(args: Record<string, unknown> | undefined, toolName
     }
   }
 
-  if (toolName === 'ingest_context') {
-    if (typeof args.source !== 'string' || args.source.trim().length === 0) {
-      return 'source must be a non-empty string';
-    }
-    if (typeof args.text !== 'string' || args.text.length === 0) {
-      return 'text must be a non-empty string';
-    }
-    if (args.type !== undefined && !VALID_INGEST_TYPES.includes(args.type as typeof VALID_INGEST_TYPES[number])) {
-      return `type must be one of: ${VALID_INGEST_TYPES.join(', ')}`;
-    }
+  // Ignoring old note arguments would report success, and their `type` would relabel every file under `path`.
+  if (toolName === 'ingest' && (args.content || args.text)) {
+    return 'ingest indexes files and no longer stores text. Remove content, text and the type meant for them';
   }
 
-  if (toolName === 'ingest_project' || toolName === 'ingest_directory') {
+  if (toolName === 'ingest' || toolName === 'ingest_project' || toolName === 'ingest_directory') {
     if (typeof args.path !== 'string' || args.path.trim().length === 0) {
       return 'path must be a non-empty string';
     }
@@ -1118,22 +965,6 @@ export function validateArgs(args: Record<string, unknown> | undefined, toolName
   if (toolName === 'ingest') {
     if (args.mode !== undefined && !VALID_INGEST_MODES.includes(args.mode as typeof VALID_INGEST_MODES[number])) {
       return `mode must be one of: ${VALID_INGEST_MODES.join(', ')}`;
-    }
-    const mode = (args.mode as string | undefined) ?? 'auto';
-    // Content counts as "present" only when it's a non-empty string (mirrors the
-    // handler). An empty string with a valid path routes to directory/project.
-    const hasContent =
-      (typeof args.content === 'string' && args.content.length > 0) ||
-      (typeof args.text === 'string' && args.text.length > 0);
-    // item/auto-with-content needs content; project/directory/auto-with-path needs path.
-    if (mode === 'item' && !hasContent) {
-      return 'content (or text) must be a non-empty string for item ingest';
-    }
-    if ((mode === 'project' || mode === 'directory') && typeof args.path !== 'string') {
-      return 'path must be a non-empty string for project/directory ingest';
-    }
-    if (mode === 'auto' && !hasContent && typeof args.path !== 'string') {
-      return 'ingest requires either content (item) or path (project/directory)';
     }
     if (args.type !== undefined && !VALID_INGEST_TYPES.includes(args.type as typeof VALID_INGEST_TYPES[number])) {
       return `type must be one of: ${VALID_INGEST_TYPES.join(', ')}`;
@@ -1202,10 +1033,6 @@ export function validateArgs(args: Record<string, unknown> | undefined, toolName
     }
   }
 
-  if (typeof args.text === 'string' && args.text.length > MAX_TEXT_LENGTH) {
-    return `text exceeds ${MAX_TEXT_LENGTH} characters`;
-  }
-
   if (typeof args.path === 'string' && args.path.length > 4096) {
     return `path exceeds 4096 characters`;
   }
@@ -1259,7 +1086,7 @@ export function validateArgs(args: Record<string, unknown> | undefined, toolName
   }
 
   if (args.mode !== undefined && toolName !== 'ingest') {
-    // Note: `ingest` has its own `mode` param (auto/item/project/directory),
+    // Note: `ingest` has its own `mode` param (auto/project/directory),
     // validated above against VALID_INGEST_MODES. The retrieval-mode enum here
     // applies to retrieve_context / iterative_retrieve / get_context_for_task.
     if (!VALID_MODES.includes(args.mode as string)) {

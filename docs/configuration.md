@@ -1,7 +1,7 @@
 ---
 title: Configuration Reference
 description: Environment variables, providers, retrieval defaults, routing weights, Docker, and web UI settings for Spacefolding.
-last_updated: 2026-12-22
+last_updated: 2026-12-27
 review_schedule: quarterly
 owner: maintainers
 doc_type: reference
@@ -103,7 +103,8 @@ The splitter and file classifier run at ingestion. Unchanged files can reuse
 their old chunks even after these rules change. Supported programming
 languages now identify code even in a file without a typical keyword, such
 as a Python constants module. To update all existing boundaries and types,
-ingest into a fresh database and keep the original for any stored memories.
+ingest into a fresh database. Keep the original if it holds notes that an
+earlier build saved. This build cannot save new ones.
 
 ```sh
 node dist/main.js --db ./data/rebuilt.db ingest-project .
@@ -123,8 +124,7 @@ index. If any files/directories are unreadable, missing-file cleanup is withheld
 rather than treating unreadability as deletion. Scan cleanup preserves rows added
 or changed after that scan began. Per-file writes are not an OS-level transaction
 with the source tree: serialize writers for the same file/root rather than running
-overlapping scans/hooks/watchers that update the same file. Conversation items
-remain append-only.
+overlapping scans/hooks/watchers that update the same file.
 
 Initial project ingestion, watcher updates and edit hooks apply file filters
 relative to the project root. A parent directory named `tests` or an
@@ -159,7 +159,7 @@ hooks. Use the same overrides when starting the watcher.
 
 Old indexes may contain relative file paths without project ownership. They are
 not safe to assign automatically. Back up the database while Spacefolding is
-stopped. Prefer a fresh database and re-ingest; keep the original for memories.
+stopped. Prefer a fresh database and re-ingest.
 Only if **all** unscoped relative file chunks belong to one known project, assert
 that ownership explicitly:
 
@@ -172,9 +172,9 @@ If another writer changes the legacy files during the directory walk, adoption
 stops without assigning any of them. Check ownership before retrying. After
 adoption, synchronization proceeds file by file.
 Do not use it on an index mixing unidentified projects. MCP ingestion deliberately
-does not offer automatic adoption. Absolute-path items and non-file memories are
-not adopted. Fresh CLI/MCP filesystem ingestion receives project ownership;
-intentional inline file snapshots remain separate and are not adopted as live files.
+does not offer automatic adoption. Absolute-path items and text that an earlier
+build stored without reading a file are not adopted. Fresh CLI/MCP filesystem
+ingestion receives project ownership.
 
 Vector search requires matching model/encoding identities and dimensions, with a
 complete backfill. After switching provider/model, or upgrading from an older

@@ -1,7 +1,7 @@
 ---
 title: Why Spacefolding
 description: Explanation of who Spacefolding is for, what it adds beyond search, and how to read its benchmarks.
-last_updated: 2026-09-09
+last_updated: 2026-12-27
 review_schedule: quarterly
 owner: maintainers
 doc_type: explanation
@@ -9,10 +9,10 @@ doc_type: explanation
 
 # Why Spacefolding
 
-Spacefolding is for developers and coding agents working in repositories or
-sessions that are too large to carry in a prompt. It is most useful when the
+Spacefolding is for developers and coding agents working in repositories
+that are too large to carry in a prompt. It is most useful when the
 task is specific, the relevant code may be spread across files, and the agent
-needs a compact bundle of source, docs, constraints, or logs before it edits.
+needs a compact bundle of source, docs, or constraints before it edits.
 
 It is not a replacement for direct search. If you know the exact identifier,
 error string, or file path, `grep`, full-text search, and symbol search should
@@ -27,9 +27,9 @@ that stress-tests agent-context and retrieval claims with commit-derived,
 contamination-free held-out tasks, paired-bootstrap confidence intervals,
 symbol-removed ablations, positive controls, and pre-registered kill criteria.
 
-The strategic direction is research-first: the engine is useful local
-infrastructure, but the defensible contribution is the evaluation methodology,
-not a novel retrieval algorithm. The frozen positioning tagline captures both
+The goal is a tool that coding agents use. For now the direction is
+research-first: the engine is useful local infrastructure, but the defensible
+contribution is the evaluation methodology, not a novel retrieval algorithm. The frozen positioning tagline captures both
 roles: "the local-first context-engineering engine and evaluation harness for
 coding agents." The [roadmap](../ROADMAP.md) owns implementation priorities and
 evidence gates; the live [claims index](../../CLAIMS.md) records the current
@@ -41,7 +41,7 @@ empirical position.
 | --- | --- |
 | Agent users | A coding agent needs likely files and constraints before making a change. |
 | Maintainers | A large repository has repeated tasks where keyword search returns too much or too little. |
-| Tool builders | An MCP client needs local retrieval over source, docs, logs, and session context. |
+| Tool builders | An MCP client needs local retrieval over source and docs. |
 | Reviewers | A change needs supporting context without reading the whole codebase first. |
 
 Small repositories, one-file edits, and exact-match lookups usually do not need
@@ -59,7 +59,6 @@ combines those signals and then selects context that fits the task budget.
 | FTS ranks lexical matches. | Blending with paths, symbols, references, vectors, and dependencies. |
 | Symbol search finds definitions. | Related implementations, call sites, docs, and chunks that explain how the symbol is used. |
 | Search returns candidate lists. | Prompt-sized context bundles with selected chunks, source metadata, and dropped-candidate reasons. |
-| Search sees the current index. | Hot/warm/cold routing for exact active context, compressed useful context, and archived searchable context. |
 
 The practical goal is not to replace a developer's judgment. The goal is to put
 better first-pass context in front of an agent so it starts from the right part

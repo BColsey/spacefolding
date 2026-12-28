@@ -1,7 +1,7 @@
 ---
 title: CLI Reference
 description: Command-line reference for running, ingesting, retrieving, exporting, and inspecting Spacefolding context.
-last_updated: 2026-12-22
+last_updated: 2026-12-27
 review_schedule: quarterly
 owner: maintainers
 doc_type: reference
@@ -38,8 +38,8 @@ After package installation, the binary name is `spacefolding`.
 | `explain --task <text>` | Explain routing decisions. |
 | `graph --chunk <id>` | Inspect dependencies for one chunk. |
 | `symbols <path>` | Extract source symbols from a file. |
-| `export <output-path>` | Export memory state to JSON. |
-| `import <input-path>` | Import memory state from JSON. |
+| `export <output-path>` | Export the index to JSON. |
+| `import <input-path>` | Import an index from JSON. |
 | `download-model` | Download a local embedding model. |
 | `backfill-embeddings` | Embed chunks missing embeddings for the active model. |
 | `hook <event>` | Claude Code hook entry points. `event` is `session-start`, `reindex`, or `pre-compact`. |
@@ -76,7 +76,6 @@ node dist/main.js ingest src --type code
 
 | Option | Default | Description |
 | --- | --- | --- |
-| `--source <source>` | `file` | Source label for ingested chunks. |
 | `--type <type>` | Auto-detected | Chunk type override. |
 
 ## ingest-project

@@ -1,7 +1,7 @@
 ---
 title: Quick-Start Tutorial
 description: Install Spacefolding, ingest a project, and retrieve focused context.
-last_updated: 2026-07-08
+last_updated: 2026-12-27
 review_schedule: quarterly
 owner: maintainers
 doc_type: tutorial
@@ -98,8 +98,8 @@ node dist/main.js ingest-project .
 
 The output includes file counts, context file counts, chunk counts, and skipped files.
 Re-running synchronizes that project's files, including deletions. Other projects
-and non-file memories are preserved. For an older unscoped index, back it up and
-follow [index ownership and rebuilding](../configuration.md#index-ownership-and-rebuilding).
+are preserved while the index stays under `MAX_CHUNKS`. For an older unscoped
+index, back it up and follow [index ownership and rebuilding](../configuration.md#index-ownership-and-rebuilding).
 
 ## Retrieve Focused Context
 

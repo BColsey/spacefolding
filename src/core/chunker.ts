@@ -143,7 +143,7 @@ function buildSplitResult(
   const parent: ContextChunk = {
     id: parentId,
     source: overrides.source,
-    type: overrides.type ?? classifyChunk(text, overrides.source),
+    type: overrides.type ?? classifyChunk(text),
     text: parentText,
     timestamp: Date.now(),
     path: overrides.path,
@@ -156,7 +156,7 @@ function buildSplitResult(
   const children: ContextChunk[] = pieces.map((piece, index) => ({
     id: randomUUID(),
     source: overrides.source,
-    type: overrides.type ?? classifyChunk(piece, overrides.source),
+    type: overrides.type ?? classifyChunk(piece),
     text: piece,
     timestamp: Date.now(),
     path: overrides.path,

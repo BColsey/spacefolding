@@ -1,7 +1,7 @@
 ---
 title: Claude Code Integration
 description: How to configure Spacefolding as an MCP server for Claude Code.
-last_updated: 2026-07-08
+last_updated: 2026-12-27
 review_schedule: quarterly
 owner: maintainers
 doc_type: howto
@@ -134,14 +134,15 @@ sequenceDiagram
 ```
 
 1. Use `get_context_for_task` as the one-call default. It ingests an allowed
-   `rootPath` when the index is empty, then returns packed task context.
-2. Use `ingest` when you want explicit control over project, directory, or
-   single-item ingestion.
+   `rootPath` when the index is empty, then returns task context. In Claude Code
+   the reply lists file names only for now, so follow it with step 3.
+2. Use `ingest` when you want explicit control over project or directory
+   ingestion.
 3. Use `retrieve_context` for focused follow-up context during implementation.
-   Set `explain: true` or `score: true` when routing diagnostics are needed.
-4. Use `get_relevant_memory` for warm/cold archived context searches.
+   In Claude Code pass `format: "pack"` and a `maxTokens` of about 8,000. The
+   other formats show no code there yet.
 
-The older tool names (`ingest_project`, `ingest_context`, `score_context`,
+The older tool names (`ingest_project`, `score_context`,
 `explain_routing`, and others) remain callable as aliases via `CallTool` with
 their original output shapes for backward compatibility; they are simply not
 advertised in `ListTools`.
@@ -179,19 +180,8 @@ Retrieve context:
   "query": "how does routing decide hot warm and cold tiers",
   "mode": "focused",
   "strategy": "structural",
-  "maxTokens": 50000
-}
-```
-
-Retrieve context with routing explanation (`explain: true` folds the routing
-diagnostic into the response — the legacy `explain_routing` alias is not
-advertised in `ListTools`):
-
-```json
-{
-  "query": "fix retrieval budget overflow",
-  "mode": "focused",
-  "explain": true
+  "maxTokens": 8000,
+  "format": "pack"
 }
 ```
 

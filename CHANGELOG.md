@@ -5,6 +5,23 @@ All notable changes to Spacefolding are documented here. This project adheres to
 
 ## [Unreleased]
 
+### Stored notes removed (2026-12-27)
+
+- Spacefolding now indexes files only. The MCP tools `get_relevant_memory` and
+  `ingest_context` are gone, and so is the `item` mode of `ingest` with its
+  `content`, `source` and `language` parameters. `ingest` requires a `path` and
+  refuses text. The CLI option `ingest --source`, which had no effect, is gone too.
+- Use `retrieve_context` instead of `get_relevant_memory`. In Claude Code pass
+  `format: "pack"` and a `maxTokens` of about 8,000. The default replies show file
+  names but no code there yet.
+- `get_relevant_memory` ran the ordinary search, so saved notes competed with code.
+  With the default model it found 13 of 16 notes beside 659 chunks of code and 11 of
+  16 beside 3,271. Without a model it found one of ten beside Django's code and
+  none beside Superset's.
+- Notes that an earlier build saved can still appear in results. When an index passes
+  `MAX_CHUNKS` (10,000 by default), its oldest entries are deleted, and notes can be
+  among them. Back up the database if you need them.
+
 ### Search performance (2026-12-24)
 
 - Adjacent chunks reuse path scores. SQLite can skip impossible symbol

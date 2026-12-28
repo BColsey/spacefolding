@@ -81,7 +81,6 @@ describe('MCP tool annotations (readOnlyHint / destructiveHint)', () => {
     const readOnly = [
       'retrieve_context',
       'iterative_retrieve',
-      'get_relevant_memory',
       'explain_routing',
       'list_context',
     ];
@@ -98,7 +97,7 @@ describe('MCP tool annotations (readOnlyHint / destructiveHint)', () => {
   });
 
   it('does not mark the mutating ingest tools as read-only', () => {
-    const mutating = ['ingest_context', 'ingest_project', 'ingest_directory'];
+    const mutating = ['ingest_project', 'ingest_directory'];
     for (const name of mutating) {
       const tool = TOOL_DEFINITIONS.find((def) => def.name === name);
       expect(tool?.annotations?.readOnlyHint).not.toBe(true);
@@ -155,7 +154,7 @@ describe('MCP empty-index self-heal hint', () => {
       expect(parsed.empty).toBe(true);
       expect(String(parsed.hint)).toMatch(/ingest/i);
       expect(Array.isArray(parsed.suggestedTools)).toBe(true);
-      // Post-collapse the agent only sees the 4 canonical tools, so the hint
+      // Post-collapse the agent only sees the 3 canonical tools, so the hint
       // must steer to the canonical `ingest` tool (not the legacy names).
       expect((parsed.suggestedTools as unknown[])).toContain('ingest');
       expect((parsed.suggestedTools as unknown[])).not.toContain('ingest_project');
@@ -163,21 +162,6 @@ describe('MCP empty-index self-heal hint', () => {
     } finally {
       pipeline.close();
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      void dbPath;
-    }
-  });
-
-  it('get_relevant_memory on an empty index returns an ingest hint', async () => {
-    const { pipeline, dbPath } = createEmptyPipeline();
-    try {
-      const result = await callTool(pipeline, 'get_relevant_memory', {
-        task: { text: 'anything' },
-      });
-      const parsed = JSON.parse(result.text) as Record<string, unknown>;
-      expect(parsed.empty).toBe(true);
-      expect(String(parsed.hint)).toMatch(/ingest/i);
-    } finally {
-      pipeline.close();
       void dbPath;
     }
   });
@@ -290,25 +274,25 @@ describe('retrieve_context explain/score flags', () => {
 });
 
 describe('canonical tool-surface collapse (WS2.2)', () => {
-  it('ListTools advertises exactly the 4 canonical tools', async () => {
+  it('ListTools advertises exactly the 3 canonical tools', async () => {
     const { pipeline, dbPath } = createEmptyPipeline();
     try {
       const advertised = await listAdvertisedTools(pipeline);
       const names = advertised.map((t) => t.name).sort();
-      expect(names).toEqual(['get_context_for_task', 'get_relevant_memory', 'ingest', 'retrieve_context']);
+      expect(names).toEqual(['get_context_for_task', 'ingest', 'retrieve_context']);
     } finally {
       pipeline.close();
       void dbPath;
     }
   });
 
-  it('does NOT advertise any of the 12 legacy names', async () => {
+  it('does NOT advertise any legacy-only name', async () => {
     const { pipeline, dbPath } = createEmptyPipeline();
     try {
       const advertised = await listAdvertisedTools(pipeline);
       const names = new Set(advertised.map((t) => t.name));
       const legacy = [
-        'score_context', 'compress_context', 'ingest_context', 'update_context_graph',
+        'score_context', 'compress_context', 'update_context_graph',
         'explain_routing', 'iterative_retrieve', 'ingest_project', 'ingest_directory',
         'list_context', 'delete_context',
       ];
@@ -327,7 +311,6 @@ describe('canonical tool-surface collapse (WS2.2)', () => {
       const advertised = await listAdvertisedTools(pipeline);
       const byName = Object.fromEntries(advertised.map((t) => [t.name, t.annotations]));
       expect(byName.retrieve_context?.readOnlyHint).toBe(true);
-      expect(byName.get_relevant_memory?.readOnlyHint).toBe(true);
       expect(byName.get_context_for_task?.readOnlyHint).toBe(true);
       expect(byName.ingest?.destructiveHint).toBe(true);
     } finally {
@@ -338,10 +321,10 @@ describe('canonical tool-surface collapse (WS2.2)', () => {
 });
 
 describe('legacy tool-name aliases remain callable via CallTool', () => {
-  // Highest-priority invariant: every one of the 12 old names must still work.
+  // Highest-priority invariant: every remaining old name must still work.
   const legacyNames = [
-    'score_context', 'compress_context', 'get_relevant_memory', 'ingest_context',
-    'update_context_graph', 'explain_routing', 'retrieve_context', 'iterative_retrieve',
+    'score_context', 'compress_context', 'update_context_graph',
+    'explain_routing', 'retrieve_context', 'iterative_retrieve',
     'ingest_project', 'ingest_directory', 'list_context', 'delete_context',
   ];
 
@@ -361,10 +344,8 @@ describe('legacy tool-name aliases remain callable via CallTool', () => {
       const minimalArgs: Record<string, Record<string, unknown>> = {
         retrieve_context: { query: 'alias probe' },
         iterative_retrieve: { query: 'alias probe' },
-        get_relevant_memory: { task: { text: 'alias probe' } },
         explain_routing: { task: { text: 'alias probe' } },
         score_context: { task: { text: 'alias probe' } },
-        ingest_context: { source: 'test', text: 'alias probe content' },
         ingest_project: { path: allowed },
         ingest_directory: { path: allowed },
         list_context: {},
@@ -393,10 +374,14 @@ describe('legacy tool-name aliases remain callable via CallTool', () => {
     }
   });
 
-  it('an unknown tool name is still rejected as Unknown tool', async () => {
+  it.each([
+    ['definitely_not_a_tool', {}],
+    ['get_relevant_memory', { task: { text: 'a saved note' } }],
+    ['ingest_context', { source: 'conversation', text: 'a note to save' }],
+  ])('rejects %s as Unknown tool', async (name, args) => {
     const { pipeline, dbPath } = createEmptyPipeline();
     try {
-      const result = await callTool(pipeline, 'definitely_not_a_tool', {});
+      const result = await callTool(pipeline, name, args);
       const parsed = JSON.parse(result.text) as Record<string, unknown>;
       expect(result.isError).toBe(true);
       expect(String(parsed.error)).toContain('Unknown tool');
@@ -408,37 +393,24 @@ describe('legacy tool-name aliases remain callable via CallTool', () => {
 });
 
 describe('unified ingest tool', () => {
-  it('item mode ingests a single content string', async () => {
+  it.each([
+    [{ content: 'Must preserve existing CLI flags' }, 'no longer stores text'],
+    [{ text: 'Must preserve existing CLI flags' }, 'no longer stores text'],
+    [{ path: process.cwd(), type: 'constraint', content: 'Must preserve existing CLI flags' }, 'no longer stores text'],
+    [{ mode: 'item', path: process.cwd() }, 'mode must be one of: auto, project, directory'],
+    [{}, 'path must be a non-empty string'],
+    [{ path: '   ' }, 'path must be a non-empty string'],
+    [{ path: process.cwd(), type: 'note' }, 'type must be one of: fact'],
+  ])('refuses %j and stores nothing', async (args, message) => {
     const { pipeline, dbPath } = createEmptyPipeline();
     try {
-      const result = await callTool(pipeline, 'ingest', {
-        mode: 'item',
-        content: 'function unifiedIngest() { return 42; }',
-        type: 'code',
-      });
-      const parsed = JSON.parse(result.text) as Record<string, unknown>;
-      expect(parsed.chunkId).toBeDefined();
-      expect(parsed.mode).toBe('item');
-      expect(pipeline.getStats().totalChunks).toBeGreaterThan(0);
+      const result = await callTool(pipeline, 'ingest', args);
+      expect(result.isError).toBe(true);
+      expect(result.text).toContain(message);
+      expect(pipeline.getStats().totalChunks).toBe(0);
     } finally {
       pipeline.close();
-      void dbPath;
-    }
-  });
-
-  it('auto mode with content defaults to item ingest', async () => {
-    const { pipeline, dbPath } = createEmptyPipeline();
-    try {
-      const result = await callTool(pipeline, 'ingest', {
-        content: 'auto-detected item content',
-        type: 'fact',
-      });
-      const parsed = JSON.parse(result.text) as Record<string, unknown>;
-      expect(parsed.mode).toBe('item');
-      expect(parsed.chunkId).toBeDefined();
-    } finally {
-      pipeline.close();
-      void dbPath;
+      rmSync(dbPath, { force: true });
     }
   });
 
@@ -449,11 +421,11 @@ describe('unified ingest tool', () => {
     const prevRoots = process.env.SF_INGEST_ROOTS;
     process.env.SF_INGEST_ROOTS = allowed;
     try {
-      const result = await callTool(pipeline, 'ingest', { mode: 'directory', path: allowed });
+      const result = await callTool(pipeline, 'ingest', { mode: 'directory', path: allowed, type: 'reference', content: '' });
       const parsed = JSON.parse(result.text) as Record<string, unknown>;
       expect(result.isError).not.toBe(true);
       expect(parsed.mode).toBe('directory');
-      expect(pipeline.getStats().totalChunks).toBeGreaterThan(0);
+      expect(pipeline.getAllChunks().map((chunk) => chunk.type)).toEqual(['reference']);
     } finally {
       if (prevRoots === undefined) delete process.env.SF_INGEST_ROOTS;
       else process.env.SF_INGEST_ROOTS = prevRoots;
@@ -617,23 +589,24 @@ describe('get_context_for_task composite', () => {
   });
 });
 
-describe('unified ingest auto-mode empty-string routing', () => {
-  it('content:"" with a valid path routes to directory ingest (not the item error path)', async () => {
-    const allowed = mkdtempSync(join(tmpdir(), 'sf-ingest-empty-allow-'));
+describe('unified ingest mode selection', () => {
+  it.each([
+    ['directory', undefined, []],
+    ['project', undefined, ['package.json']],
+    ['project', 'project', []],
+    ['directory', 'directory', ['package.json']],
+  ])('indexes a folder as a %s for mode %j and project markers %j', async (expected, mode, markers) => {
+    const allowed = mkdtempSync(join(tmpdir(), 'sf-ingest-auto-'));
     writeFileSync(join(allowed, 'a.ts'), 'export const a = 1;');
+    for (const marker of markers) writeFileSync(join(allowed, marker), '{}');
     const { pipeline, dbPath } = createEmptyPipeline();
     const prevRoots = process.env.SF_INGEST_ROOTS;
     process.env.SF_INGEST_ROOTS = allowed;
     try {
-      const result = await callTool(pipeline, 'ingest', {
-        mode: 'auto',
-        content: '',
-        path: allowed,
-      });
+      const result = await callTool(pipeline, 'ingest', { path: allowed, mode });
       expect(result.isError).not.toBe(true);
       const parsed = JSON.parse(result.text) as Record<string, unknown>;
-      // Routed to directory ingest (empty content did NOT claim the item branch).
-      expect(parsed.mode).toBe('directory');
+      expect(parsed.mode).toBe(expected);
       expect(pipeline.getStats().totalChunks).toBeGreaterThan(0);
     } finally {
       if (prevRoots === undefined) delete process.env.SF_INGEST_ROOTS;

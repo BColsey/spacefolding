@@ -8,7 +8,6 @@ import type {
   ChunkType,
   CompressionResult,
   ContextChunk,
-  ContextFilter,
   DependencyLink,
   EmbeddingProvider,
   RoutingDecision,
@@ -180,39 +179,6 @@ export class PipelineOrchestrator {
     return result;
   }
 
-  /** Retrieve chunks relevant to a task from warm/cold storage */
-  async getRelevantMemory(
-    task: TaskDescription,
-    filters?: ContextFilter
-  ): Promise<{ chunks: ContextChunk[]; explanations: string[] }> {
-    // Use retrieval instead of brute-force scoring all chunks
-    const result = await this.retrieve(task.text, undefined, {
-      topK: 10,
-      strategy: undefined,
-      maxHops: 0,
-    });
-
-    let chunks = result.chunks;
-
-    // Apply filters if provided
-    if (filters) {
-      if (filters.type) chunks = chunks.filter(c => c.type === filters.type);
-      if (filters.source) chunks = chunks.filter(c => c.source === filters.source);
-      if (filters.path) chunks = chunks.filter(c => c.path?.includes(filters.path!));
-      if (filters.textContains) chunks = chunks.filter(c => c.text.includes(filters.textContains!));
-      if (filters.tier) chunks = chunks.filter(c => result.tiers.get(c.id) === filters.tier);
-    }
-
-    const explanations = chunks.map(
-      (chunk) => {
-        const tier = result.tiers.get(chunk.id) ?? 'warm';
-        return `chunk ${chunk.id.slice(0, 8)} (${tier}, type: ${chunk.type}, ~${chunk.tokensEstimate} tokens): ${chunk.text.slice(0, 100)}`;
-      }
-    );
-
-    return { chunks, explanations };
-  }
-
   /** Explain routing decisions for a task */
   async explainRouting(
     task: TaskDescription,
@@ -256,7 +222,7 @@ export class PipelineOrchestrator {
     return { routing, summary };
   }
 
-  /** Ingest a single context item, auto-splitting and storing embeddings */
+  /** Index one text without reading it from disk. Only benchmarks and tests call this. */
   async ingest(
     source: string,
     text: string,

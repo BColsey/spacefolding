@@ -1,7 +1,7 @@
 ---
 title: MCP Tools Reference
 description: Reference for Spacefolding MCP tool names, inputs, outputs, and common workflows.
-last_updated: 2026-12-22
+last_updated: 2026-12-27
 review_schedule: quarterly
 owner: maintainers
 doc_type: reference
@@ -9,20 +9,19 @@ doc_type: reference
 
 # MCP Tools Reference
 
-Spacefolding advertises **4 canonical MCP tools** (what `ListTools` returns) to keep the on-the-wire surface token-cheap. All **12 legacy tool names remain callable as aliases** for backward compatibility — each keeps its own dedicated handler with its original output shape; they are simply not advertised. Existing integrations that call `ingest_project`, `score_context`, `explain_routing`, etc. continue to work unchanged via `CallTool`.
+Spacefolding advertises **3 canonical MCP tools** (what `ListTools` returns) to keep the on-the-wire surface token-cheap. **Nine older tool names remain callable as aliases** for backward compatibility — each keeps its own dedicated handler with its original output shape; they are simply not advertised. Existing integrations that call `ingest_project`, `score_context`, `explain_routing`, etc. continue to work unchanged via `CallTool`.
 
 The source of truth for tool schemas is `src/mcp/server.ts`.
 
 ## Tool Inventory
 
-The 4 canonical (advertised) tools:
+The 3 canonical (advertised) tools:
 
 | Tool | Purpose |
 | --- | --- |
 | `get_context_for_task` | One-call default. Ensures the index is populated (ingests `rootPath` first if empty and allowed), then retrieves + packs task-relevant context into the token budget. |
 | `retrieve_context` | Hybrid RAG retrieval (structural / vector / text / graph) with token budget control. Optional `explain` / `score` flags fold routing explanation and hot/warm/cold scoring into the response. |
-| `ingest` | Unified ingest. `mode: auto \| item \| project \| directory`. Item ingests a single content string; project/directory index a path tree (confined to `SF_INGEST_ROOTS`). |
-| `get_relevant_memory` | Search warm/cold archived context by relevance with optional filters. |
+| `ingest` | Index files. `mode: auto \| project \| directory`. Indexes a path tree inside the server's working directory or `SF_INGEST_ROOTS`. |
 
 ## Common Workflow
 
@@ -44,7 +43,7 @@ Explicit-step alternative:
 sequenceDiagram
   participant Agent
   participant Spacefolding
-  Agent->>Spacefolding: ingest(path) or ingest(content, type)
+  Agent->>Spacefolding: ingest(path)
   Agent->>Spacefolding: retrieve_context(query, maxTokens, strategy, mode)
   Spacefolding-->>Agent: selected chunks + retrieval metadata
   note over Agent: add explain=true / score=true to fold routing into the same call
@@ -54,9 +53,9 @@ sequenceDiagram
 
 The composite one-call default. If the index is empty:
 
-- with an allowed `rootPath` (within `SF_INGEST_ROOTS`): ingests that project first, then retrieves + packs;
+- with an allowed `rootPath` (inside the server's working directory or `SF_INGEST_ROOTS`): ingests that project first, then retrieves + packs;
 - with no `rootPath`: returns an empty-index self-heal hint suggesting the canonical `ingest` tool;
-- with a disallowed `rootPath`: refused (respects `SF_INGEST_ROOTS`).
+- with any other `rootPath`: refused.
 
 When the index is populated, it retrieves and packs. The response mirrors `retrieve_context`'s diagnostics (omitted / dropped / compressed counts + per-chunk retrieval sources/scores/reasons) and adds `task`, and, like `retrieve_context`, attaches structuredContent + resource_link blocks (see [Response surface](#response-surface)).
 
@@ -73,7 +72,7 @@ When the index is populated, it retrieves and packs. The response mirrors `retri
 | Parameter | Required | Default | Description |
 | --- | --- | --- | --- |
 | `task` | Yes | — | The task to gather context for (used as the retrieval query). String. |
-| `rootPath` | No | — | Project root to ingest first if the index is empty. Must be within `SF_INGEST_ROOTS`. |
+| `rootPath` | No | — | Project root to ingest first if the index is empty. Must be inside the server's working directory or `SF_INGEST_ROOTS`. |
 | `maxTokens` | No | Auto | Limit on estimated chunk content, including excerpts. Formatting and diagnostics are extra. |
 | `strategy` | No | Adaptive | `structural`, `hybrid`, `vector`, `text`, or `graph`. |
 | `mode` | No | `focused` | Retrieval selection mode: `focused`, `broad`, or `exhaustive`. |
@@ -178,14 +177,14 @@ entire MCP result automatically.
 
 ## ingest
 
-Unified ingest. `mode` selects the behavior; in `auto` (the default) intent is detected:
+Indexes files. `mode` selects the behavior:
 
-- `auto`: if `content` is present → single-item ingest; otherwise `path` is indexed as a project (via project-marker detection) or a plain directory.
-- `item`: ingest a single content string (`content` + optional `type`).
+- `auto` (the default): index `path` as a project (via project-marker detection) or a plain directory.
 - `project`: index a project tree — source plus README/docs, env examples, config, and agent instruction files.
-- `directory`: bulk-index a directory tree (skips `node_modules`, `.git`, `dist`, and binary files).
+- `directory`: bulk-index a directory tree (skips `node_modules`, `.git`, `dist`, `.next`, `.cache`, and common image, font, media and archive types).
 
-Path modes (`project` / `directory` / `auto`-with-path) are confined to `SF_INGEST_ROOTS`; paths outside the allowlist are refused.
+The path must be inside the server's working directory or a folder in `SF_INGEST_ROOTS`.
+Other paths are refused, and so is a call that sends text to store.
 
 ```json
 {
@@ -197,58 +196,26 @@ Path modes (`project` / `directory` / `auto`-with-path) are confined to `SF_INGE
 }
 ```
 
-Item-mode example:
-
-```json
-{
-  "mode": "item",
-  "source": "conversation",
-  "content": "Must preserve existing CLI flags",
-  "type": "constraint"
-}
-```
-
 | Parameter | Required | Default | Description |
 | --- | --- | --- | --- |
-| `mode` | No | `auto` | `auto`, `item`, `project`, or `directory`. |
-| `path` | Conditional | — | Absolute path to ingest (`project` / `directory` / `auto`-with-path). Must be within `SF_INGEST_ROOTS`. |
-| `content` | Conditional | — | The context text to ingest (`item` mode). Alias for the text body. |
-| `source` | No | `inline` (item) | Where this context came from (`item` mode, e.g. `file`, `diff`, `log`). |
-| `type` | No | — | Chunk type for `item` mode, or an optional override type for `directory` mode. One of the [Chunk Types](#chunk-types) enum. |
-| `language` | No | — | Programming language if code (`item` mode). |
+| `mode` | No | `auto` | `auto`, `project`, or `directory`. |
+| `path` | Yes | — | Absolute path to ingest. |
+| `type` | No | — | `directory` mode: sets one chunk type on all files except agent rule files such as `CLAUDE.md`. One of the [Chunk Types](#chunk-types) enum. |
 | `includeDocs` | No | `true` | `project` mode: include `docs/**/*.md` and README files. |
 | `includeTests` | No | `false` | `project` mode: include test/spec files and test directories. |
 | `includeBenchmarks` | No | `false` | `project` mode: include benchmark directories. |
 
 Project-marker detection (`auto` mode) treats a directory as a project root if it contains any of: `package.json`, `.git`, `pyproject.toml`, `Cargo.toml`, `go.mod`, `pom.xml`, `tsconfig.json`, or `CLAUDE.md`.
 
-## get_relevant_memory
-
-Search warm/cold archived storage for context relevant to a task, with optional filters.
-
-```json
-{
-  "task": { "text": "How does JWT validation work?" },
-  "filters": { "type": "code", "path": "src/auth" }
-}
-```
-
-| Parameter | Required | Description |
-| --- | --- | --- |
-| `task` | Yes | Object with `text` (string, required); optional `type` and `priority`. |
-| `filters` | No | Object with any of `source`, `type`, `tier`, `path`, `textContains`. |
-
 ## Legacy tool aliases
 
-Twelve names are registered in the legacy tool map and remain **fully callable via `CallTool`** — each has its own dedicated handler and preserves its pre-collapse output shape byte-for-byte, so existing integrations, scripts, and docs that reference them do not break. Ten of these are **legacy-only aliases** (not advertised in `ListTools`); the remaining two (`retrieve_context`, `get_relevant_memory`) are also part of the 4-tool canonical surface advertised above.
+Ten names are registered in the legacy tool map and remain **fully callable via `CallTool`** — each has its own dedicated handler and preserves its pre-collapse output shape byte-for-byte, so existing integrations, scripts, and docs that reference them do not break. Nine of these are **legacy-only aliases** (not advertised in `ListTools`); the remaining one (`retrieve_context`) is also part of the 3-tool canonical surface advertised above.
 
 | Legacy name | Maps to / behavior |
 | --- | --- |
-| `ingest_context` | Still callable; item ingest. Canonical equivalent: `ingest` with `mode: "item"`. |
 | `ingest_project` | Still callable; project ingest with `includeDocs` / `includeTests` / `includeBenchmarks`. Canonical equivalent: `ingest` with `mode: "project"`. |
 | `ingest_directory` | Still callable; bulk directory ingest. Canonical equivalent: `ingest` with `mode: "directory"`. |
 | `retrieve_context` | Still callable; **is** a canonical tool (also advertised). |
-| `get_relevant_memory` | Still callable; **is** a canonical tool (also advertised). |
 | `score_context` | Still callable; score + route chunks into hot/warm/cold. Canonical equivalent: `retrieve_context` with `score: true` (folded into the response). |
 | `explain_routing` | Still callable; per-chunk tier/score/reason explanation. Canonical equivalent: `retrieve_context` with `explain: true`. |
 | `compress_context` | Still callable; compress specified chunks into a structured summary. (No canonical fold — keep using the alias.) |
@@ -257,20 +224,21 @@ Twelve names are registered in the legacy tool map and remain **fully callable v
 | `list_context` | Still callable; show ingested chunk counts, token totals, per-file breakdown. (No canonical fold — keep using the alias.) |
 | `delete_context` | Still callable; delete chunks by ID. (No canonical fold — keep using the alias.) |
 
-The empty-index self-heal hint (returned by `retrieve_context` / `get_relevant_memory` / `get_context_for_task` against an empty index) now suggests the canonical `ingest` tool.
+The empty-index self-heal hint (returned by `retrieve_context` / `get_context_for_task` against an empty index) now suggests the canonical `ingest` tool.
 
 ## Chunk Types
 
-The `type` enum accepted by `ingest` (item mode) and `ingest_context`:
+Spacefolding detects the type of each file, but never `summary` or `background`. In
+`directory` mode, `type` sets one of these values on all files except agent rule files:
 
 | Type | Use |
 | --- | --- |
 | `constraint` | Hard requirements and rules. |
-| `instruction` | User requests and action items. |
+| `instruction` | Instructions, such as sections of agent rule files. |
 | `code` | Source code. |
 | `diff` | Git diffs and patches. |
 | `log` | Error logs and command output. |
 | `reference` | Documentation and API references. |
-| `summary` | Prior summaries. |
+| `summary` | Summaries. |
 | `background` | General project context. |
 | `fact` | General factual context. |
