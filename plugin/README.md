@@ -2,42 +2,43 @@
 
 > **Local codebase context engine for coding agents.** Fold infinite context space into what fits in your prompt window.
 
-This plugin wires the [Spacefolding](https://github.com/BColsey/spacefolding) MCP server into Claude Code via hooks, so your repo is **indexed automatically** and the index is **kept fresh** as you edit — with zero manual tool calls.
+This plugin adds the [Spacefolding](https://github.com/BColsey/spacefolding) MCP server and its hooks to Claude Code, so your repo is **indexed automatically** and the index is **kept fresh** as you edit — with zero manual tool calls.
 
-The MCP server is the **engine** (ingest / score / retrieve / re-index). This plugin is the **interface** — the hooks that drive it from a real session.
+The MCP server is the **engine**. This plugin starts it and adds the hooks that drive it from a real session.
 
 ## What it does
 
-- **SessionStart** (`startup|resume|clear`): on a fresh session, auto-indexes the project (or notes freshness if already indexed) and injects a small context pack pointing you at `retrieve_context`.
+- **MCP server**: gives Claude `get_context_for_task`, `retrieve_context` and `ingest`.
+- **SessionStart** (`startup|resume|clear`): on a fresh session, auto-indexes the project (or notes that an index exists) and tells Claude which tools to call.
 - **PostToolUse** (`Edit|Write`): re-indexes the one edited file within seconds via Spacefolding's chunk-preserving re-ingest. Chunk keys stay aligned with the watcher, so edits update in place.
 - **PreCompact** (`manual|auto`): re-injects an index-state note after compaction, so awareness survives.
 - **Skill** (`retrieve-context`): teaches Claude when to pull task context from the index instead of grepping.
 
-## Prerequisites
-
-1. **Node.js 20.19+** (for `npx` and the current runtime dependency set).
-2. **Run `spacefolding init` once in the project** — this writes the `.mcp.json` entry that connects the Spacefolding MCP server to Claude Code and pre-warms the embedding model:
-   ```bash
-   npx -y spacefolding init
-   ```
-   (If `EMBEDDING_PROVIDER` is the default `local`, the first run downloads the embedding model (~100MB) once.)
-
 ## Install
 
-### From the marketplace (published)
+The package is not on npm yet, so install from a checkout. You need Node.js 20.19 or
+later, with 22.17 recommended.
 
-```
-/plugin marketplace add BColsey/spacefolding
-/plugin install spacefolding
+```bash
+git clone https://github.com/BColsey/spacefolding.git
+cd spacefolding
+npm ci
+npm run build
 ```
 
-### From a local checkout
+Then, inside the project you want to search:
 
-If you're developing Spacefolding itself:
+```bash
+claude plugin install spacefolding --marketplace /path/to/spacefolding --scope local
+```
 
-```
-/plugin install /absolute/path/to/spacefolding/plugin
-```
+- Keep the checkout where it is. The plugin runs `dist/main.js` from it.
+- `node` must be the same major version that ran `npm ci`, because the SQLite module is
+  built for one. After changing Node, run `npm ci` again.
+- The first index downloads an embedding model of about 130 MB. Start Claude Code with
+  `EMBEDDING_PROVIDER=none` to work without a model.
+- To remove it: `claude plugin uninstall spacefolding --scope local`, then delete
+  `data/spacefolding.db` in your project.
 
 ## Security model — `SF_INGEST_ROOTS`
 
@@ -49,7 +50,7 @@ Spacefolding **never** indexes paths outside an explicit allowlist. This is the 
   export SF_INGEST_ROOTS="/Users/me/monorepo:/Users/me/shared-libs"
   ```
 
-A `PostToolUse` edit to a file outside the roots is logged and **skipped** — it never reaches the index. Symlinks are never followed. `node_modules`, `.git`, and `dist` are always ignored, along with binary file extensions and your `.gitignore` patterns.
+A `PostToolUse` edit to a file outside the roots is logged and **skipped** — it never reaches the index. Symlinks are never followed. `node_modules`, `.git`, and `dist` are always ignored, along with binary files, `.env` files, private keys and whatever your `.gitignore` excludes.
 
 ## Configuration
 
@@ -58,7 +59,7 @@ A `PostToolUse` edit to a file outside the roots is logged and **skipped** — i
 | `DB_PATH` | `./data/spacefolding.db` | Per-project SQLite index location |
 | `SF_INGEST_ROOTS` | (cwd only) | Additional allowed ingest roots |
 | `SF_SESSION_START_MAX_FILES` | `20000` | Above this, SessionStart skips bulk auto-index |
-| `EMBEDDING_PROVIDER` | `local` | `local` (default, deterministic-ish) \| `deterministic` \| `gpu` |
+| `EMBEDDING_PROVIDER` | `local` | `local` (a small model), `none` (no model), `gpu` or `deterministic` (for tests) |
 
 See the [full configuration guide](https://github.com/BColsey/spacefolding/blob/main/docs/configuration.md).
 
@@ -70,7 +71,7 @@ The `retrieve-context` skill defaults to **task-scoped** retrieval:
 get_context_for_task("fix the off-by-one in the budget allocator")
 ```
 
-This plans the query, runs **hybrid retrieval** (vector + FTS5 + graph), scores chunks against your task, and returns a token-budgeted context pack. For an explicit query, use `retrieve_context({ query: "..." })` directly.
+This plans the query, runs **hybrid retrieval** and returns the matching files in rank order with code from the best matches, in at most 8,000 characters. For an explicit query, use `retrieve_context({ query: "..." })` directly.
 
 ## License
 

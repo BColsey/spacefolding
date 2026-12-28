@@ -25,18 +25,10 @@ function fakePrewarm(modelId: string): Promise<void> {
 }
 
 describe('init: .mcp.json server entry builder', () => {
-  it('npx form has the expected machine-agnostic shape', () => {
-    expect(buildServerEntry('npx', '/irrelevant/main.js')).toEqual({
+  it('runs this Node on this checkout and never npx', () => {
+    expect(buildServerEntry('/abs/path/dist/main.js')).toEqual({
       type: 'stdio',
-      command: 'npx',
-      args: ['-y', 'spacefolding', 'serve'],
-    });
-  });
-
-  it('local form points at the dist main.js', () => {
-    expect(buildServerEntry('local', '/abs/path/dist/main.js')).toEqual({
-      type: 'stdio',
-      command: 'node',
+      command: process.execPath,
       args: ['/abs/path/dist/main.js', 'serve'],
     });
   });
@@ -50,21 +42,21 @@ describe('init: readExistingMcpJson + mergeServerEntry', () => {
   it('detects an existing spacefolding entry, preserving siblings', () => {
     const parsed = { mcpServers: { spacefolding: { command: 'old' }, other: { command: 'x' } } };
     // (file IO tested elsewhere; here we test merge directly)
-    const merged = mergeServerEntry(parsed, buildServerEntry('npx', '/x/main.js'));
+    const merged = mergeServerEntry(parsed, buildServerEntry('/x/main.js'));
     const servers = merged.mcpServers as Record<string, unknown>;
-    expect(servers.spacefolding).toEqual(buildServerEntry('npx', '/x/main.js'));
+    expect(servers.spacefolding).toEqual(buildServerEntry('/x/main.js'));
     expect(servers.other).toEqual({ command: 'x' }); // sibling preserved
   });
 
   it('merge creates mcpServers when absent, preserving top-level keys', () => {
     const parsed = { description: 'my project' };
-    const merged = mergeServerEntry(parsed, buildServerEntry('npx', '/x/main.js'));
+    const merged = mergeServerEntry(parsed, buildServerEntry('/x/main.js'));
     expect(merged.description).toBe('my project');
     expect((merged.mcpServers as Record<string, unknown>).spacefolding).toBeDefined();
   });
 
   it('merge handles a null parsed (fresh file)', () => {
-    const merged = mergeServerEntry(null, buildServerEntry('npx', '/x/main.js'));
+    const merged = mergeServerEntry(null, buildServerEntry('/x/main.js'));
     expect((merged.mcpServers as Record<string, unknown>).spacefolding).toBeDefined();
   });
 });
@@ -86,29 +78,33 @@ describe('init: runInit writes valid machine-agnostic .mcp.json', () => {
     else process.env.EMBEDDING_PROVIDER = prevProvider;
   });
 
-  it('writes the npx form by default and pre-warms the default model', async () => {
+  it('writes the entry and pre-warms the default model', async () => {
     const result = await runInit({ cwd: dir, prewarmModel: fakePrewarm, silent: true });
 
-    expect(result.mcpJsonForm).toBe('npx');
     expect(result.prewarmed).toBe(true);
     expect(PREWARMED.called).toBe('yes');
     expect(PREWARMED.modelId).toBe('Xenova/bge-small-en-v1.5');
 
     const written = JSON.parse(readFileSync(join(dir, '.mcp.json'), 'utf-8'));
-    expect(written.mcpServers.spacefolding).toEqual(buildServerEntry('npx', '/x'));
-    expect(written.mcpServers.spacefolding.command).toBe('npx');
-    expect(written.mcpServers.spacefolding.args).toEqual(['-y', 'spacefolding', 'serve']);
-    // No MODEL_PATH / DB_PATH keys — machine-agnostic.
-    expect(written.mcpServers.spacefolding.env).toBeUndefined();
+    expect(written.mcpServers.spacefolding).toEqual({
+      type: 'stdio', command: process.execPath, args: [expect.stringMatching(/dist[\\/]main\.js$/), 'serve'],
+    });
   });
 
-  it('--local writes the local dist-path form', async () => {
-    const result = await runInit({ cwd: dir, local: true, prewarmModel: fakePrewarm, silent: true });
-    expect(result.mcpJsonForm).toBe('local');
-    const written = JSON.parse(readFileSync(join(dir, '.mcp.json'), 'utf-8'));
-    expect(written.mcpServers.spacefolding.command).toBe('node');
-    expect(written.mcpServers.spacefolding.args[0]).toMatch(/main\.js$/);
-    expect(written.mcpServers.spacefolding.args[1]).toBe('serve');
+  it('keeps the env settings of an existing entry', async () => {
+    writeFileSync(join(dir, '.mcp.json'), JSON.stringify({ mcpServers: { spacefolding: { command: 'npx', env: { EMBEDDING_PROVIDER: 'none' } } } }));
+    await runInit({ cwd: dir, prewarmModel: fakePrewarm, silent: true });
+    const { spacefolding } = JSON.parse(readFileSync(join(dir, '.mcp.json'), 'utf-8')).mcpServers;
+    expect(spacefolding).toMatchObject({ command: process.execPath, env: { EMBEDDING_PROVIDER: 'none' } });
+  });
+
+  it('stops on a damaged .mcp.json and leaves everything as it was', async () => {
+    const damaged = '{ "mcpServers": { "other": { "command": "x" }, } }';
+    writeFileSync(join(dir, '.mcp.json'), damaged);
+    await expect(runInit({ cwd: dir, prewarmModel: fakePrewarm, silent: true })).rejects.toThrow('is not valid JSON');
+    expect(readFileSync(join(dir, '.mcp.json'), 'utf-8')).toBe(damaged);
+    expect(PREWARMED.called).toBe('no');
+    expect(existsSync(join(dir, 'data'))).toBe(false);
   });
 
   it('is idempotent: re-run updates the spacefolding entry, no duplicate', async () => {
@@ -128,7 +124,7 @@ describe('init: runInit writes valid machine-agnostic .mcp.json', () => {
     const written = JSON.parse(readFileSync(join(dir, '.mcp.json'), 'utf-8'));
     expect(written.description).toBe('pre-existing');
     expect(written.mcpServers.filesystem).toEqual({ command: 'npx' }); // preserved
-    expect(written.mcpServers.spacefolding.command).toBe('npx'); // added
+    expect(written.mcpServers.spacefolding.command).toBe(process.execPath); // added
   });
 
   it.each(['deterministic', 'none'])('skips model pre-warm when EMBEDDING_PROVIDER=%s', async provider => {

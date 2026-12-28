@@ -5,6 +5,16 @@ All notable changes to Spacefolding are documented here. This project adheres to
 
 ## [Unreleased]
 
+### The plugin installs from a checkout (2026-12-27)
+
+- After `npm ci` and `npm run build`, `claude plugin install spacefolding --marketplace
+  /path/to/spacefolding --scope local` installs the plugin in your project, server
+  included. The commands in the old guides did not work.
+- The hooks and `init` run this checkout directly and never start `npx`.
+- `init` writes the full path of the current Node, keeps the `env` settings of an
+  existing entry and stops if `.mcp.json` is not valid JSON. It used to overwrite such a
+  file. The `--local` option is gone because that form is now the only one.
+
 ### Agents get code (2026-12-27)
 
 - `get_context_for_task` and `retrieve_context` now return one Markdown text block:

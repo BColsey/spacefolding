@@ -33,6 +33,20 @@ describe('package release metadata', () => {
     expect(files).not.toContain('benchmarks');
   });
 
+  it('starts the plugin from its checkout and never through npx', () => {
+    const start = '${CLAUDE_PLUGIN_ROOT}/../dist/main.js';
+    const marketplace = JSON.parse(readFileSync('.claude-plugin/marketplace.json', 'utf-8'));
+    const plugin = JSON.parse(readFileSync('plugin/.claude-plugin/plugin.json', 'utf-8'));
+    expect(marketplace.plugins).toMatchObject([{ name: plugin.name, source: './plugin' }]);
+    const server = JSON.parse(readFileSync('plugin/.mcp.json', 'utf-8')).mcpServers.spacefolding;
+    expect(server).toMatchObject({ command: 'node', args: [start, 'serve'] });
+    const hooks = JSON.parse(readFileSync('plugin/hooks/hooks.json', 'utf-8')).hooks as
+      Record<string, Array<{ hooks: Array<{ command: string }> }>>;
+    const commands = Object.values(hooks).flat().flatMap(entry => entry.hooks.map(hook => hook.command));
+    expect(commands).toHaveLength(3);
+    for (const command of commands) expect(command.startsWith(`node "${start}" hook `)).toBe(true);
+  });
+
   it('exposes package smoke scripts', () => {
     const scripts = packageJson().scripts ?? {};
 

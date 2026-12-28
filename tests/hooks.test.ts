@@ -248,7 +248,7 @@ describe('session-start hook', () => {
 
     expect(result.action).toBe('skipped-too-large');
     expect(state.ingestProjectCalls).toHaveLength(0);
-    expect(result.additionalContext).toContain('ingest-project');
+    expect(result.additionalContext).toContain('Call ingest');
   });
 });
 
@@ -392,6 +392,6 @@ describe('pre-compact hook', () => {
     const deps = makeDeps(pipeline, state);
 
     const result = await runPreCompact({ trigger: 'manual' }, deps);
-    expect(result.additionalContext).toContain('ingest-project');
+    expect(result.additionalContext).toContain('Call ingest');
   });
 });

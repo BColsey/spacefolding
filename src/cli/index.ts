@@ -379,10 +379,9 @@ export function buildCLI(): Command {
   program
     .command('init')
     .description('Set up Spacefolding for this project: pre-warm the model + write .mcp.json')
-    .option('--local', 'Write the local dist-path .mcp.json form (instead of the npx/published form)')
-    .action(async (opts) => {
+    .action(async () => {
       const { runInit } = await import('./commands/init.js');
-      await runInit({ local: opts.local === true });
+      await runInit();
     });
 
   program

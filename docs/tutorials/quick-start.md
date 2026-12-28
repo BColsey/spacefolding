@@ -26,6 +26,9 @@ This tutorial gets Spacefolding running, indexes a project, and retrieves contex
 
 ## Option A: Docker
 
+On Linux the container cannot open its database on a fresh clone yet. Use
+[Option B](#option-b-local-nodejs) there.
+
 Clone and start the service:
 
 ```bash

@@ -129,7 +129,32 @@ flowchart LR
 
 ## Quick Start
 
-Use Docker for the fastest isolated setup:
+The package is not on npm yet, so install from a checkout. To use it in Claude Code:
+
+```bash
+git clone https://github.com/BColsey/spacefolding.git
+cd spacefolding
+npm ci
+npm run build
+```
+
+Then, inside the project you want to search:
+
+```bash
+claude plugin install spacefolding --marketplace /path/to/spacefolding --scope local
+```
+
+The [integration guide](docs/integration-guide.md) covers the server without the plugin.
+To try the command line in the checkout:
+
+```bash
+node dist/main.js ingest-project .
+node dist/main.js retrieve --query "how does routing work"
+node dist/main.js retrieve --query "fix auth timeout" --format pack
+```
+
+Or use Docker. On Linux it cannot open its database on a fresh clone yet, so use the
+steps above there:
 
 ```bash
 git clone https://github.com/BColsey/spacefolding.git
@@ -144,17 +169,6 @@ Verify the container:
 
 ```bash
 docker compose exec spacefolding node dist/main.js health
-```
-
-Or run locally:
-
-```bash
-npm install
-npm run build
-node dist/main.js download-model
-node dist/main.js ingest-project .
-node dist/main.js retrieve --query "how does routing work" --mode focused
-node dist/main.js retrieve --query "fix auth timeout" --format pack
 ```
 
 Use Node.js 22.17.0 to match the full test suite. The CLI and MCP server

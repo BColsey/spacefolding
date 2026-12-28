@@ -11,55 +11,51 @@ doc_type: howto
 
 Use this guide to connect Claude Code to Spacefolding through the Model Context Protocol.
 
-## Prerequisites
+## Install from a checkout (recommended)
 
-- Spacefolding is installed (`npm install -g spacefolding`, or built from source with `npm run build`). Requires **Node.js >=20.19.0** (the runtime floor).
-- Claude Code can run `node` or `docker` from the configured environment.
-
-## Local Node.js Setup (recommended)
-
-Run `spacefolding init` from your project root. It pre-warms the embedding
-model into a **shared global cache** (downloaded once per machine, reused across
-all projects) and writes a machine-agnostic per-project `.mcp.json`:
+The package is not on npm yet. You need Node.js 20.19 or later, with 22.17 recommended.
 
 ```bash
-spacefolding init
+git clone https://github.com/BColsey/spacefolding.git
+cd spacefolding
+npm ci
+npm run build
 ```
 
-This writes `.mcp.json` in the current directory:
+Then, inside the project you want to search:
 
-```json
-{
-  "mcpServers": {
-    "spacefolding": {
-      "type": "stdio",
-      "command": "npx",
-      "args": ["-y", "spacefolding", "serve"]
-    }
-  }
-}
+```bash
+claude plugin install spacefolding --marketplace /path/to/spacefolding --scope local
 ```
 
-Claude Code auto-loads `.mcp.json` on session start. No separate model-download
-step is required — the model is pre-warmed by `init`, and embed will retry
-lazily on first use if the pre-warm was skipped or failed. The `npx -y` form
-requires the package on the configured registry; for from-source / pre-publish
-use, pass `--local` (see [Manual configuration](#manual-configuration-advanced)
-and the `--local` note below) to write a local dist-path form instead.
+Start Claude Code in that project. The plugin starts the server, indexes the project at
+session start and updates the index when Claude edits a file. See the
+[plugin README](../plugin/README.md) for what each part does and how to remove it.
 
-Notes:
+Keep the checkout where it is, and use the Node major version that ran `npm ci`. The
+SQLite module is built for one major version.
 
-- `MODEL_PATH` defaults to `${XDG_CACHE_HOME:-$HOME/.cache}/spacefolding/models`
-  (shared globally). You do **not** need to set it in `.mcp.json`.
-- `DB_PATH` defaults to `./data/spacefolding.db` (per-project). Each project gets
-  its own database, so there is no global DB contention.
-- For pre-publish / from-source use, pass `--local` to write a local dist-path
-  form (`node /abs/path/dist/main.js serve`) instead of the `npx` form.
+## Connect only the MCP server
+
+To use the tools without the hooks, run this inside your project instead:
+
+```bash
+node /path/to/spacefolding/dist/main.js init
+```
+
+It downloads the embedding model into a cache that all projects share, and adds an entry
+to `.mcp.json` with the full paths of your Node and of the checkout. Those paths fit this
+machine only, so keep the file out of Git. Running it again keeps your `env` settings. It
+stops without changing anything if `.mcp.json` is not valid JSON.
+
+- `DB_PATH` defaults to `./data/spacefolding.db`, so each project has its own index.
+- `MODEL_PATH` defaults to `${XDG_CACHE_HOME:-$HOME/.cache}/spacefolding/models`.
+- Set `EMBEDDING_PROVIDER` to `none` in the entry's `env` to work without a model.
 
 ### Manual configuration (advanced)
 
-You can also add Spacefolding without `init`, via `claude mcp add` (user-scoped)
-or by hand-editing `.mcp.json` (project-scoped):
+You can also add Spacefolding without `init`, via `claude mcp add` or by
+hand-editing `.mcp.json`:
 
 ```bash
 claude mcp add spacefolding -- node /path/to/spacefolding/dist/main.js serve

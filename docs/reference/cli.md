@@ -47,11 +47,10 @@ After package installation, the binary name is `spacefolding`.
 ## init
 
 ```bash
-node dist/main.js init
-node dist/main.js init --local
+node /path/to/spacefolding/dist/main.js init
 ```
 
-Pre-warms the embedding model and writes a `.mcp.json`. Use `--local` to write the local `dist/main.js` path instead of the npx/published form.
+Run it inside your project. It pre-warms the embedding model and adds a `spacefolding` entry to `.mcp.json` with the full paths of the current Node and of this checkout. It keeps the entry's `env` settings and stops if the file is not valid JSON.
 
 ## serve
 
