@@ -146,7 +146,14 @@ bracket or a final unpaired backslash makes that rule ineffective. Leading
 spaces and escaped trailing spaces are literal. A nested rule cannot
 re-include an excluded parent. The scanner reads rules once per directory
 per walk. See Git's [pattern format](https://git-scm.com/docs/gitignore#_pattern_format).
-Git's global excludes and `.git/info/exclude` are not consulted.
+The rules come from the Git root, so they also apply when you index a subfolder. An
+ignored folder is indexed only if you name it, and then only its own rules count.
+`.git/info/exclude` applies too, except in a linked worktree. Git's global excludes do
+not.
+
+`ingest`, `ingest-project`, `watch`, the hooks and the MCP tools all follow these rules.
+They also leave out `.env` files, private keys and credential files such as `.npmrc`,
+even if Git tracks them. Templates such as `.env.example` stay.
 
 If the scanner cannot read a regular `.gitignore`, it skips that directory
 and its descendants. Other directories can still update. The scan reports

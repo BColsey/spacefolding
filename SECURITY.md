@@ -34,6 +34,7 @@ Spacefolding is designed to run **locally** and does not require cloud services 
 
 - **Local model downloads**: When using local embedding models, files are downloaded from HuggingFace. Verify model integrity and source trust.
 - **SQLite database**: The local database contains the text of every ingested file and the task text of scoring calls. One from an earlier build can also hold saved notes. Protect the `./data` directory accordingly.
+- **Secrets indexed by an earlier build**: `ingest <folder>` used to store ignored files such as `.env`. If you ran it on a folder with secrets, delete the database file, rotate the keys and index again. Removing entries does not erase their text from the file.
 - **MCP server**: When exposed via SSE transport, the MCP server is unauthenticated. Only expose it on trusted networks.
 - **File ingestion**: The CLI reads arbitrary files from the host filesystem. Restrict ingest paths to intended directories.
 

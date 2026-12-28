@@ -7,7 +7,7 @@ import { ContextScorer } from '../core/scorer.js';
 import { ContextRouter, DEFAULT_ROUTING_CONFIG } from '../core/router.js';
 import { ContextIngester } from '../core/ingester.js';
 import {
-  hasLiteralBackslash, owningProjectRoot, projectRootFor, readTextFileForIngest, storagePathFor,
+  hasLiteralBackslash, isPrivateFile, owningProjectRoot, projectRootFor, readTextFileForIngest, storagePathFor,
 } from '../core/watch-paths.js';
 import { estimateTokens } from '../providers/token-estimator.js';
 import { DeterministicEmbeddingProvider } from '../providers/deterministic-embedding.js';
@@ -420,7 +420,15 @@ export function buildCLI(): Command {
             console.log(chalk.yellow(`Skipped ambiguous file name ${inputPath}`));
             return;
           }
+          if (isPrivateFile(path)) {
+            console.log(chalk.yellow(`Skipped private file ${inputPath}`));
+            return;
+          }
           const content = readTextFileForIngest(inputPath);
+          if (content?.includes('\0')) {
+            console.log(chalk.yellow(`Skipped ${inputPath}, which is not a text file`));
+            return;
+          }
           if (content === null) throw new Error(`Cannot safely read ${inputPath}. Check the path and its permissions.`);
           const result = await pipeline.reingestFile(storagePathFor(path, root), content, opts.type, undefined, root);
           console.log(chalk.green('✓'), result.chunks[0]?.slice(0, 8), inputPath, `(${result.totalChunks} chunks)`);

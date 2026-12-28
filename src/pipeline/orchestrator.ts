@@ -417,15 +417,22 @@ export class PipelineOrchestrator {
     const maxChunks = parseChunkLimit(process.env.MAX_CHUNKS);
     dirPath = projectRootFor(dirPath);
     if (hasLiteralBackslash(relative(projectRoot, dirPath))) return { files: 0, chunks: [], skipped: 1 };
-    const walk = walkDir(dirPath);
-    const files = walk.files;
+    let skipped = 0;
+    const walk = walkDir(dirPath, createScanIgnore(dirPath, () => { skipped++; }, false));
+    skipped += walk.skipped;
     const chunks: string[] = [];
-    let skipped = walk.skipped;
+    let files = walk.files.length;
 
-    for (const filePath of files) {
+    for (const filePath of walk.files) {
       const content = readTextFileForIngest(filePath);
       if (content === null) {
         skipped++;
+        continue;
+      }
+      // Not text, such as a PDF or the open index's own -wal file.
+      if (content.includes('\0')) {
+        skipped++;
+        files--;
         continue;
       }
 
@@ -434,7 +441,7 @@ export class PipelineOrchestrator {
       this.storage.evictUnlinkedChunks(maxChunks, result.chunks[0]);
     }
 
-    return { files: files.length, chunks, skipped };
+    return { files, chunks, skipped };
   }
 
   private async syncInstructions(
@@ -1003,15 +1010,14 @@ function defaultEmbeddingModelForProvider(provider?: EmbeddingProvider): string 
 const BINARY_EXTENSIONS = new Set(['.png', '.jpg', '.jpeg', '.gif', '.ico', '.woff', '.woff2', '.ttf', '.eot', '.svg', '.webp', '.mp3', '.mp4', '.zip', '.gz', '.tar', '.db']);
 
 
-function walkDir(dir: string, isRoot = true): WalkResult {
-  const results: string[] = [];
+function walkDir(dir: string, ignored: (path: string) => boolean, isRoot = true, results: string[] = []): WalkResult {
   let skipped = 0;
   let entries: string[];
   try {
     entries = readdirSync(dir);
   } catch (error) {
     if (isRoot) throw error;
-    return { files: [], skipped: 1 };
+    return { files: results, skipped: 1 };
   }
 
   for (const entry of entries) {
@@ -1024,11 +1030,10 @@ function walkDir(dir: string, isRoot = true): WalkResult {
       skipped++;
       continue;
     }
+    if (ignored(fullPath)) continue;
     if (stat.isDirectory()) {
       if (entry !== 'node_modules' && entry !== '.git' && entry !== 'dist' && entry !== '.next' && entry !== '.cache') {
-        const childWalk = walkDir(fullPath, false);
-        results.push(...childWalk.files);
-        skipped += childWalk.skipped;
+        skipped += walkDir(fullPath, ignored, false, results).skipped;
       }
     } else if (stat.isFile()) {
       const ext = extname(entry);
@@ -1045,16 +1050,16 @@ export function walkProjectFiles(
   options: Required<ProjectIngestOptions>,
   rootDir: string = dir,
   isRoot = true,
-  ignored = createProjectIgnore(rootDir)
+  ignored = createProjectIgnore(rootDir),
+  results: string[] = []
 ): WalkResult {
-  const results: string[] = [];
   let skipped = 0;
   let entries: string[];
   try {
     entries = readdirSync(dir);
   } catch (error) {
     if (isRoot) throw error;
-    return { files: [], skipped: 1 };
+    return { files: results, skipped: 1 };
   }
 
   for (const entry of entries) {
@@ -1071,9 +1076,7 @@ export function walkProjectFiles(
     if (stat.isDirectory()) {
       if (!options.includeBenchmarks && entry === 'benchmarks') continue;
       if (!options.includeTests && isTestPath(entry)) continue;
-      const childWalk = walkProjectFiles(fullPath, options, rootDir, false, ignored);
-      results.push(...childWalk.files);
-      skipped += childWalk.skipped;
+      skipped += walkProjectFiles(fullPath, options, rootDir, false, ignored, results).skipped;
       continue;
     }
 

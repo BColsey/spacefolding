@@ -343,7 +343,7 @@ export const CANONICAL_TOOL_DEFINITIONS = [
         mode: {
           type: 'string',
           enum: VALID_INGEST_MODES,
-          description: 'Ingest mode (default: auto). project: source, docs, config and agent instructions. directory: all files except common image, font, media and archive types, outside node_modules, .git, dist, .next and .cache.',
+          description: 'Ingest mode (default: auto). project: source, docs, config and agent instructions. directory: every text file that Git does not ignore, outside node_modules, .git, dist, .next and .cache.',
         },
         path: {
           type: 'string',

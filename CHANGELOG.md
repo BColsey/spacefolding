@@ -5,6 +5,18 @@ All notable changes to Spacefolding are documented here. This project adheres to
 
 ## [Unreleased]
 
+### Ignored and private files stay out (2026-12-27)
+
+- `ingest <folder>` and the MCP tool's directory mode now follow `.gitignore`. They
+  used to store ignored files, including `.env`. If you ran either on a folder with
+  secrets, delete the database file, rotate the keys and index again.
+- Every command reads the rules from the Git root, so they also apply in a subfolder.
+  A folder you name is indexed even if Git ignores it.
+- `.env` files, private keys and credential files are never indexed, tracked or not.
+  Templates such as `.env.example` are.
+- Files that are not text, such as PDFs, are skipped. A folder with 130,000 files no
+  longer stops the scan with an error.
+
 ### Large projects and no-model mode (2026-12-27)
 
 - `MAX_CHUNKS` now defaults to 100,000 instead of 10,000. The old limit dropped 5,186

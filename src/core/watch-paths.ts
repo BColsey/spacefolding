@@ -1,7 +1,7 @@
 import {
-  closeSync, constants, fstatSync, lstatSync, openSync, readFileSync, realpathSync, type BigIntStats,
+  closeSync, constants, existsSync, fstatSync, lstatSync, openSync, readFileSync, realpathSync, type BigIntStats,
 } from 'node:fs';
-import { isAbsolute, join, relative, resolve, sep } from 'node:path';
+import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { normalizeContextPath } from './ingester.js';
 
 export const DEFAULT_IGNORES = [
@@ -12,6 +12,15 @@ export const BINARY_EXTENSIONS = [
   '.png', '.jpg', '.jpeg', '.gif', '.ico', '.woff', '.woff2', '.ttf', '.eot',
   '.svg', '.webp', '.mp3', '.mp4', '.zip', '.gz', '.tar', '.db',
 ];
+
+// Dotenv files, credentials and private keys, whether or not Git ignores them.
+const PRIVATE_NAME = /^(\.env(rc|\..+)?|\.npmrc|\.netrc|\.pypirc|\.git-credentials|id_(rsa|dsa|ecdsa|ed25519)|.+\.(pem|key|p12|pfx|jks))$/i;
+
+/** Never index these. Templates such as .env.example hold no secrets and stay. */
+export function isPrivateFile(path: string): boolean {
+  const name = basename(path);
+  return PRIVATE_NAME.test(name) && !/\.(example|sample|template|dist)$/i.test(name);
+}
 
 export function projectRootFor(root: string): string {
   try { return realpathSync(root); } catch { return resolve(root); }
@@ -40,14 +49,17 @@ export function readTextFileForIngest(path: string): string | null {
 
 // Missing and non-regular ignore files supply no rules. A failed read of an
 // actual ignore file leaves selection unknown for the entire subtree.
-function ignoreLines(root: string): string[] | null {
-  const path = join(root, '.gitignore');
+function ignoreLines(root: string, name = '.gitignore'): string[] | null {
+  const path = join(root, name);
   try {
     const before = lstatSync(path, { bigint: true, throwIfNoEntry: false });
     if (!before?.isFile()) return [];
     const text = readVerifiedFile(path, before);
     return text === null ? null : text.replace(/^\uFEFF/, '').split(/\r?\n/);
-  } catch { return null; }
+  } catch (error) {
+    // In a linked worktree .git is a file, so nothing can exist below it.
+    return (error as NodeJS.ErrnoException).code === 'ENOTDIR' ? [] : null;
+  }
 }
 
 // Preserve the trimmed list used by callers of this helper. Project walks
@@ -171,7 +183,7 @@ function applyRules(path: string, rules: IgnoreRule[], isDirectory: boolean, ign
 
 /** @internal Match normalized keys without resolving them against the process working directory. */
 export function matchesDefaultIgnore(path: string): boolean {
-  if (path.split('/').some(part => DEFAULT_IGNORES.includes(part))) return true;
+  if (path.split('/').some(part => DEFAULT_IGNORES.includes(part)) || isPrivateFile(path)) return true;
   const lower = path.toLowerCase();
   return BINARY_EXTENSIONS.some(ext => lower.endsWith(ext));
 }
@@ -209,9 +221,27 @@ export function createProjectIgnore(root: string): (path: string) => boolean {
   return createScanIgnore(root, () => {});
 }
 
-/** @internal Signal each unavailable ignore file once so an incomplete scan cannot delete entries. */
-export function createScanIgnore(root: string, onUnreadable: () => void): (path: string) => boolean {
+function enclosingRepository(root: string): string {
+  for (let dir = root; ; dir = dirname(dir)) {
+    if (existsSync(join(dir, '.git'))) return dir;
+    if (dir === dirname(dir)) return root;
+  }
+}
+
+/** @internal Signal each unavailable ignore file once so an incomplete scan cannot delete entries.
+ * Without `defaults`, only Git's rules and private files count, not names such as build or data. */
+export function createScanIgnore(root: string, onUnreadable: () => void, defaults = true): (path: string) => boolean {
   root = resolve(root);
+  const repository = enclosingRepository(root);
+  let unknown = false;
+  // Rules above the chosen folder apply below it, as in Git. If they ignore the
+  // folder itself, the caller still chose it, so only its own rules count.
+  const chosen = repository !== root && scanRules(repository, repository, () => { unknown = true; }, false)(root) && !unknown;
+  return scanRules(chosen ? root : repository, root, onUnreadable, defaults);
+}
+
+function scanRules(top: string, root: string, onUnreadable: () => void, defaults: boolean): (path: string) => boolean {
+  const rootDepth = relative(top, root).split(sep).filter(Boolean).length;
   const cache = new Map<string, IgnoreRule[] | null>();
   const includedDirectories = new Set<string>();
   return (filePath: string) => {
@@ -219,15 +249,17 @@ export function createScanIgnore(root: string, onUnreadable: () => void): (path:
     const rel = relative(root, path);
     if (rel === '') return false;
     if (outsideRoot(rel) || hasLiteralBackslash(rel)) return true;
-    const parts = rel.split(sep);
-    let dir = root;
+    const parts = relative(top, path).split(sep);
+    let dir = top;
     const ancestors: Array<{ depth: number; rules: IgnoreRule[] }> = [];
     for (let i = 0; i < parts.length; i++) {
-      if (matchesDefaultIgnore(parts[i])) return true;
+      if (i >= rootDepth && (defaults ? matchesDefaultIgnore(parts[i]) : isPrivateFile(parts[i]))) return true;
       let rules = cache.get(dir);
       if (rules === undefined) {
         const lines = ignoreLines(dir);
-        rules = lines === null ? null : compileRules(lines.map(projectPattern));
+        // .gitignore outranks the repository's private exclude file.
+        const excluded = dir === top ? ignoreLines(dir, join('.git', 'info', 'exclude')) : [];
+        rules = lines === null || excluded === null ? null : compileRules([...excluded, ...lines].map(projectPattern));
         cache.set(dir, rules);
         if (rules === null) onUnreadable();
       }
@@ -235,6 +267,7 @@ export function createScanIgnore(root: string, onUnreadable: () => void): (path:
       if (rules.length) ancestors.push({ depth: i, rules });
       // Recheck the filesystem even for familiar names. A directory may have become a symlink.
       const current = join(dir, parts[i]);
+      if (i < rootDepth) { dir = current; continue; }
       let directory = i < parts.length - 1;
       try {
         const stat = lstatSync(current);
