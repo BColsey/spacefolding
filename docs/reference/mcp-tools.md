@@ -164,7 +164,7 @@ Indexes files. `mode` selects the behavior:
 
 - `auto` (the default): index `path` as a project (via project-marker detection) or a plain directory.
 - `project`: index a project tree — source plus README/docs, env examples, config, and agent instruction files.
-- `directory`: bulk-index a directory tree (skips `node_modules`, `.git`, `dist`, `.next`, `.cache`, files that are not text, and [whatever Git ignores](../configuration.md#index-ownership-and-rebuilding)).
+- `directory`: bulk-index a directory tree (skips `node_modules`, `.git`, `dist`, `.next`, `.cache`, files with NUL bytes, and [whatever Git ignores](../configuration.md#index-ownership-and-rebuilding)).
 
 The path must be inside the server's working directory or a folder in `SF_INGEST_ROOTS`.
 Other paths are refused, and so is a call that sends text to store.

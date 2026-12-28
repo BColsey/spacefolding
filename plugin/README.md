@@ -37,8 +37,9 @@ claude plugin install spacefolding --marketplace /path/to/spacefolding --scope l
   built for one. After changing Node, run `npm ci` again.
 - The first index downloads an embedding model of about 130 MB. Start Claude Code with
   `EMBEDDING_PROVIDER=none` to work without a model.
-- To remove it: `claude plugin uninstall spacefolding --scope local`, then delete
-  `data/spacefolding.db` in your project.
+- To remove it: `claude plugin uninstall spacefolding --scope local` and
+  `claude plugin marketplace remove spacefolding`, then delete `data/spacefolding.db`
+  in your project.
 
 ## Security model — `SF_INGEST_ROOTS`
 

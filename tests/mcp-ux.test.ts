@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 import { CallToolResultSchema } from '@modelcontextprotocol/sdk/types.js';
+import { formatBriefReply } from '../src/core/context-pack.js';
 import { createMCPServer, TOOL_DEFINITIONS, validateArgs } from '../src/mcp/server.js';
 import { SQLiteRepository } from '../src/storage/repository.js';
 import { PipelineOrchestrator } from '../src/pipeline/orchestrator.js';
@@ -574,6 +575,28 @@ describe('retrieval replies', () => {
       const longer = await callTool(pipeline, 'get_context_for_task', { task: 'how is a ledger entry posted', maxTokens: 6_000 });
       expect(longer.text.length).toBeGreaterThan(8_000);
     } finally { pipeline.close(); rmSync(dbPath, { force: true }); }
+  });
+
+  it('shows part of a long document, never a placeholder', async () => {
+    const { pipeline, dbPath } = createEmptyPipeline();
+    try {
+      const lines = Array.from({ length: 160 }, (_, i) => `Paragraph ${i} of the manual describes unrelated furniture.`);
+      lines[120] = 'To install the plugin, run the marketplace command.';
+      await pipeline.ingest('file', lines.join('\n'), 'reference', 'docs/manual.md', 'markdown');
+      const { text } = await callTool(pipeline, 'get_context_for_task', { task: 'install the plugin' });
+      expect(text).toContain('To install the plugin, run the marketplace command.');
+      expect(text).not.toContain('From 1 chunks');
+    } finally { pipeline.close(); rmSync(dbPath, { force: true }); }
+  });
+
+  it('keeps code in the reply when paths are long, and says so when none fits', () => {
+    const chunk = (path: string, text: string) => ({ id: path, source: 'file', type: 'code' as const, path, text, timestamp: 0, tokensEstimate: 0, childrenIds: [], metadata: {} });
+    const paths = Array.from({ length: 10 }, (_, i) => `${'nested/'.repeat(28)}file${i}.ts`);
+    const reply = formatBriefReply(paths, paths.map(path => chunk(path, 'x'.repeat(5_990))));
+    expect(reply.length).toBeLessThanOrEqual(8_000);
+    expect(reply).toContain('x'.repeat(5_990));
+    expect(reply).toContain(`1. ${paths[0]}`);
+    expect(formatBriefReply(['bundle.js'], [])).toContain('No part of them fits a short reply');
   });
 
   it('says so when nothing matches', async () => {

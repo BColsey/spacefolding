@@ -11,8 +11,8 @@ All notable changes to Spacefolding are documented here. This project adheres to
   /path/to/spacefolding --scope local` installs the plugin in your project, server
   included. The commands in the old guides did not work.
 - The hooks and `init` run this checkout directly and never start `npx`.
-- `init` writes the full path of the current Node, keeps the `env` settings of an
-  existing entry and stops if `.mcp.json` is not valid JSON. It used to overwrite such a
+- `init` writes the full path of the current Node, keeps the other settings of
+  an existing entry and stops if `.mcp.json` is damaged. It used to overwrite such a
   file. The `--local` option is gone because that form is now the only one.
 
 ### Agents get code (2026-12-27)
@@ -27,6 +27,8 @@ All notable changes to Spacefolding are documented here. This project adheres to
   `maxTokens` for a full pack.
 - `retrieve_context` returns JSON only with `format: "json"`. Its `explain` and `score`
   options are gone. On 1,830 chunks `explain` returned about 171,000 tokens.
+- A long document that does not fit is now shown as an excerpt. Every pack used to show
+  a placeholder that named the file instead.
 - The server tells the agent what is indexed, when to use it and when plain text search
   is better.
 
@@ -37,9 +39,10 @@ All notable changes to Spacefolding are documented here. This project adheres to
   secrets, delete the database file, rotate the keys and index again.
 - Every command reads the rules from the Git root, so they also apply in a subfolder.
   A folder you name is indexed even if Git ignores it.
-- `.env` files, private keys and credential files are never indexed, tracked or not.
-  Templates such as `.env.example` are.
-- Files that are not text, such as PDFs, are skipped. A folder with 130,000 files no
+- `.env` files, private keys and files with common credential names, such as `.npmrc`
+  and `id_ed25519`, are left out, tracked or not. Templates such as `.env.example` stay.
+- A file that matches an ignore rule is left out even if Git tracks it.
+- Files with NUL bytes, such as most PDFs and binaries, are skipped. A folder with 130,000 files no
   longer stops the scan with an error.
 
 ### Large projects and no-model mode (2026-12-27)

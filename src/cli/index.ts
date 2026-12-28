@@ -7,7 +7,7 @@ import { ContextScorer } from '../core/scorer.js';
 import { ContextRouter, DEFAULT_ROUTING_CONFIG } from '../core/router.js';
 import { ContextIngester } from '../core/ingester.js';
 import {
-  hasLiteralBackslash, isPrivateFile, owningProjectRoot, projectRootFor, readTextFileForIngest, storagePathFor,
+  enclosingRepository, hasLiteralBackslash, isPrivateFile, owningProjectRoot, projectRootFor, readTextFileForIngest, storagePathFor,
 } from '../core/watch-paths.js';
 import { estimateTokens } from '../providers/token-estimator.js';
 import { DeterministicEmbeddingProvider } from '../providers/deterministic-embedding.js';
@@ -290,6 +290,15 @@ function assertIngestAllowed(inputPath: string, cmd: Command): void {
   }
 }
 
+/** A green zero looks like success, so say why a folder may have nothing to index. */
+function warnIfNothingIndexed(files: number, inputPath: string): void {
+  if (files > 0) return;
+  const root = projectRootFor(inputPath);
+  const repository = enclosingRepository(root);
+  console.log(chalk.yellow('Nothing was indexed. Project mode reads TypeScript, JavaScript, Python, Rust, Go and Java, plus docs and config.'
+    + (repository === root ? '' : ` The ignore rules of ${repository} also apply here.`)));
+}
+
 function registerShutdown(pipeline: PipelineOrchestrator, webServer?: HttpServer): void {
   let closed = false;
   const shutdown = (signal: string) => {
@@ -409,6 +418,7 @@ export function buildCLI(): Command {
               `Ingested ${result.files} files (${result.chunks.length} chunks total, ${result.skipped} skipped)`
             )
           );
+          warnIfNothingIndexed(result.files, inputPath);
         } else {
           if (!stat.isFile()) {
             console.log(chalk.yellow(`Skipped non-regular file ${inputPath}`));
@@ -461,6 +471,7 @@ export function buildCLI(): Command {
             `${result.codeFiles} code files, ${result.projectContextFiles} project context files, ${result.chunks.length} chunks, ${result.skipped} skipped`
           )
         );
+        warnIfNothingIndexed(result.files, inputPath);
       } finally {
         pipeline.close();
       }

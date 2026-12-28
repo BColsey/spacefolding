@@ -26,6 +26,10 @@ export interface InitResult {
   modelId: string;
 }
 
+function isObject(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
 /** Resolve the absolute path to dist/main.js. */
 export function resolveLocalDistMain(cwd: string): string {
   // When running from compiled dist, this module sits at
@@ -55,6 +59,9 @@ export function readExistingMcpJson(mcpJsonPath: string): { parsed: Record<strin
   } catch (error) {
     throw new Error(`${mcpJsonPath} is not valid JSON (${stringifyErr(error)}). Fix or move it, then run init again. Nothing was changed.`);
   }
+  if (!isObject(parsed) || !isObject(parsed.mcpServers ?? {}) || !isObject((parsed.mcpServers as Record<string, unknown>)?.spacefolding ?? {})) {
+    throw new Error(`${mcpJsonPath} does not have the shape of an MCP configuration. Fix or move it, then run init again. Nothing was changed.`);
+  }
   const servers = (parsed.mcpServers ?? {}) as Record<string, unknown>;
   return { parsed, hasSpacefolding: Object.prototype.hasOwnProperty.call(servers, 'spacefolding') };
 }
@@ -62,8 +69,8 @@ export function readExistingMcpJson(mcpJsonPath: string): { parsed: Record<strin
 /**
  * Merge the spacefolding server entry into the parsed .mcp.json object.
  * - If no mcpServers key: create it.
- * - If spacefolding already present: replace its command and keep its `env`
- *   settings, leaving siblings untouched. Other top-level keys
+ * - If spacefolding already present: replace its command and keep its other
+ *   settings, such as `env`, leaving siblings untouched. Other top-level keys
  *   (e.g. `description`) are preserved.
  */
 export function mergeServerEntry(
@@ -74,8 +81,7 @@ export function mergeServerEntry(
   const servers = (base.mcpServers && typeof base.mcpServers === 'object')
     ? { ...(base.mcpServers as Record<string, unknown>) }
     : {};
-  const env = (servers.spacefolding as { env?: unknown } | undefined)?.env;
-  servers.spacefolding = env === undefined ? entry : { ...entry, env };
+  servers.spacefolding = { ...(servers.spacefolding as Record<string, unknown> | undefined), ...entry };
   base.mcpServers = servers;
   return base;
 }
@@ -129,9 +135,9 @@ export async function runInit(options: InitOptions = {}): Promise<InitResult> {
   // 4. Next steps.
   log(chalk.blue('\nNext steps:'));
   log(chalk.gray('  • Claude Code auto-loads .mcp.json on session start (project-scoped).'));
-  log(chalk.gray('    Alternatively: claude mcp add spacefolding -- ' + process.execPath + ' ' + localDistMain + ' serve'));
+  log(chalk.gray('    Alternatively: claude mcp add spacefolding -- ' + `"${process.execPath}" "${localDistMain}" serve`));
   log(chalk.gray('  • The model is cached globally — other projects reuse it (no re-download).'));
-  log(chalk.gray(`  • Index this project: node ${localDistMain} ingest-project .`));
+  log(chalk.gray(`  • Index this project: node "${localDistMain}" ingest-project .`));
 
   return {
     mcpJsonPath,

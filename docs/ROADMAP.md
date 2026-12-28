@@ -113,7 +113,7 @@ Done on 27 December 2026. The [changelog](../CHANGELOG.md) describes each change
 | VS Code at `4b509f7` with the default settings | All 8,006 selected files stayed |
 
 On 320 real change requests, half from Django and half from Kubernetes, the default reply
-listed a file that was changed on 245 and showed code from one on 186. These replies used
+listed a file that was changed on 245 and showed code from one on 185. These replies used
 no embedding model. The commits were already in the indexed code, so read this as a
 check of the layout and not as a benchmark.
 

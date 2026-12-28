@@ -91,17 +91,21 @@ describe('init: runInit writes valid machine-agnostic .mcp.json', () => {
     });
   });
 
-  it('keeps the env settings of an existing entry', async () => {
-    writeFileSync(join(dir, '.mcp.json'), JSON.stringify({ mcpServers: { spacefolding: { command: 'npx', env: { EMBEDDING_PROVIDER: 'none' } } } }));
+  it('keeps the other settings of an existing entry', async () => {
+    writeFileSync(join(dir, '.mcp.json'), JSON.stringify({ mcpServers: { spacefolding: { command: 'npx', timeout: 60000, env: { EMBEDDING_PROVIDER: 'none' } } } }));
     await runInit({ cwd: dir, prewarmModel: fakePrewarm, silent: true });
     const { spacefolding } = JSON.parse(readFileSync(join(dir, '.mcp.json'), 'utf-8')).mcpServers;
-    expect(spacefolding).toMatchObject({ command: process.execPath, env: { EMBEDDING_PROVIDER: 'none' } });
+    expect(spacefolding).toMatchObject({ command: process.execPath, timeout: 60000, env: { EMBEDDING_PROVIDER: 'none' } });
   });
 
-  it('stops on a damaged .mcp.json and leaves everything as it was', async () => {
-    const damaged = '{ "mcpServers": { "other": { "command": "x" }, } }';
+  it.each([
+    ['{ "mcpServers": { "other": { "command": "x" }, } }', 'is not valid JSON'],
+    ['[{"keep":"me"}]', 'does not have the shape'],
+    ['null', 'does not have the shape'],
+    ['{"mcpServers":"text"}', 'does not have the shape'],
+  ])('stops on a damaged .mcp.json and leaves everything as it was: %s', async (damaged, message) => {
     writeFileSync(join(dir, '.mcp.json'), damaged);
-    await expect(runInit({ cwd: dir, prewarmModel: fakePrewarm, silent: true })).rejects.toThrow('is not valid JSON');
+    await expect(runInit({ cwd: dir, prewarmModel: fakePrewarm, silent: true })).rejects.toThrow(message);
     expect(readFileSync(join(dir, '.mcp.json'), 'utf-8')).toBe(damaged);
     expect(PREWARMED.called).toBe('no');
     expect(existsSync(join(dir, 'data'))).toBe(false);

@@ -14,12 +14,12 @@ export const BINARY_EXTENSIONS = [
 ];
 
 // Dotenv files, credentials and private keys, whether or not Git ignores them.
-const PRIVATE_NAME = /^(\.env(rc|\..+)?|\.npmrc|\.netrc|\.pypirc|\.git-credentials|id_(rsa|dsa|ecdsa|ed25519)|.+\.(pem|key|p12|pfx|jks))$/i;
+const PRIVATE_NAME = /^(\.env(rc|[.~].*)?|.+\.env|\.npmrc|\.netrc|\.pypirc|\.git-credentials|credentials|client_secret.*\.json|id_(rsa|dsa|ecdsa|ed25519)(_sk)?(\..+)?|.+\.(pem|key|ppk|p12|pfx|jks))$/i;
 
 /** Never index these. Templates such as .env.example hold no secrets and stay. */
 export function isPrivateFile(path: string): boolean {
   const name = basename(path);
-  return PRIVATE_NAME.test(name) && !/\.(example|sample|template|dist)$/i.test(name);
+  return PRIVATE_NAME.test(name) && !/(^|\.)(example|sample|template|dist)(\.env)?$/i.test(name);
 }
 
 export function projectRootFor(root: string): string {
@@ -221,7 +221,8 @@ export function createProjectIgnore(root: string): (path: string) => boolean {
   return createScanIgnore(root, () => {});
 }
 
-function enclosingRepository(root: string): string {
+/** The nearest folder at or above `root` that Git treats as a repository, or `root` itself. */
+export function enclosingRepository(root: string): string {
   for (let dir = root; ; dir = dirname(dir)) {
     if (existsSync(join(dir, '.git'))) return dir;
     if (dir === dirname(dir)) return root;
@@ -244,6 +245,7 @@ function scanRules(top: string, root: string, onUnreadable: () => void, defaults
   const rootDepth = relative(top, root).split(sep).filter(Boolean).length;
   const cache = new Map<string, IgnoreRule[] | null>();
   const includedDirectories = new Set<string>();
+  const nested = new Map<string, boolean>();
   return (filePath: string) => {
     const path = resolve(filePath);
     const rel = relative(root, path);
@@ -253,12 +255,16 @@ function scanRules(top: string, root: string, onUnreadable: () => void, defaults
     let dir = top;
     const ancestors: Array<{ depth: number; rules: IgnoreRule[] }> = [];
     for (let i = 0; i < parts.length; i++) {
+      // A nested repository or submodule has its own rules. The outer ones end here.
+      const repository = nested.get(dir) ?? existsSync(join(dir, '.git'));
+      nested.set(dir, repository);
+      if (repository) ancestors.length = 0;
       if (i >= rootDepth && (defaults ? matchesDefaultIgnore(parts[i]) : isPrivateFile(parts[i]))) return true;
       let rules = cache.get(dir);
       if (rules === undefined) {
         const lines = ignoreLines(dir);
         // .gitignore outranks the repository's private exclude file.
-        const excluded = dir === top ? ignoreLines(dir, join('.git', 'info', 'exclude')) : [];
+        const excluded = repository ? ignoreLines(dir, join('.git', 'info', 'exclude')) : [];
         rules = lines === null || excluded === null ? null : compileRules([...excluded, ...lines].map(projectPattern));
         cache.set(dir, rules);
         if (rules === null) onUnreadable();

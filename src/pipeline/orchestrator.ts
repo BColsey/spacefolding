@@ -829,8 +829,8 @@ export class PipelineOrchestrator {
       if (hotIds.has(chunk.id)) budgetResult.tiers.set(chunk.id, 'hot');
     }
 
-    // The built-in deterministic compressor only names code files. Spend
-    // spare space on source when possible, without displacing any full chunk.
+    // The built-in deterministic compressor would only name the file. Spend
+    // spare space on its text instead, without displacing any full chunk.
     if (budgetResult.omitted.length > 0 && budgetResult.totalTokens < effectiveBudget) {
       const overflowCount = Math.min(5, budgetResult.omitted.length);
       let attempts = 0;
@@ -843,7 +843,7 @@ export class PipelineOrchestrator {
           const chunk = chunkMap.get(chunkId);
           if (!chunk) return null;
           const remaining = effectiveBudget - budgetResult.totalTokens;
-          if (deterministic && chunk.type === 'code') {
+          if (deterministic) {
             // Avoid tiny follow-on fragments. A deliberately small request
             // can still receive its first excerpt.
             if (remaining < MIN_EXCERPT_TOKENS && budgetResult.selected.length) return null;
@@ -856,10 +856,8 @@ export class PipelineOrchestrator {
               ? budgetResult.selected.filter(c => c.parentId === chunk.parentId).map(c => c.text)
               : [];
             const summary = codeExcerpt(query, chunk.text, allowance, siblings);
-            if (summary) return { summary, tokensEstimate: estimateTokens(summary) };
-            if (siblings.length) return null; // A file reference would be redundant.
+            return summary ? { summary, tokensEstimate: estimateTokens(summary) } : null;
           }
-          if (deterministic && remaining < Math.max(50, Math.floor(chunk.tokensEstimate * 0.1))) return null;
           try {
             const result = await this.compressionProvider.compress(
               { text: query },
@@ -1021,6 +1019,7 @@ function walkDir(dir: string, ignored: (path: string) => boolean, isRoot = true,
 
   for (const entry of entries) {
     if (hasLiteralBackslash(entry)) { skipped++; continue; }
+    if (entry === '.git') continue; // A folder, or a file in a worktree or submodule.
     const fullPath = join(dir, entry);
     let stat: ReturnType<typeof lstatSync>;
     try {
@@ -1031,7 +1030,7 @@ function walkDir(dir: string, ignored: (path: string) => boolean, isRoot = true,
     }
     if (ignored(fullPath)) continue;
     if (stat.isDirectory()) {
-      if (entry !== 'node_modules' && entry !== '.git' && entry !== 'dist' && entry !== '.next' && entry !== '.cache') {
+      if (entry !== 'node_modules' && entry !== 'dist' && entry !== '.next' && entry !== '.cache') {
         skipped += walkDir(fullPath, ignored, false, results).skipped;
       }
     } else if (stat.isFile()) {

@@ -142,18 +142,22 @@ export function formatBriefReply(files: string[], chunks: ContextChunk[]): strin
   if (files.length + chunks.length === 0) {
     return 'Nothing in the index matches. Try a name from the code, or plain text search.\n';
   }
-  let text = 'Files that match, best first:\n\n';
-  for (const [index, file] of files.slice(0, 10).entries()) {
-    const line = `${index + 1}. ${oneLine(file)}\n`;
-    if (text.length + line.length > BRIEF_MAX_CHARS / 4) break;
-    text += line;
-  }
-  text += '\nCode from the best matches follows. […] marks cut text. Read the files for the rest, or set maxTokens for a longer reply.\n';
+  // Place the code first, so long paths cannot push it out. The list takes the rest.
+  let code = '';
   for (const chunk of chunks) {
     const block = `\n### ${oneLine(chunk.path ?? chunk.source ?? chunk.type)}\n\n${sourceBlock(chunk).join('\n')}\n`;
-    if (text.length + block.length <= BRIEF_MAX_CHARS) text += block;
+    if (code.length + block.length <= BRIEF_MAX_CHARS - 1_000) code += block;
   }
-  return text;
+  const note = code
+    ? '\nCode from the best matches follows. […] marks cut text. Read the files for the rest, or set maxTokens for a longer reply.\n'
+    : '\nNo part of them fits a short reply. Read the files, or set maxTokens.\n';
+  let list = 'Files that match, best first:\n\n';
+  for (const [index, file] of files.slice(0, 10).entries()) {
+    const line = `${index + 1}. ${oneLine(file)}\n`;
+    if (list.length + line.length + note.length + code.length > BRIEF_MAX_CHARS) break;
+    list += line;
+  }
+  return list + note + code;
 }
 
 // A source document may contain its own Markdown fences. Keep those

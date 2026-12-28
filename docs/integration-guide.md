@@ -45,8 +45,8 @@ node /path/to/spacefolding/dist/main.js init
 
 It downloads the embedding model into a cache that all projects share, and adds an entry
 to `.mcp.json` with the full paths of your Node and of the checkout. Those paths fit this
-machine only, so keep the file out of Git. Running it again keeps your `env` settings. It
-stops without changing anything if `.mcp.json` is not valid JSON.
+machine only, so keep the file out of Git. Running it again keeps the entry's other settings,
+such as `env`. It stops without changing anything if `.mcp.json` is damaged.
 
 - `DB_PATH` defaults to `./data/spacefolding.db`, so each project has its own index.
 - `MODEL_PATH` defaults to `${XDG_CACHE_HOME:-$HOME/.cache}/spacefolding/models`.

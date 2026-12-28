@@ -4,6 +4,7 @@ import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 import { createMCPServer } from '../src/mcp/server.js';
 import { buildCLI } from '../src/cli/index.js';
+import { isPrivateFile } from '../src/core/watch-paths.js';
 import { SQLiteRepository } from '../src/storage/repository.js';
 import { PipelineOrchestrator } from '../src/pipeline/orchestrator.js';
 import { ContextScorer } from '../src/core/scorer.js';
@@ -269,6 +270,28 @@ describe('files that must stay out of the index', () => {
     expect(ignored).toBe('');
   });
 
+  it('uses the rules of a nested repository, not those around it', async () => {
+    const outer = mkdtempSync(join(tmpdir(), 'sf-nested-'));
+    try {
+      const inner = join(outer, 'dep');
+      mkdirSync(join(inner, 'lib'), { recursive: true });
+      for (const repo of [outer, inner]) execFileSync('git', ['init', '-q', repo]);
+      writeFileSync(join(outer, '.gitignore'), 'lib/\n');
+      writeFileSync(join(inner, '.git/info/exclude'), 'mine.ts\n');
+      for (const name of ['lib/core.ts', 'mine.ts']) writeFileSync(join(inner, name), 'export const a = 1;');
+      expect(await stored(p => p.ingestDirectory(outer))).toEqual(['.gitignore', 'dep/lib/core.ts']);
+    } finally { rmSync(outer, { recursive: true, force: true }); }
+  });
+
+  it('knows the usual names of private files and their templates', () => {
+    for (const name of ['.env', '.env.local', '.env~', '.envrc', 'prod.env', 'id_ed25519_sk', 'id_rsa.bak', 'key.ppk', 'tls.key', 'credentials', 'client_secret_1.json']) {
+      expect(isPrivateFile(`some/${name}`), name).toBe(true);
+    }
+    for (const name of ['.env.example', 'example.env', '.env.sample', 'env.ts', 'environment.ts', 'credentials.ts', 'keyboard.ts', 'identity.go']) {
+      expect(isPrivateFile(`some/${name}`), name).toBe(false);
+    }
+  });
+
   it('project mode applies the rules above a nested package', async () => {
     expect(await stored(p => p.ingestProject(join(root, 'packages/api')))).toEqual(['.env.example', 'app.ts']);
   });
@@ -292,6 +315,21 @@ describe('files that must stay out of the index', () => {
       for (const name of ['private.ts', 'public.ts']) writeFileSync(join(tree, 'src', name), 'export const a = 1;');
       expect(await stored(p => p.ingestDirectory(join(tree, 'src')))).toEqual(['public.ts']);
     } finally { rmSync(tree, { recursive: true, force: true }); }
+  });
+
+  it('the CLI says why a folder has nothing to index', async () => {
+    const log = vi.spyOn(console, 'log').mockImplementation(() => {});
+    const home = mkdtempSync(join(tmpdir(), 'sf-home-'));
+    vi.stubEnv('SF_INGEST_ROOTS', home);
+    vi.stubEnv('EMBEDDING_PROVIDER', 'deterministic');
+    try {
+      execFileSync('git', ['init', '-q', home]);
+      writeFileSync(join(home, '.gitignore'), '*\n!*/\n');
+      mkdirSync(join(home, 'proj'));
+      writeFileSync(join(home, 'proj/app.ts'), 'export const a = 1;');
+      await buildCLI().parseAsync(['node', 'spacefolding', '--db', join(home, 'x.db'), 'ingest-project', join(home, 'proj')]);
+      expect(log).toHaveBeenCalledWith(expect.stringMatching(/Nothing was indexed.*ignore rules of .*sf-home-/));
+    } finally { log.mockRestore(); vi.unstubAllEnvs(); rmSync(home, { recursive: true, force: true }); }
   });
 
   it.each(['.env', 'manual.pdf'])('the CLI skips %s even when it is named', async name => {

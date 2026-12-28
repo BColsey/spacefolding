@@ -50,7 +50,7 @@ After package installation, the binary name is `spacefolding`.
 node /path/to/spacefolding/dist/main.js init
 ```
 
-Run it inside your project. It pre-warms the embedding model and adds a `spacefolding` entry to `.mcp.json` with the full paths of the current Node and of this checkout. It keeps the entry's `env` settings and stops if the file is not valid JSON.
+Run it inside your project. It pre-warms the embedding model and adds a `spacefolding` entry to `.mcp.json` with the full paths of the current Node and of this checkout. It keeps the entry's other settings and stops if the file is damaged.
 
 ## serve
 

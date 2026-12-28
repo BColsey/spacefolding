@@ -43,7 +43,7 @@ Spacefolding is configured with environment variables. The default Docker setup 
 | `CHUNK_STRATEGY` | `auto` | `auto`, `recursive`, `code`, or `markdown`. |
 | `CHUNK_TREE_SITTER` | unset | Set to `1` for tree-sitter-backed code chunking when available. |
 | `SPACEFOLDING_DISABLE_AST_SUBPROCESS` | unset | Set to `1` to disable AST subprocess indexing. |
-| `SF_SESSION_START_MAX_FILES` | `20000` | Projects larger than this skip bulk auto-indexing in the `session-start` hook; run `spacefolding ingest-project .` manually. |
+| `SF_SESSION_START_MAX_FILES` | `20000` | Projects larger than this skip bulk auto-indexing in the `session-start` hook; call the `ingest` tool, or run `ingest-project`. |
 | `WEB_PORT` | `0` | Web UI port. `0` disables the web UI. |
 | `WEB_HOST` | `127.0.0.1` | Web UI bind address. Non-loopback binding requires `SF_HTTP_TOKEN`. |
 | `SPACEFOLDING_BIND_HOST` | `127.0.0.1` in Compose | Host interface for Docker-published ports. Set `0.0.0.0` only when you intentionally want LAN exposure. |
@@ -149,11 +149,13 @@ per walk. See Git's [pattern format](https://git-scm.com/docs/gitignore#_pattern
 The rules come from the Git root, so they also apply when you index a subfolder. An
 ignored folder is indexed only if you name it, and then only its own rules count.
 `.git/info/exclude` applies too, except in a linked worktree. Git's global excludes do
-not.
+not. A nested repository follows its own rules. A file that matches a rule is left out
+even if Git tracks it. If you index an ignored folder by name into a project's index,
+the next `ingest-project` of that project removes it again.
 
 `ingest`, `ingest-project`, `watch`, the hooks and the MCP tools all follow these rules.
-They also leave out `.env` files, private keys and credential files such as `.npmrc`,
-even if Git tracks them. Templates such as `.env.example` stay.
+They also leave out `.env` files, private keys and files with common credential names
+such as `.npmrc`, even if Git tracks them. Templates such as `.env.example` stay.
 
 If the scanner cannot read a regular `.gitignore`, it skips that directory
 and its descendants. Other directories can still update. The scan reports
@@ -319,7 +321,7 @@ EMBEDDING_PROVIDER=none node dist/main.js serve
 ```
 
 This mode runs the default ranker on text and code structure alone. It downloads
-nothing and stores no vectors. Compared with the default model it ranked commit text
+nothing and stores no vectors, so the `vector` strategy finds nothing in it. Compared with the default model it ranked commit text
 and name lookups slightly better and short questions about behaviour worse. The
 [roadmap](ROADMAP.md#7-choose-the-default-model) has the measurements.
 
