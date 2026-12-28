@@ -19,8 +19,8 @@ available through Git history.
 | Step | Outcome | Size | Status |
 | --- | --- | --- | --- |
 | [1](#1-correct-the-published-results) | Public pages state only results that still hold | M, mostly documents | Ready |
-| [2](#2-get-code-to-the-agent) | An agent gets the right code in a short reply, from an install that works | L | Ready |
-| [3](#3-first-trial-do-agents-use-it) | We know whether agents call the tool. **Can end the project** | 6 agent runs, then 60 to 90 | After step 2. Needs approval to run |
+| [2](#2-get-code-to-the-agent) | An agent gets the right code in a short reply, from an install that works | L | **Done** 27 December 2026 |
+| [3](#3-first-trial-do-agents-use-it) | We know whether agents call the tool. **Can end the project** | 6 agent runs, then 60 to 90 | Next. Needs approval to run |
 | [4](#4-second-trial-could-it-pay-off) | We know whether perfect search results would pay off. **Can end the project** | 120 agent runs | After step 3. Needs approval to run |
 | [5](#5-make-the-index-trustworthy) | Every answer is complete, current and about the open project | L | After step 4 |
 | [6](#6-find-what-the-request-names) | Named files, symbols, errors and settings are found | M | After step 5 |
@@ -30,7 +30,7 @@ available through Git history.
 | [Any time](#any-time-delete-what-nothing-uses) | About 13,400 fewer lines to maintain | L | The first deletion is ready. The rest need the owner's approval |
 
 Size M changes a few files, L several modules. An agent run is one agent session
-on one task. Steps 1 and 2 can run side by side. Steps 1 to 4 are the research
+on one task. Step 1 can run beside any other step. Steps 1 to 4 are the research
 phase. The owner has [three open decisions](#decisions-for-the-owner), one of them
 before step 3, and also approves the deletions and the release.
 
@@ -38,16 +38,16 @@ before step 3, and also approves the deletions and the release.
 
 No trial has measured a coding agent with this tool, so nothing yet shows that it
 helps. Steps 3 and 4 ask the first two questions that could end the project, and they
-need only step 2: the indexes are built in advance and nothing is edited, so the
+needed only step 2: the indexes are built in advance and nothing is edited, so the
 repairs in steps 5 to 7 would not change the answers.
 
 A review of commit `05645f0` on 26 and 27 December 2026 found these problems.
 
 | Problem | What was measured | Step |
 | --- | --- | --- |
-| Agents receive no code | In Claude Code 2.1.358, `get_context_for_task` and the default `retrieve_context` gave the model 0 of 91 lines of the file it needed. The client shows `structuredContent` and drops the text beside it | 2 |
-| Large projects lose files | The default limit of 10,000 chunks (stored pieces of files) dropped 5,186 of 8,006 files in VS Code and 7,080 of 8,897 in Kubernetes. The output said "0 skipped" | 2 |
-| Installs fail | No plugin install command in the guides works, and the Docker setup restarts in a loop on a fresh Linux clone | 2, 9 |
+| Agents receive no code | In Claude Code 2.1.358, `get_context_for_task` and the default `retrieve_context` gave the model 0 of 91 lines of the file it needed. The client shows `structuredContent` and drops the text beside it | 2, fixed |
+| Large projects lose files | The default limit of 10,000 chunks (stored pieces of files) dropped 5,186 of 8,006 files in VS Code and 7,080 of 8,897 in Kubernetes. The output said "0 skipped" | 2, fixed |
+| Installs fail | No plugin install command in the guides worked, and the Docker setup restarts in a loop on a fresh Linux clone | 2, fixed for the plugin. 9 for Docker |
 | A partial index counts as finished | An index stopped at 701 of 5,227 files was reported as ready and never completed | 5 |
 | Changes from Git, the shell and editors are missed | Only the plugin's edit hook or a separate `watch` process updates the index. After three months of Kubernetes commits, 31 of 177 returned chunks no longer matched the disk, and no reply said so | 5 |
 | The first answer waits for the model | On a 446-file project there was no answer after 60 seconds | 5 |
@@ -82,7 +82,7 @@ longer meet that standard. This step changes no product behaviour.
 | `benchmarks/COMPRESSION-CLAIM.md` | The recorded commands imply that the three failing Rust cells compare indexes of different sizes, for the same reason | Mark them as not comparable. Flag the 500-token rows in `CHUNK-SIZE-FINDINGS.md` for a rerun too |
 | `README.md` | The 139 of 180 comparison uses questions that already name the symbol. One ripgrep search finds 58 of 60 on Django, where the README shows 53 | Remove the section. List the six indexed languages, where the index is stored, how to remove it and when ripgrep is enough |
 | `docs/configuration.md` | The recommended GPU model is licensed CC-BY-NC-4.0, its card says "for research purposes only", and it runs Python code from a second publisher. The default model reads only the first 512 tokens of a chunk | State all of this |
-| `SECURITY.md` | Network and file access are described as they used to be | Describe the token rule, open access on loopback, the ingest limits and remote model code. After step 2, explain how to clear an index that picked up ignored files |
+| `SECURITY.md` | Network and file access are described as they used to be | Describe the token rule, open access on loopback, the ingest limits and remote model code. |
 
 Also correct the sentences that repeat the ranking claim in the README's GPU
 section, `DESIGN.md`, `docs/index.md`, `docs/concepts/`, ADR-001,
@@ -102,65 +102,23 @@ replaces the withdrawn ones.
 
 ## 2. Get code to the agent
 
-Do items 1 and 2 first. Until they are done, no tool's default reply shows code in
-Claude Code. Use `retrieve_context` with `format: pack` and a `maxTokens` of about
-8,000, because longer packs are replaced by a file path. The last tool that did show
-code, `get_relevant_memory`, was removed with stored notes on 27 December 2026.
+Done on 27 December 2026. The [changelog](../CHANGELOG.md) describes each change.
 
-1. **Return text only.** Remove `structuredContent` and the `sf://` links from
-   `retrieve_context` and `get_context_for_task`. The server cannot open those
-   links. Without them, all 91 lines reached the model. Files:
-   `src/mcp/server.ts`, `tests/mcp-ux.test.ts`, `scripts/smoke-package.sh`,
-   `docs/reference/mcp-tools.md`.
-2. **Keep the default reply under 8,000 characters, in the same change.** Make
-   Markdown the default for both tools: the ranked files, then code for the best
-   one or two, cut to fit. Return more only when `maxTokens` is set. Without a
-   cap, default replies have a median of 33,000 to 58,000 characters, and Claude
-   Code replaces anything over 50,000 with a file path. On 120 Go requests a list
-   of ten files named a changed file 95 times and the full reply 84 times. Print
-   no line numbers before step 6: the stored ones are wrong for 83 to 96% of
-   symbols in files that were split.
-3. **Remove the `explain` and `score` options**, also from `CLAUDE.md` and the
-   guides. On 1,830 chunks `explain` returned about 171,000 tokens. On 6,926 it
-   had not answered after 50 seconds. In `CLAUDE.md` also drop the old tool names,
-   which Claude Code cannot call, and the shared `DB_PATH`.
-4. **Tell the agent when to use the tool.** Send `instructions` of at most 512
-   characters: what is indexed, which questions it suits, including "which files
-   does this issue touch?", and when plain search is better. Claude Code passes
-   this text to the model.
-5. **Make the plugin install from a checkout.** Add
-   `.claude-plugin/marketplace.json` and `plugin/.mcp.json`, and start the server
-   and hooks with `node ${CLAUDE_PLUGIN_ROOT}/../dist/main.js`. No shipped or
-   generated file may start `npx`, which stalls each hook for over a minute when
-   offline. `init` writes the `--local` form with the full path of the current
-   Node, keeps existing `env` settings and stops if an existing `.mcp.json` does
-   not parse. Document only commands that work, and say that Node must be the
-   major version that ran `npm ci`.
-6. **Follow `.gitignore` in the CLI, the MCP tool, the hooks and `watch`**, read
-   from the Git root. A folder the caller names is indexed even if Git ignores it.
-   Always leave out private keys and `.env` files, but keep `.env.example`. Leave out
-   files that are not text, too: `ingest <folder>` stores PDFs and shared libraries
-   today, and it crashes on a folder with 130,000 files.
-7. **Stop dropping files at 10,000 chunks.** Raise the default to 100,000 in
-   `src/core/chunk-limit.ts`; VS Code needs 20,937. Step 5 removes the limit.
-   Raise the five cache limits near line 1230 of `src/core/retriever.ts` too: the
-   default query on VS Code fell from 4.4 to 1.6 seconds with the same answers
-   (*prototype*).
-8. **Add `EMBEDDING_PROVIDER=none`**: today's ranker without vectors or a
-   download. Reject unknown values, which today silently select the default model.
-   The trials use this mode.
+| Check | Result |
+| --- | --- |
+| Claude Code 2.1.358, against a local stand-in for the model API | The default reply of both tools put a known function body in the next model request |
+| Default replies on 364 requests over Django, Superset, Spring and Kubernetes | Every one contained code. The longest had 7,477 characters |
+| The documented plugin install in an empty home folder | Returned code from another project |
+| Files stored from a folder, compared with `git check-ignore` | None that Git ignores, and no `.env` file or private key |
+| VS Code at `4b509f7` with the default settings | All 8,006 selected files stayed |
 
-**Done when**
+On 320 real change requests, half from Django and half from Kubernetes, the default reply
+listed a file that was changed on 245 and showed code from one on 186. These replies used
+no embedding model. The commits were already in the indexed code, so read this as a
+check of the layout and not as a benchmark.
 
-- with `ANTHROPIC_BASE_URL` pointing at a local stand-in, the request Claude Code
-  sends after each tool call contains a known function body
-- on 12 requests each for Django, Superset and Spring, every default reply
-  contains code and none exceeds 8,000 characters
-- in an empty home folder, the documented commands install the plugin from a
-  checkout and return code from another project
-- ingesting a folder that Git does not ignore stores no file that
-  `git check-ignore` reports
-- indexing VS Code at `4b509f7` keeps all 8,006 selected files
+Not covered: the edit and session hooks still have the faults that step 5 lists, Docker
+waits for step 9, and nothing was tested on macOS or Windows.
 
 ## 3. First trial: do agents use it?
 
