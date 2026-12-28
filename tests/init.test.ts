@@ -131,11 +131,11 @@ describe('init: runInit writes valid machine-agnostic .mcp.json', () => {
     expect(written.mcpServers.spacefolding.command).toBe('npx'); // added
   });
 
-  it('skips model pre-warm when EMBEDDING_PROVIDER=deterministic', async () => {
-    process.env.EMBEDDING_PROVIDER = 'deterministic';
+  it.each(['deterministic', 'none'])('skips model pre-warm when EMBEDDING_PROVIDER=%s', async provider => {
+    process.env.EMBEDDING_PROVIDER = provider;
     const result = await runInit({ cwd: dir, prewarmModel: fakePrewarm, silent: true });
     expect(result.prewarmed).toBe(false);
-    expect(result.providerName).toBe('deterministic');
+    expect(result.providerName).toBe(provider);
     expect(PREWARMED.called).toBe('no'); // prewarm never invoked
     // Still writes .mcp.json
     expect(existsSync(join(dir, '.mcp.json'))).toBe(true);

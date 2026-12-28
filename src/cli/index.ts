@@ -164,9 +164,10 @@ function createCompressionProvider() {
 }
 
 export function getEmbeddingProviderName(): EmbeddingQuality {
-  const provider = process.env.EMBEDDING_PROVIDER;
-  if (provider === 'gpu' || provider === 'deterministic') return provider;
-  return 'local';
+  const provider = process.env.EMBEDDING_PROVIDER || 'local';
+  if (provider === 'local' || provider === 'gpu' || provider === 'deterministic' || provider === 'none') return provider;
+  // Falling back to the default would download a model nobody asked for.
+  throw new Error(`EMBEDDING_PROVIDER must be local, gpu, deterministic or none, not ${JSON.stringify(provider)}`);
 }
 
 export function getRerankerProviderName(): RerankerProviderName {
@@ -198,14 +199,18 @@ export function getDefaultEmbeddingModel(providerName: EmbeddingQuality = getEmb
     // code retrieval, and CPU-feasible (set GPU_EMBEDDING_DEVICE=cpu).
     return process.env.GPU_EMBEDDING_MODEL ?? 'Salesforce/SFR-Embedding-Code-400M_R';
   }
-  if (providerName === 'deterministic') {
-    return 'deterministic';
+  if (providerName === 'deterministic' || providerName === 'none') {
+    return providerName;
   }
   return process.env.EMBEDDING_MODEL ?? 'Xenova/bge-small-en-v1.5';
 }
 
 function createEmbeddingProviderConfig(modelOverride?: string): EmbeddingProviderConfig {
   const providerName = getEmbeddingProviderName();
+  // The default ranker on text and code structure alone: no model, no vectors.
+  if (providerName === 'none') {
+    return { providerName, model: 'none', provider: { quality: 'none', embed: async () => [], embedBatch: async texts => texts.map(() => []) } };
+  }
   const model = providerName === 'deterministic'
     ? 'deterministic'
     : modelOverride ?? getDefaultEmbeddingModel(providerName);
@@ -769,6 +774,10 @@ export function buildCLI(): Command {
       let embedding: EmbeddingProviderConfig | undefined;
       try {
         embedding = createEmbeddingProviderConfig(opts.model as string | undefined);
+        if (embedding.providerName === 'none') {
+          console.log(chalk.yellow('EMBEDDING_PROVIDER=none stores no embeddings. Nothing to do.'));
+          return;
+        }
         if (opts.model && embedding.providerName === 'deterministic' && opts.model !== embedding.model) {
           console.error(chalk.yellow(`Warning: EMBEDDING_PROVIDER=deterministic ignores --model ${opts.model}; storing as ${embedding.model}.`));
         }

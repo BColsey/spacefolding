@@ -18,7 +18,7 @@ Spacefolding is configured with environment variables. The default Docker setup 
 | `NODE_ENV` | `production` in Docker | Node runtime environment. |
 | `DB_PATH` | `./data/spacefolding.db` | SQLite database path. |
 | `MODEL_PATH` | `$XDG_CACHE_HOME/spacefolding/models` (or `$HOME/.cache/spacefolding/models`); `/app/data/models` in Docker | Shared local lookup and downloaded-model cache directory. |
-| `EMBEDDING_PROVIDER` | `local` | `local`, `gpu`, or `deterministic`. |
+| `EMBEDDING_PROVIDER` | `local` | `local`, `gpu`, `none` or `deterministic`. Any other value is an error. |
 | `EMBEDDING_MODEL` | `Xenova/bge-small-en-v1.5` | HuggingFace model ID for local (transformers.js/ONNX) embeddings. Lightweight general-English fallback. |
 | `GPU_EMBEDDING_MODEL` | `Salesforce/SFR-Embedding-Code-400M_R` | Sentence-transformer model for the `gpu` provider. Defaults to a code-specific model; accepts any sentence-transformers model id. |
 | `GPU_EMBEDDING_DEVICE` | `cuda` | PyTorch device for GPU embeddings. |
@@ -52,7 +52,7 @@ Spacefolding is configured with environment variables. The default Docker setup 
 | `SSE_HOST` | `127.0.0.1` | SSE bind address. Non-loopback binding requires `SF_HTTP_TOKEN`. |
 | `SF_HTTP_TOKEN` | unset | Shared HTTP bearer token; also the inspector's Basic-auth password for username `spacefolding`. Required for non-loopback binds. Never put it in a URL. |
 | `SF_HTTP_ALLOWED_HOSTS` | unset | Comma-separated additional HTTP hostnames, without ports. Loopback IPs and `localhost` are always accepted. |
-| `MAX_CHUNKS` | `10000` | Positive decimal integer. Ingestion evicts the oldest unlinked chunks first. Linked chunks and the current insert can keep the count above this target. Invalid values stop ingestion before writes. |
+| `MAX_CHUNKS` | `100000` | Positive decimal integer. Ingestion evicts the oldest unlinked chunks first. Linked chunks and the current insert can keep the count above this target. Invalid values stop ingestion before writes. |
 | `SF_INGEST_ROOTS` | unset | Colon-separated absolute paths the ingest tools may read from, in addition to the working directory. Security boundary — see [Security: ingest-root allowlist](#security-ingest-root-allowlist). |
 
 ## Security: ingest-root allowlist
@@ -305,13 +305,24 @@ not used in CI/tests — the deterministic provider is used there instead.
 The npm package ships the runtime Python sidecar scripts; Python model packages
 remain optional user-installed dependencies.
 
+### No Model
+
+```bash
+EMBEDDING_PROVIDER=none node dist/main.js serve
+```
+
+This mode runs the default ranker on text and code structure alone. It downloads
+nothing and stores no vectors. Compared with the default model it ranked commit text
+and name lookups slightly better and short questions about behaviour worse. The
+[roadmap](ROADMAP.md#7-choose-the-default-model) has the measurements.
+
 ### Deterministic Fallback
 
 ```bash
 EMBEDDING_PROVIDER=deterministic node dist/main.js serve
 ```
 
-This mode uses deterministic hash-based vectors. It is useful for offline bootstrapping, but retrieval quality is much lower than real embeddings.
+This mode uses hash-based vectors and a different ranker. It exists for tests and CI. To work without a model, use `none`.
 
 ## Embedding Backfill
 

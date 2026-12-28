@@ -547,7 +547,7 @@ Ranking, focused evaluation and profiling check that the index still
 contains every input path and every piece of each split file. Eviction
 can leave a vector for every remaining chunk while losing entire files.
 An incomplete index stops the run before scoring or cache publication.
-If that happens, check the chunk limit (10,000 by default) and available
+If that happens, check the chunk limit (100,000 by default) and available
 memory. Use `--max-chunks` for ranking or `MAX_CHUNKS` for all three
 commands. If a cached index fails validation, retry with
 `SF_BENCH_CACHE_DIR` unset or point it at a fresh directory. These

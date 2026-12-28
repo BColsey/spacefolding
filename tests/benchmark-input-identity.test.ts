@@ -19,7 +19,7 @@ const implementation = { sourceSha256: 'a'.repeat(64), runtimeSha256: 'b'.repeat
 
 describe('benchmark input identity', () => {
   it('uses the same strict capacity setting in the manifest and the index', () => {
-    expect(resolveIndexingConfiguration({}).maxChunks).toBe(10_000);
+    expect(resolveIndexingConfiguration({}).maxChunks).toBe(100_000);
     expect(resolveIndexingConfiguration({ MAX_CHUNKS: ' 123 ' }).maxChunks).toBe(123);
     expect(() => resolveIndexingConfiguration({ MAX_CHUNKS: '1e6' })).toThrow('MAX_CHUNKS');
   });

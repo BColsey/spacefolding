@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -40,6 +40,32 @@ describe('command-specific imports', () => {
     expect(buildCLI().helpInformation()).toContain('backfill-embeddings');
     await buildCLI().parseAsync(['--db', join(dir, 'index.db'), 'health'], { from: 'user' });
     expect(console.log).toHaveBeenCalledWith(JSON.stringify({ status: 'ok', chunks: 0 }));
+    expect([...loaded]).toEqual([]);
+  });
+
+  it('indexes and answers without a model when EMBEDDING_PROVIDER=none', async () => {
+    vi.stubEnv('EMBEDDING_PROVIDER', 'none');
+    vi.stubEnv('COMPRESSION_PROVIDER', 'deterministic');
+    const { buildCLI, createPipeline } = await import('../src/cli/index.js');
+    const db = join(dir, 'index.db');
+    writeFileSync(join(dir, 'app.ts'), 'export function openLedger() { return 1; }\n');
+    await buildCLI().parseAsync(['--db', db, 'ingest-project', dir], { from: 'user' });
+    await buildCLI().parseAsync(['--db', db, 'backfill-embeddings'], { from: 'user' });
+    expect(console.log).toHaveBeenCalledWith(expect.stringContaining('stores no embeddings'));
+    const pipeline = createPipeline(db);
+    try {
+      const result = await pipeline.retrieve('where is openLedger defined');
+      expect(result.plan.strategy).toBe('structural');
+      expect(result.chunks[0]).toMatchObject({ path: 'app.ts' });
+      expect(result.retrieval[0].reasons.join()).not.toContain('unavailable');
+    } finally { pipeline.close(); }
+    expect([...loaded]).toEqual([]);
+  });
+
+  it('refuses an unknown EMBEDDING_PROVIDER instead of loading the default model', async () => {
+    vi.stubEnv('EMBEDDING_PROVIDER', 'non');
+    const { createPipeline } = await import('../src/cli/index.js');
+    expect(() => createPipeline(join(dir, 'index.db'))).toThrow('EMBEDDING_PROVIDER must be local, gpu, deterministic or none, not "non"');
     expect([...loaded]).toEqual([]);
   });
 

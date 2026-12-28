@@ -200,7 +200,7 @@ export const RETRIEVAL_MODES = [
 // --- Provider Interfaces ---
 
 /** Quality tier of an embedding provider, used to choose retrieval strategy. */
-export type EmbeddingQuality = 'gpu' | 'local' | 'deterministic';
+export type EmbeddingQuality = 'gpu' | 'local' | 'deterministic' | 'none';
 
 export interface EmbeddingProvider {
   /** Release a sidecar and reject pending work. Safe to call more than once. */

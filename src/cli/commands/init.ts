@@ -109,9 +109,9 @@ export async function runInit(options: InitOptions = {}): Promise<InitResult> {
   const projectDataDir = resolve(cwd, 'data');
   mkdirSync(projectDataDir, { recursive: true });
 
-  // 2. Pre-warm the model (skip for deterministic — no model needed).
+  // 2. Pre-warm the model (deterministic and none need none).
   let prewarmed = false;
-  if (providerName !== 'deterministic') {
+  if (providerName !== 'deterministic' && providerName !== 'none') {
     const prewarm = options.prewarmModel ?? defaultPrewarmModel;
     log(chalk.blue(`Pre-warming embedding model: ${modelId}`));
     log(chalk.gray(`  Cache: ${modelCacheDir}`));
@@ -124,7 +124,7 @@ export async function runInit(options: InitOptions = {}): Promise<InitResult> {
       log(chalk.yellow(`  ! Pre-warm failed (${stringifyErr(err)}). Embed will retry lazily on first use.`));
     }
   } else {
-    log(chalk.gray('EMBEDDING_PROVIDER=deterministic — skipping model download (no model needed).'));
+    log(chalk.gray(`EMBEDDING_PROVIDER=${providerName} — skipping model download (no model needed).`));
   }
 
   // 3. Write per-project .mcp.json (machine-agnostic npx form by default).

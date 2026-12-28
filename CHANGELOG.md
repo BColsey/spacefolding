@@ -5,6 +5,16 @@ All notable changes to Spacefolding are documented here. This project adheres to
 
 ## [Unreleased]
 
+### Large projects and no-model mode (2026-12-27)
+
+- `MAX_CHUNKS` now defaults to 100,000 instead of 10,000. The old limit dropped 5,186
+  of 8,006 files in VS Code while reporting none as skipped. All of them now stay.
+  Rerun `ingest-project` on any project that had passed the old limit.
+- The search caches hold ten times as much. The default query on VS Code fell from 3.8
+  to 1.8 seconds with the same answers and less memory. Django did not change.
+- `EMBEDDING_PROVIDER=none` runs the default ranker without a model or a download.
+  An unknown value is now an error. It used to select the default model silently.
+
 ### Stored notes removed (2026-12-27)
 
 - Spacefolding now indexes files only. The MCP tools `get_relevant_memory` and
@@ -19,7 +29,7 @@ All notable changes to Spacefolding are documented here. This project adheres to
   16 beside 3,271. Without a model it found one of ten beside Django's code and
   none beside Superset's.
 - Notes that an earlier build saved can still appear in results. When an index passes
-  `MAX_CHUNKS` (10,000 by default), its oldest entries are deleted, and notes can be
+  `MAX_CHUNKS`, its oldest entries are deleted, and notes can be
   among them. Back up the database if you need them.
 
 ### Search performance (2026-12-24)
