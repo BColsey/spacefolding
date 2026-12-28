@@ -653,7 +653,7 @@ Inspect `abba` for individual wall and CPU times in milliseconds, process
 peak RSS in KiB and the change in JavaScript heap in bytes after garbage
 collection. The response hashes cover the ordered serialized results.
 Compare them within a run. Rebuilding can assign different chunk IDs.
-[See the measured results](../ROADMAP.md#paired-reader-replay) for the
+[See the measured results](../../benchmarks/ENGINEERING-LOG.md#paired-reader-replay) for the
 machine settings and limits of this comparison.
 
 ## Run Focused E2E Evaluation

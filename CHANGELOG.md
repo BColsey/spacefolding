@@ -29,7 +29,7 @@ All notable changes to Spacefolding are documented here. This project adheres to
   between searches. Writes invalidate it. Existing indexes need no migration.
 - The [offline replay](docs/howto/run-benchmarks.md#compare-two-reader-builds-offline)
   checks each response before reporting timings. The
-  [paired results](docs/ROADMAP.md#paired-reader-replay) include first
+  [paired results](benchmarks/ENGINEERING-LOG.md#paired-reader-replay) include first
   searches, later calls and a same-build control.
 
 ### Extra reads after the pack (2026-12-24)
@@ -74,7 +74,7 @@ All notable changes to Spacefolding are documented here. This project adheres to
 - Added a [local model trial](benchmarks/edit-pilot/README.md#literal-edit-results)
   with separated prompts, isolated tests and controls on 21 familiar tasks.
   Only the leading-lines control passed a task using literal replacements.
-  The [roadmap](docs/ROADMAP.md#calibration-decision) records what this
+  The [engineering log](benchmarks/ENGINEERING-LOG.md#calibration-decision) records what this
   leaves unresolved before an independent comparison.
 - [Numbered line edits](benchmarks/edit-pilot/README.md#numbered-edit-results)
   produced no passes in 63 attempts with the same source selections.

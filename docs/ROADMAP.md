@@ -1,738 +1,488 @@
 # Spacefolding Roadmap
 
-Make Spacefolding a dependable local context tool, then establish whether it
-helps coding agents complete real tasks at an acceptable cost.
+**Updated** 2026-12-27 UTC
 
-**Updated** 2026-12-24 UTC
-
-**Keep full chunks first** and spend spare capacity on
-[matching source lines](PATTERN-compress-overflow.md). The [public replay](../benchmarks/PACK-COVERAGE.md)
-shows why both retrieval and packing matter. Keep text search as a baseline.
-Neither [literal](../benchmarks/edit-pilot/README.md#literal-edit-results)
-nor [numbered](../benchmarks/edit-pilot/README.md#numbered-edit-results)
-edits passed any of the 21 tasks with known locations.
-**Check the editor before tuning the ranker.** Establish that it can solve
-calibration tasks with sufficient source and output space. Spend a fresh
-holdout only when the comparison can distinguish the alternatives.
+The goal is a tool that coding agents use. The project may still be in its research
+phase, so the plan starts small: show the agent the code that Spacefolding finds,
+then run two small trials before doing anything larger. If agents ignore the tool,
+or if even perfect search results would not save enough, the project stops there.
 
 This is the sole authority for project priorities, implementation order, future
 experiments, and release gates. Update this document instead of creating another
-roadmap, handoff, next-steps file, or dated implementation plan. Historical plans
-remain available through Git history.
-
-## Contents
-
-- [Purpose and evidence boundary](#purpose-and-evidence-boundary)
-- [Milestones](#milestones)
-- [1. Repair correctness and claim accuracy](#1-repair-correctness-and-claim-accuracy)
-- [2. Make evidence independently reproducible](#2-make-evidence-independently-reproducible)
-- [3. Qualify real calibration tasks](#3-qualify-real-calibration-tasks)
-- [Measure what survives the context budget](#measure-what-survives-the-context-budget)
-- [4. Run a frozen downstream comparison](#4-run-a-frozen-downstream-comparison)
-- [5. Decide what earns further investment](#5-decide-what-earns-further-investment)
-- [Verification and rollback](#verification-and-rollback)
-- [Reference material](#reference-material)
-
-## Purpose and evidence boundary
-
-Spacefolding has two useful surfaces: a local code-context engine that returns
-inspectable files, symbols, and snippets, and an evaluation harness that tests
-context-management claims. Keep both focused on coding-agent outcomes.
-
-The engine already implements SQLite storage, lexical/structural/vector retrieval,
-context packs, compression, CLI, MCP, and inspection tools. The benchmark layer
-already implements commit drafts, five-control qualification, retained outcome
-ledgers, longitudinal controls, blinded context payloads, and promotion arithmetic.
-
-The strongest historical retrieval claim is scoped to a particular GPU embedding
-configuration and retrospective file localization. It beats FTS5 on first-result
-accuracy on Django and TypeScript; BM25F leads that metric on Django and Rust.
-These results do not establish better patches or lower actual agent costs.
-See the [frozen retrieval report](../benchmarks/FROZEN-CLAIM.md).
-
-The paired model results use the retained 21 tasks from this repository.
-They are calibration only. There is no frozen downstream holdout or production
-validity-aware memory integration. Some historical compression inputs are
-missing. Passing unit tests or `claims:check` cannot close those evidence gaps.
-
-## Milestones
-
-| Order | Deliverable | Dependency | Completion evidence | Status |
-| --- | --- | --- | --- | --- |
-| 1 | Reliable current-file indexing, safe local serving, accurate claim wording | None | Regressions and review of affected claims | Locally verified: suite, types, package, default model/offline cache, Docker auth/persistence; broader platform/GPU coverage remains |
-| 2 | Replayable evidence bundles and explicit statistical decisions | Claim corrections in 1; current-source experiments also require indexing fixes | Independent replay derives every promoted number and verdict | V2 cache/provenance and single-contrast decision gate implemented; historical custody/replay remains unresolved |
-| 3 | Real, qualified calibration dataset | Relevant correctness fixes and evidence retention in 1–2 | Full qualification funnel, accepted tasks, contamination decisions | 21 real tasks qualified under a separate pinned Vitest policy; all 105 controls matched; both curation versions and full funnel retained |
-| 3a | Verify which source lines survive selection | Stable pre-fix inputs and working retrieval | Repeated calibration runs, paired controls and limits checked on independent projects | Implemented and replayed on 250 public issues. A separate 127-issue experiment rejected a change in allocation. |
-| 3b | Check editing feasibility | 3 and isolated candidate execution | Rebuild the inputs, reproduce all controls, count every attempt and check which edits passed | [Local model pilot](../benchmarks/edit-pilot/README.md) completed with two editing formats and a check of the lines changed. Too few successes to choose a policy. |
-| 4 | Frozen paired agent comparison | 3b and a reviewed agent runner | Retained holdout outcomes, costs, controls, and machine-derived decision | Blocked on establishing editor sensitivity and selecting independent tasks |
-| 5 | Continue, narrow, or stop decision; conditional temporal experiment/release | 4 | Scoped decision linked to retained evidence | Gated |
-
-Documentation consolidation does not complete these milestones. Work can proceed
-in parallel within a milestone when it does not weaken its dependencies or gates.
-
-## 1. Repair correctness and claim accuracy
-
-### Current-file indexing
-
-Implemented repairs use canonical project ownership and explicit legacy adoption;
-see [index ownership and rebuilding](configuration.md#index-ownership-and-rebuilding).
-Ownership also covers fresh filesystem ingestion, snapshot separation, concurrent
-scan deletion, persisted hook selection, and cross-connection vector backfills.
-Provider repairs cover paired cross-encoder scoring, shared model download
-caching, sidecar recovery, finite-command teardown and deferred ONNX disposal
-after active calls finish. [Local provider configuration](configuration.md#local-reranking)
-lists the tested optional checkpoints. Real-model and Docker checks remain
-release checks. These checks establish operability only.
-
-### Performance and consistency checks
-
-- Loading services and models on demand reduced median CLI startup through
-  exit from 724 to 148 ms for help and 770 to 152 ms for health. We rotated
-  `04553a8`, `e245b33` and `4cf2e54` over five fresh processes per command
-  on one logical CPU. Standard output matched. With four development
-  processes sharing that CPU, median backfill time using the test sidecar
-  fell from 9.1 to 2.8 seconds. This measures startup and cleanup with a
-  fixed reply. Real model initialization still costs time on first use.
-- A [single search](concepts/retrieval-pipeline.md#concurrent-file-updates)
-  reads scores, shortlisted source and dependency hints together. A second
-  writer can update the index while embedding or reranking. Tests exercise
-  both boundaries and recovery from an interrupted vector cache build.
-  A paired replay on the 51-file fixture matched all 570 full responses
-  across 19 tasks, five strategies, three modes and two reranker settings.
-- The [deterministic reader](concepts/retrieval-pipeline.md#repeated-deterministic-queries)
-  can reuse structural fields. We compared `57d4916` with `1d6b6f7` on
-  one index of 78 compiler files at TypeScript `f3d3968`, using the last
-  20 non-merge compiler commit subjects twice in alternating order.
-  Median time fell from 812 to 438 ms. A rebuild measured 793 to 447 ms.
-  All responses matched in both runs. The warm reader used
-  roughly 14 MiB more JavaScript heap. Measure memory and cold startup
-  separately before increasing the cache limits.
-- With BGE and the optional keyword reranker, preserving ordinary exact
-  symbol matches for direct identifier queries improved first-file hits
-  from 7 to 15 of 18 on the fixture and 11 to 23 of 30 in the compiler.
-  Each probe used a quoted, unambiguous name. Applying the same bonus to
-  ordinary words in longer requests lost a hit with the local cross-encoder.
-  The narrower fix preserved the top path on the 19 fixture questions and
-  20 compiler commit subjects. Keep reranking off by default.
-- Reusing compiled [Git ignore rules](https://git-scm.com/docs/gitignore)
-  reduced median filtering time from 116 to 2.9 seconds on a 21,233-path
-  sample from eight repositories. The larger replay agreed with Git on
-  317,114 tracked and hypothetical paths after project exclusions. Literal
-  POSIX backslashes have a [separate exclusion](configuration.md#index-ownership-and-rebuilding)
-  because they can alias nested files. The timing covers filtering alone.
-
-#### Scaling the deterministic reader
-
-Streaming source once per query and filtering repeated reference names
-reduced both time and peak memory. Comparing `441246c` with `e045aca` on
-the compiler sample above, the median fell from 413 to 272 ms. A clean
-rebuild measured 405 to 268 ms. All 40 pairs matched in each run. The
-extra heap retained by the warm reader fell from about 14 to 9 MiB.
-
-We also built one index per source tree and ran two pairs of fresh
-processes in opposite orders on one logical CPU. Each made 12 focused
-structural queries with a 4,096-token budget and 20 candidates. The
-table gives the median after the first query in each process (22
-observations per version per build) and the highest process memory
-across both builds, including the first query.
-
-| Input | Chunks | First build, ms | Rebuild, ms | Peak MiB |
-| --- | ---: | ---: | ---: | ---: |
-| Django `0a2bc6d` | 1,656 | 586 → 356 | 415 → 238 | 242 → 148 |
-| Rust compiler `d1fc603` | 7,213 | 3,427 → 2,056 | 3,450 → 2,137 | 723 → 309 |
-| VS Code `4b509f7` | 17,963 | 11,023 → 6,150 | 9,867 → 6,414 | 1,576 → 686 |
-
-Each build matched all 72 paired responses. We used regular, nonempty
-source files up to 256 KiB under `django` (Python), `compiler` (Rust)
-and `src/vs` (TypeScript) with the deterministic chunker. Django and
-Rust used the latest non-merge commit subjects for those directories.
-The shallow VS Code checkout used evenly spaced file paths.
-
-We then compared `e045aca` with `7e947a2` on the same inputs. The
-[reader](concepts/retrieval-pipeline.md#repeated-deterministic-queries)
-skips an extra exact-match search on prose and can share a bounded set
-of reference names when the full symbol index exceeds the cache limit.
-All 72 paired responses matched on each build. The table uses the same
-timing method as above. Compare versions within a column.
-
-| Input | Later searches, ms | Later searches after rebuild, ms |
-| --- | ---: | ---: |
-| Django | 309 → 160 | 344 → 241 |
-| Rust compiler | 2,579 → 1,623 | 3,032 → 1,754 |
-| VS Code | 7,537 → 5,453 | 7,411 → 5,591 |
-
-First searches can still cost more. On VS Code, the first search took
-7.11 → 8.45 seconds and 6.79 → 6.82 seconds on the rebuild. On the
-TypeScript sample, both 40-pair runs matched exactly. Median time fell
-from 283 to 187 ms and from 325 to 228 ms. The p95 rose from 416 to
-435 ms and from 492 to 548 ms. Measure the [first search and the tail](howto/run-benchmarks.md#profile-indexing-and-search)
-separately before expanding reuse. To roll back this optimization, revert
-`7e947a2` and rebuild. It has no on-disk format change.
-
-These are local engineering checks on a shared Linux machine. Absolute times,
-synthetic lookups and retrospective commit subjects cannot predict agent cost.
-
-#### Paired reader replay
-
-We compared `b7bab05` with `488752c` on the same SQLite index and repeated
-the comparison on an index built by the new version. The
-[reader](concepts/retrieval-pipeline.md#repeated-deterministic-queries)
-reuses scores for adjacent chunks of the same file, filters impossible
-symbol matches and can keep a bounded vocabulary on large indexes.
-All **464 paired searches** matched, including the first calls. We checked
-the entire serialized response in each pair. Repeating queries across
-workers and indexes does not give us 464 independent queries.
-
-The table shows old → new median elapsed time. The percentage is the
-change relative to the old median, computed before rounding. The last
-column shows how much the median moved between two pairs of processes
-running the **same old build**. A negative value means less time.
-
-| Workload | First index, ms | Rebuilt index, ms | Same build |
-| --- | ---: | ---: | ---: |
-| TypeScript commit subjects | 272 → 288 (+5.7%) | 213 → 196 (−8.0%) | +3.0% |
-| TypeScript names | 406 → 400 (−1.3%) | 276 → 279 (+1.1%) | −7.4% |
-| Django commit subjects | 176 → 160 (−8.7%) | 152 → 150 (−1.6%) | −5.2% |
-| Rust commit subjects | 1,158 → 1,091 (−5.8%) | 1,242 → 1,186 (−4.5%) | +1.7% |
-| VS Code paths | 4,536 → 3,671 (−19.1%) | 4,564 → 3,497 (−23.4%) | +1.4% |
-| BGE, TypeScript commit subjects | 268 → 216 (−19.5%) | 265 → 213 (−19.3%) | −1.9% |
-| BGE, TypeScript names | 238 → 194 (−18.3%) | 227 → 188 (−17.0%) | +9.3% |
-
-The largest tree was VS Code with 17,963 chunks. Median time for
-later path searches fell by 19.1% and 23.4%. The p95 went from 5,421
-to 5,309 ms and from 5,776 to 4,554 ms. In an exploratory check we
-paired the same query in adjacent processes (1 with 2, 4 with 3).
-The new build was faster in 21 of 22 later calls on the first index
-and all 22 on the rebuild. Each process searched the same 11 paths
-after its first call.
-
-On the first index, peak process memory went from 520 to 424 MiB while
-median retained JavaScript heap growth rose from 25.0 to 29.3 MiB.
-Peak memory varied by 32.3% even in the same-build control. Treat the
-memory figures with caution. Both deterministic TypeScript workloads
-changed direction on the rebuild.
-
-**How to read the timings.** For each workload, four fresh processes
-ran in the order old, new, new, old on the first index and in reverse
-on the rebuild. We ran the control on its own index between these
-comparisons. Workloads ran in sequence on a shared Linux Xeon E5-2690 v2
-host. Node 22.17.0 started on logical CPU 15. Native ONNX threads could
-use other cores.
-
-- The first five rows used deterministic embeddings, focused structural
-  retrieval, 20 candidates and 4,096 estimated content tokens. We kept
-  the first call separate, leaving 38 timed searches per build for each
-  TypeScript row and 22 for each other row per index.
-- The last two used default local retrieval on the same TypeScript
-  queries with the cached `Xenova/bge-small-en-v1.5` model. Each process
-  made three warm-up calls followed by 20 measured searches. Different
-  settings make these rows unsuitable for isolating model cost.
-
-[Research on JIT warm-up](https://arxiv.org/abs/1602.00602) cautions
-against assuming that dropping the first search establishes steady
-state. We included a [same-condition control](https://www.frontiersin.org/journals/computer-science/articles/10.3389/fcomp.2026.1928487/full)
-to show run-to-run variation. One control per workload cannot establish
-a confidence interval or a speed guarantee.
-
-[Download the timings and offline verifier](https://github.com/BColsey/spacefolding/releases/tag/benchmark-reader-replay-488752c)
-or [replay the comparison](howto/run-benchmarks.md#compare-two-reader-builds-offline).
-To roll back the vocabulary change, revert `c5bc6b1`. To roll back
-the SQLite changes, revert `74e6217`. Rebuild after either change.
-There is no on-disk migration.
-
-#### Current retrieval gates
-
-The [deterministic run at `488752c`](https://github.com/BColsey/spacefolding/actions/runs/51484155190)
-passed the fixed-input non-regression gate. On ten live tasks, focused
-recall averaged 76.7%, precision 30.2% and estimated content 11,153.5
-tokens. The focused check passed. The preceding engine at `b7bab05`
-produced the same per-task results on identical files across all four
-reports. The live corpus changes as the project evolves.
-
-The informational live ranking check still fails. On 19 queries the
-structural advantage over FTS in recall at ten was 2.6 percentage points
-with a paired 95% interval of −3.5 to 10.5. This clears the five-point
-non-inferiority margin. First-result accuracy differed by 21.1 points
-with an interval of 0 to 42.1. The gate requires a lower bound strictly
-above zero. Keep both checks when changing selection or ranking.
-
-### Index maintenance checks
-
-- Make project ingestion synchronize the current version of each file and
-  reconcile deleted files within an identified project root. Keep deliberate
-  append behavior for conversation/context items.
-- Keep mixed-version index coverage: finding one matching chunk must not
-  preserve obsolete chunk trees.
-- Use consistent file-selection rules for initial ingestion, watcher startup,
-  and updates, including `.gitignore` and explicit overrides.
-- Define embedding-index compatibility by model identity/configuration as well
-  as dimensions. Detect model changes and incomplete backfills before searching
-  incompatible vectors; preserve a recoverable path to reindexing.
-
-**Files:** `src/pipeline/orchestrator.ts`, `src/core/watcher.ts`,
-`src/core/watch-paths.ts`, `src/storage/repository.ts`,
-`src/storage/vector-index.ts`, and their existing tests.
-
-**Gate:** edit → project reingest → retrieve returns current content; deletion
-removes the file from retrieval; reopening/watcher startup does not resurrect old
-versions. Cover mixed-version indexes, split chunks, project isolation, ignore
-consistency, and same-dimensional model changes. Preserve unrelated projects and
-non-file memories.
-
-### Local serving and development setup
-
-- Bind native SSE explicitly to loopback, validate Host/Origin, and define an
-  authenticated opt-in before allowing remote exposure. Preserve stdio behavior.
-- Explain that optional remote compression sends content to its configured
-  endpoint; local operation depends on provider configuration.
-- Pin/document the exact Node `22.17.0` environment required by the benchmark
-  judge, with an actionable preflight. Set explicit initial file modes in the
-  checkout-snapshot fixture so tests do not depend on the user's umask.
-
-**Files:** `src/mcp/server.ts`, `docs/configuration.md`, `CONTRIBUTING.md`,
-`tests/task-success-checkout-snapshot.test.ts`, and MCP transport tests.
-
-**Gate:** local SSE works; unintended network exposure and invalid origins are
-rejected; tests distinguish supported product runtimes from the exact benchmark
-policy. Changing the judge policy requires versioning and requalification.
-
-Vitest 4.1.12 includes fixes for [file access](https://github.com/advisories/GHSA-82fw-gwwq-j7x9)
-and [mock registration](https://github.com/advisories/GHSA-qxg6-89mg-rqv8).
-The [calibration replay](howto/run-benchmarks.md#3-qualify-every-curated-task)
-matched all 105 control outcomes and test event digests on the patched
-runtime. Keep older policies readable for historical evidence and use
-only the current policy for new executions.
-
-### Claims and measurement labels
-
-- Correct the deterministic Recall@10 ablation numbers currently described as
-  GPU Hits@1 in the README, frozen claim, and compression positive control.
-  Trace each metric to its exact configuration and underlying observations.
-- Keep retrospective localization separate from pre-fix task solving, and
-  modeled retrieval costs separate from actual agent token use. Report the
-  mutual-success denominator in grep cost comparisons and expose misses.
-- Audit compression and pattern language for unsupported losslessness,
-  mechanism, novelty, and family-generalization claims. Distinguish compressing
-  the indexed corpus from compressing a retrieved prompt.
-- Label results without retained inputs as historical and unverified until
-  replayed. A positive control must be checked against the declared metric and
-  configuration before a candidate result is eligible for interpretation.
-
-**Files:** `README.md`, `CLAIMS.md`, `benchmarks/FROZEN-CLAIM.md`,
-`benchmarks/COMPRESSION-CLAIM.md`, `benchmarks/GREP-HEADTOHEAD.md`,
-`benchmarks/claims/compression-losslessness.json`, and affected report code.
-
-**Gate:** every headline identifies metric, denominator, corpus revision,
-embedding configuration, and evidence status. Claims with missing or mismatched
-controls are held rather than silently rewritten as successful experiments.
-
-## 2. Make evidence independently reproducible
-
-Manifest v2 now binds corpus, dataset, implementation, model/runtime artifacts,
-and resolved configuration; unknown external identities disable cache reuse and
-new statistical eligibility. The single-contrast v2 gate distinguishes
-non-inferiority, harm, uncertainty, and invalid evidence using actual baseline
-controls and per-task vector/fallback observations. See the
-[provenance and decision contract](reference/benchmark-provenance.md).
-These mechanisms do not restore unretained historical artifacts or prove custody.
-
-[Reranker replay](reference/benchmark-provenance.md#reranker-comparisons)
-now checks the ordered candidate chunks and recomputes scores. On the
-51-file fixture, a relevant file ranked first on 18 of 19 tasks with
-the oracle, up from 10 without it. Single-worker and two-worker runs agreed.
-The oracle uses the answer key. This measures the available improvement
-in a 20-chunk window.
-
-With local BGE Small embeddings, the oracle reached 17 of 19 tasks.
-The [MS MARCO MiniLM reranker](configuration.md#local-reranking) changed
-first-file hits from six to nine. The paired interval for this difference
-included zero. Mean recall at ten fell by 13.2 percentage points (paired
-95% interval −26.3 to −3.5). Repeating the run reproduced every ranked
-row. Keep this model opt-in. The fixture is too small to settle claims
-about other repositories or embedding providers.
-
-We also found a case where every remaining chunk had a vector after
-eviction removed whole files. A limit of one retained 14 of the 51
-fixture paths. Ranking, focused evaluation and profiling now reject
-missing paths and incomplete splits. Deleting one child from a disposable
-cache also failed validation with all 51 paths still present. Fresh and
-cached runs with intact inputs agreed on all 171 task and strategy pairs.
-
-On the Rust compiler index above, we held the engine at `02b58b8` and
-compared its benchmark workers with `061ecb0`. Each fresh process ran
-one worker on three queries, twice in reversed order. The highest process
-memory fell from 235 to 164 MiB for FTS, 431 to 262 MiB for BM25F and
-225 to 134 MiB for keyword search. All per-task results matched. Keyword
-search shares a pass across up to eight questions to avoid reading an
-entire database per question.
-
-- Retain exact corpus revisions and content hashes, task identities, source
-  revision, model/checkpoint identities, dependency versions, seeds, commands,
-  per-task outcomes, and derived reports. Hash-based consistency checks do not
-  establish who produced an artifact or when; record custody separately.
-- Use `/tmp` where current CLIs require local staging, then preserve a reviewed
-  immutable bundle in durable storage with a committed manifest and retrieval
-  instructions. Temporary paths are not the publication record.
-- Bind benchmark caches to corpus content/revision as well as configuration.
-  Changed source must invalidate cached retrieval artifacts for every arm.
-- Re-run missing historical experiments only within an explicit compute budget.
-  If reproduction is infeasible, retain their unverified status and keep them
-  out of new promotion decisions.
-- Generate published tables and verdicts from retained inputs. Separate harmful,
-  acceptably non-inferior, and inconclusive outcomes: failing to detect harm is
-  not proof of acceptable loss. Freeze margins, resampling units, multiplicity
-  handling, and treatment of repeated seeds before new outcomes are observed.
-
-**Files:** `benchmarks/evaluate.ts`, `benchmarks/manifest.ts`,
-`benchmarks/claim-registry.ts`, `benchmarks/compression-claim-report.ts`,
-`benchmarks/claims/`, and `docs/howto/run-benchmarks.md`.
-
-**Gate:** a clean checkout plus the published evidence bundle can regenerate
-each promoted table and verdict. Missing inputs, mismatched revisions, invalid
-controls, and incomplete grids fail explicitly. Registry integrity and empirical
-verification remain distinct results.
-
-## 3. Qualify real calibration tasks
-
-The [real calibration funnel](../benchmarks/task-success/calibration/qualification-funnel.json)
-retains 50 drafts, 21 curated tasks, all outcomes from both executed curation
-versions, qualified subsets, review decisions and policy source archives. The
-first run accepted 18 and rejected three incomplete judge fixtures; the corrected
-version qualified all 21 with every gold/wrong patch unchanged. All 105 controls
-matched, repeated gold agreed and source checkouts were preserved.
-
-The current `vitest-4.1.12-node-22.17.0-v1` policy leaves the original
-Node-test judge unchanged. The retained v1 and v2 runs used Vitest 4.1.9.
-These are AI-assisted, bounded behavioral witnesses
-from one repository, including two API implementation tasks. They are not unseen
-holdout evidence or a powered agent comparison. Accessible fix history and
-calibration artifacts must still be excluded from future agent workspaces.
-
-Use the **21 qualified tasks** to test the evaluation process and estimate
-the sample needed for a later holdout. Reserve claims about agent performance
-for a powered comparison on independent tasks.
-
-- Generate drafts from operator-trusted repositories and use each task's exact
-  pre-fix revision. A curator supplies the wrong patch and deterministic judge.
-- Review task text, gold/wrong patches, test scope, repository history, and
-  allowed context for answer leakage. Keep fixes and hidden judges out of agent
-  prompts and searchable material; a pre-fix working tree alone is insufficient
-  if later history remains accessible.
-- Run all five existing controls: pre-patch fails, gold passes, untouched no-op
-  fails, wrong patch fails, and repeated gold agrees.
-- Retain every accepted, rejected, invalid, indeterminate, safety, and unrun
-  outcome with reasons. Zero accepted tasks or a safety violation produces an
-  abort record, not a qualified dataset.
-- Use pilot outcomes to estimate qualification yield, task difficulty, variance,
-  runtime, and cost. Freeze the minimum detectable effect and holdout size from
-  that information before examining candidate holdout performance.
-
-**Existing implementation:** `benchmarks/task-success/`. Follow the
-[task-success contract](reference/task-success-contract.md) and
-[benchmark commands](howto/run-benchmarks.md).
-
-**Gate:** the real calibration dataset qualifies reproducibly, its full funnel
-and contamination decisions are retained, source checkouts remain unchanged, and
-the accepted tasks distinguish valid fixes from the negative controls.
-
-## Measure what survives the context budget
-
-The immediate question is whether a coding agent can see the relevant source
-when a high-ranked chunk is larger than the remaining budget. A path alone
-can score a file hit. It gives the editor no code to work with.
-
-| Priority | Work | Decision rule |
+roadmap, handoff, next-steps file, or dated implementation plan. Measurements
+live under `benchmarks/`; the ones this page used to hold are in the
+[engineering log](../benchmarks/ENGINEERING-LOG.md). Older plans remain
+available through Git history.
+
+## What comes next
+
+| Step | Outcome | Size | Status |
+| --- | --- | --- | --- |
+| [1](#1-correct-the-published-results) | Public pages state only results that still hold | M, mostly documents | Ready |
+| [2](#2-get-code-to-the-agent) | An agent gets the right code in a short reply, from an install that works | L | Ready |
+| [3](#3-first-trial-do-agents-use-it) | We know whether agents call the tool. **Can end the project** | 6 agent runs, then 60 to 90 | After step 2. Needs approval to run |
+| [4](#4-second-trial-could-it-pay-off) | We know whether perfect search results would pay off. **Can end the project** | 120 agent runs | After step 3. Needs approval to run |
+| [5](#5-make-the-index-trustworthy) | Every answer is complete, current and about the open project | L | After step 4 |
+| [6](#6-find-what-the-request-names) | Named files, symbols, errors and settings are found | M | After step 5 |
+| [7](#7-choose-the-default-model) | The default model is chosen by a rule fixed in advance | M | After step 6 |
+| [8](#8-third-trial-does-it-pay-off) | We know whether the tool makes finding code cheaper. **Can end the project** | 60 to 240 agent runs, or up to 360 if the model or CLI version is gone | After step 7. Needs approval to run |
+| [9](#9-first-release) | A stranger can install it and it stays current | M | After step 7. Needs step 8 only for claims about better results |
+| [Any time](#any-time-delete-what-nothing-uses) | About 13,400 fewer lines to maintain | L | The first deletion is ready. The rest need the owner's approval |
+
+Size M changes a few files, L several modules. An agent run is one agent session
+on one task. Steps 1 and 2 can run side by side. Steps 1 to 4 are the research
+phase. The owner has [three open decisions](#decisions-for-the-owner), one of them
+before step 3, and also approves the deletions and the release.
+
+## Why this order
+
+No trial has measured a coding agent with this tool, so nothing yet shows that it
+helps. Steps 3 and 4 ask the first two questions that could end the project, and they
+need only step 2: the indexes are built in advance and nothing is edited, so the
+repairs in steps 5 to 7 would not change the answers.
+
+A review of commit `05645f0` on 26 and 27 December 2026 found these problems.
+
+| Problem | What was measured | Step |
 | --- | --- | --- |
-| 1 | Replay every qualified task on its pre-fix source tree. Compare the same ranked candidates at 512, 1,024, 2,048 and 4,096 estimated content tokens. | Require exact path and contiguous old-side hunk text for credit. Include every miss. Reject missing revisions, ambiguous targets and budget violations. |
-| 2 | Use one content estimator, count each omission once, and protect split boundaries. | Test oversized inputs, repeated candidates, overlapping chunks, Unicode and optional compressors. Keep the frozen ranking gate unchanged. |
-| 3 | Spend spare capacity on complete source lines around query matches. Compare with references, leading lines under the same allocation and whole files under the same total limit. | Preserve all full chunks. Require reproducible additional hunk coverage over references, check both source controls and report per-task losses. Keep weak variants experimental. |
-| 4 | Repeat on independent languages and the local embedding model. Then freeze the downstream comparison below. | Treat patch locations as a diagnostic. Only paired task outcomes can support a claim about patch quality or cost. |
+| Agents receive no code | In Claude Code 2.1.358, `get_context_for_task` and the default `retrieve_context` gave the model 0 of 91 lines of the file it needed. The client shows `structuredContent` and drops the text beside it | 2 |
+| Large projects lose files | The default limit of 10,000 chunks (stored pieces of files) dropped 5,186 of 8,006 files in VS Code and 7,080 of 8,897 in Kubernetes. The output said "0 skipped" | 2 |
+| Installs fail | No plugin install command in the guides works, and the Docker setup restarts in a loop on a fresh Linux clone | 2, 9 |
+| A partial index counts as finished | An index stopped at 701 of 5,227 files was reported as ready and never completed | 5 |
+| Changes from Git, the shell and editors are missed | Only the plugin's edit hook or a separate `watch` process updates the index. After three months of Kubernetes commits, 31 of 177 returned chunks no longer matched the disk, and no reply said so | 5 |
+| The first answer waits for the model | On a 446-file project there was no answer after 60 seconds | 5 |
+| Exact requests miss | When a request named a file, the reply lacked that file in 47 of 240 cases | 6 |
+| Some published results no longer hold | Listed in step 1 | 1 |
 
-### Research behind the choices
+These parts are sound and should stay as they are:
 
-- [ContextBench](https://arxiv.org/abs/2602.05892) publishes [human-annotated
-  contexts](https://huggingface.co/datasets/Contextbench/ContextBench).
-  These can include supporting definitions outside the edit itself. We
-  replayed four repositories from this dataset on their pre-fix source.
-- [SWE-Explore](https://arxiv.org/abs/2606.07297) evaluates ranked regions
-  under a line limit. Its [848 public issues](https://huggingface.co/datasets/SWE-Explore-Bench/SWE-Explore-Bench)
-  distinguish core and optional lines using successful repair trajectories.
-  Keep its [evaluation kit](https://github.com/Qiushao-E/SWE-Explore-Bench)
-  for a separate check of which supporting lines survive selection.
-- [Agent Retrieval Bench](https://arxiv.org/abs/2607.24882) distinguishes
-  ranking from the evidence that fits. We score the candidate pool before
-  selection. The [released tasks and tools](https://github.com/eyuansu62/agent-retrieval-bench)
-  can also test abstention when a repository has no useful local answer.
-- [Does a Language Server Save Tokens for Coding Agents?](https://arxiv.org/abs/2608.13568)
-  reports different outcomes for locating definitions, finding references
-  and editing files. [How Should Agents See Code?](https://arxiv.org/abs/2611.07286)
-  also finds that the value of a repository view depends on the task.
-  Keep exact-name requests separate from caller queries. Count the source
-  lost from supporting excerpts alongside gains in definition coverage.
-- [CORE-Bench](https://arxiv.org/abs/2606.11864) separates locating a change
-  from finding supporting code. Its [data](https://huggingface.co/datasets/zhangfw123/CORE-Bench)
-  and [evaluation tools](https://github.com/zhangfw123/CORE-Bench-Eval) are
-  available. [RepoNav](https://arxiv.org/abs/2609.08355) explores comparing
-  multiple symbols in the same file. Keep direct lookups separate from
-  tasks where the agent must discover a name or choose among several matches.
-- [CodePromptZip](https://aclanthology.org/2026.findings-acl.1384/) and
-  [RepoDistill](https://aclanthology.org/2026.findings-acl.217/) investigate
-  code-aware compression and budget allocation. Test a simpler local design
-  that copies contiguous lines after retrieval. It needs no extra inference
-  and leaves indexed code available in full. This is a design hypothesis,
-  with no claim of research priority.
-- [cAST](https://aclanthology.org/2025.findings-emnlp.430/) uses syntax
-  trees to keep related code together. A [controlled comparison on
-  RepoEval and CrossCodeEval](https://arxiv.org/abs/2605.04763) found
-  weaker RepoEval results with function-only chunks and a strong effect
-  from the context limit. Test boundaries and budget separately. These
-  studies do not predict the outcome for a reader who knows the name.
-- [Skip the Compressor](https://arxiv.org/abs/2610.21073) reports better
-  patch outcomes from selecting complete files in a 300-issue SWE-rebench
-  experiment. Include a whole-file control at each budget. Our greedy
-  control uses the existing ranking and differs from their CQ2-CARE selector.
-  Repeat the comparison with executable tests and realistic prompt sizes.
-- [Rivet](https://arxiv.org/abs/2610.34967) considers callers, helpers and
-  configuration when allocating context. First inspect misses where the
-  candidate pool lacks supporting code. Test expansion only after the
-  paired comparison, keeping the total budget and base ranking fixed.
-- [Context Has a Price](https://arxiv.org/abs/2611.22238) reports cases where
-  less searching cost more overall. Track cached and uncached input separately,
-  count generated tokens and follow-up tool calls, and isolate cache reuse
-  between arms in the downstream experiment.
+- A file's stored text is replaced in one transaction. The database survived
+  `kill -9`, a full disk and several writers at once.
+- The source in a reply never exceeded its token limit, and the same request
+  gives the same reply.
+- Without a model, the 4,035 files of Superset index in about 20 seconds.
+- The HTTP access checks and the list of allowed ingest folders held up.
+- All 1,506 tests passed at `05645f0`, and no dependency has a known vulnerability.
 
-### Implementation and next decision
+The figures come from one shared Linux server with an older processor, so trust
+counts and ratios more than seconds. *Prototype* marks a figure from an unmerged
+trial patch. The patches apply to `05645f0` one at a time and are kept locally in
+`data/roadmap-prototypes/`, which Git ignores.
 
-The [selector](PATTERN-compress-overflow.md) keeps full chunks, then scans
-oversized code for consecutive lines that match the query. It discounts
-repeated evidence across sibling chunks and accounts for clipping markers.
-The inspector shows both the result and the indexed source. The [coverage
-report](../benchmarks/PACK-COVERAGE.md) separates ranking misses from losses
-during packing and reports cases where a simpler control wins.
+## 1. Correct the published results
 
-For [direct name lookups](../benchmarks/PACK-COVERAGE.md#fitting-a-definition-on-retry),
-recovering signature ranges improved complete definitions from 798 to
-827 of 1,371 at 1,024 estimated content tokens. Retrying failed fits
-raised this to 832. The retry preserved the earlier hits and removed
-96 nonblank lines from seven supporting excerpts. A first version lost
-name mentions on CPython, so the retry now leaves successful fits alone.
-The 147 editing pilot requests remained byte-identical. Before trying
-this on prose, measure whether losing caller and helper lines affects
-actual edits. To back out the retry alone, revert `5b14dab` and rebuild.
-The index and the replay tool are independent of that change.
+Honest evaluation is this project's main strength, and several public pages no
+longer meet that standard. This step changes no product behaviour.
 
-In the [TypeScript timing check](../benchmarks/PACK-COVERAGE.md#retrieval-time-on-the-same-typescript-index),
-median local retrieval time fell from 601 to 301 ms on a shared index
-with identical rankings. Query embedding took about 13 ms on both builds.
-Keep the per-query caches and narrow SQLite reads. Test larger and colder
-indexes before setting a latency target.
+| Page | Problem | Change |
+| --- | --- | --- |
+| `CLAIMS.md`, `benchmarks/FROZEN-CLAIM.md` | In June 2026 the structural, vector and text results all passed through a keyword reranker that has been off by default since 4 December. Text search lost the most. On the current build it puts a target file first on 70 of 100 Django tasks and 45 of 100 TypeScript tasks. The published structural figures are 40 and 35 | Change both verdicts to `inconclusive`, call the page historical and drop the promised GPU rerun |
+| `benchmarks/FROZEN-CLAIM.md`, Rust column | The chunk limit had cut the index to 2,402 of 6,279 files | Withdraw the column |
+| `benchmarks/GREP-HEADTOHEAD.md` | A fixed ripgrep script stood in for an agent. In three of the six rows it searched every file while the index had lost 25 to 93% of them | Withdraw the page |
+| `benchmarks/COMPRESSION-CLAIM.md` | The recorded commands imply that the three failing Rust cells compare indexes of different sizes, for the same reason | Mark them as not comparable. Flag the 500-token rows in `CHUNK-SIZE-FINDINGS.md` for a rerun too |
+| `README.md` | The 139 of 180 comparison uses questions that already name the symbol. One ripgrep search finds 58 of 60 on Django, where the README shows 53 | Remove the section. List the six indexed languages, where the index is stored, how to remove it and when ripgrep is enough |
+| `docs/configuration.md` | The recommended GPU model is licensed CC-BY-NC-4.0, its card says "for research purposes only", and it runs Python code from a second publisher. The default model reads only the first 512 tokens of a chunk | State all of this |
+| `SECURITY.md` | Network and file access are described as they used to be | Describe the token rule, open access on loopback, the ingest limits and remote model code. After step 2, explain how to clear an index that picked up ignored files |
 
-At 1,024 estimated tokens, local structural retrieval returned a complete
-annotated region on 54 of 250 issues. Leading lines reached 50 with the same
-allowances. Django accounted for the net gain. The text strategy reached 65
-with the new selector. The [miss analysis](../benchmarks/PACK-COVERAGE.md#where-did-a-complete-region-go-missing)
-found 80 issues with targets but no complete region in the local candidate
-pool. Another 101 lost every complete region during packing.
+Also correct the sentences that repeat the ranking claim in the README's GPU
+section, `DESIGN.md`, `docs/index.md`, `docs/concepts/`, ADR-001,
+`.github/workflows/ci.yml`, `src/core/query-planner.ts` and, under `benchmarks/`,
+`ACCEPTANCE.md`, `CHUNK-SIZE-FINDINGS.md`, `COMMIT-DERIVED-FINDINGS.md`,
+`GPU-REPRODUCTION.md` and `MODEL-VERIFICATION.md`.
 
-The [earlier build](../benchmarks/PACK-COVERAGE.md#how-much-changed-from-the-earlier-build)
-reached 31 issues at the same limit. With adaptive defaults the change
-from 116 to 118 was inconclusive. Scoring the same packs against
-[edit locations](../benchmarks/PACK-COVERAGE.md#did-the-packs-show-the-code-people-edited)
-confirmed a gain at 1,024. The current build showed every eligible edit
-location on just 27 of the 250 issues. Require executable tests before
-drawing conclusions about patch success.
+**Done when** `npm run claims:check` passes, every statement that structural
+search beats text search names the June 2026 build and its reranker, and every
+remaining headline names its commit, corpus revision and index size.
 
-Both builds spent more than 2,000 tokens on average for the formatted
-Markdown at a 1,024 content limit under either tested encoding. Count the
-final model input when comparing costs. Keep the engine's inexpensive
-content estimate for selection. For clients that control serialization,
-[counting compact JSON](../benchmarks/PACK-COVERAGE.md#what-survives-a-strict-client-limit)
-enforced the input allowance but reduced coverage. A fixed discount on
-the content budget lost useful code at larger limits. Keep that choice
-with the caller.
+**After step 7**, when the ranking has settled, commit the task lists, pin the
+corpus commits, add `--max-chunks` to every recipe and rerun one table in the
+`none` mode from step 2: text, structural, BM25F and ripgrep on complete indexes
+of Django, TypeScript, Rust, Kubernetes and the 10,000-file Kibana sample. It
+replaces the withdrawn ones.
 
-**Keep full chunks first.** On [127 additional issues](../benchmarks/PACK-COVERAGE.md#should-an-oversized-result-get-space-first),
-we tested reserving up to 384 tokens for the first oversized code result.
-At 1,024 tokens the local model reached 17 issues under either policy.
-Reservation displaced 42 full chunks and reduced complete regions from
-38 to 31. Gains under the two offline rankings did not carry over.
+## 2. Get code to the agent
 
-1. Keep text search as a strong baseline. Use the seven projects above for
-   diagnostics only. Freeze separate repositories and dates for the paired
-   downstream comparison.
-2. Measure the full rendered prompt, including diagnostics, with the target
-   model's tokenizer. Compare fixed limits and the normal adaptive setting.
-   Retain omissions, unsuccessful requests and follow-up source reads, and
-   count items and bytes examined beside tokens when comparing read
-   strategies. [Extra reads](../benchmarks/PACK-COVERAGE.md#which-extra-reads-recover-a-reference)
-   found a reference on more issues with query excerpts and completed more
-   issues with whole files; keep both out of the defaults until an editor
-   run shows an effect on tasks.
-3. Use executable tests to decide whether excerpts help on a task. Inspect
-   missed imports and supporting definitions separately. Only revisit ranking
-   or allocation once those outcomes identify a specific failure to fix.
+Do items 1 and 2 first. Until they are done, no tool's default reply shows code in
+Claude Code. Use `retrieve_context` with `format: pack` and a `maxTokens` of about
+8,000, because longer packs are replaced by a file path. The last tool that did show
+code, `get_relevant_memory`, was removed with stored notes on 27 December 2026.
 
-Keep the diagnostic independent of release gates. To roll back missing
-range recovery alone, revert `1e91378` and rerun the lookup replay.
-To disable all direct name handling, skip the range read in `retrieveSnapshot`
-and remove the `fitDefinition` call in the orchestrator. For a broader
-excerpt regression, bypass the call to `codeExcerpt` and use
-the existing provider fallback. Keep the accounting fixes, regenerate
-packs and rerun the frozen gate. No data migration is needed.
+1. **Return text only.** Remove `structuredContent` and the `sf://` links from
+   `retrieve_context` and `get_context_for_task`. The server cannot open those
+   links. Without them, all 91 lines reached the model. Files:
+   `src/mcp/server.ts`, `tests/mcp-ux.test.ts`, `scripts/smoke-package.sh`,
+   `docs/reference/mcp-tools.md`.
+2. **Keep the default reply under 8,000 characters, in the same change.** Make
+   Markdown the default for both tools: the ranked files, then code for the best
+   one or two, cut to fit. Return more only when `maxTokens` is set. Without a
+   cap, default replies have a median of 33,000 to 58,000 characters, and Claude
+   Code replaces anything over 50,000 with a file path. On 120 Go requests a list
+   of ten files named a changed file 95 times and the full reply 84 times. Print
+   no line numbers before step 6: the stored ones are wrong for 83 to 96% of
+   symbols in files that were split.
+3. **Remove the `explain` and `score` options**, also from `CLAUDE.md` and the
+   guides. On 1,830 chunks `explain` returned about 171,000 tokens. On 6,926 it
+   had not answered after 50 seconds. In `CLAUDE.md` also drop the old tool names,
+   which Claude Code cannot call, and the shared `DB_PATH`.
+4. **Tell the agent when to use the tool.** Send `instructions` of at most 512
+   characters: what is indexed, which questions it suits, including "which files
+   does this issue touch?", and when plain search is better. Claude Code passes
+   this text to the model.
+5. **Make the plugin install from a checkout.** Add
+   `.claude-plugin/marketplace.json` and `plugin/.mcp.json`, and start the server
+   and hooks with `node ${CLAUDE_PLUGIN_ROOT}/../dist/main.js`. No shipped or
+   generated file may start `npx`, which stalls each hook for over a minute when
+   offline. `init` writes the `--local` form with the full path of the current
+   Node, keeps existing `env` settings and stops if an existing `.mcp.json` does
+   not parse. Document only commands that work, and say that Node must be the
+   major version that ran `npm ci`.
+6. **Follow `.gitignore` in the CLI, the MCP tool, the hooks and `watch`**, read
+   from the Git root. A folder the caller names is indexed even if Git ignores it.
+   Always leave out private keys and `.env` files, but keep `.env.example`. Leave out
+   files that are not text, too: `ingest <folder>` stores PDFs and shared libraries
+   today, and it crashes on a folder with 130,000 files.
+7. **Stop dropping files at 10,000 chunks.** Raise the default to 100,000 in
+   `src/core/chunk-limit.ts`; VS Code needs 20,937. Step 5 removes the limit.
+   Raise the five cache limits near line 1230 of `src/core/retriever.ts` too: the
+   default query on VS Code fell from 4.4 to 1.6 seconds with the same answers
+   (*prototype*).
+8. **Add `EMBEDDING_PROVIDER=none`**: today's ranker without vectors or a
+   download. Reject unknown values, which today silently select the default model.
+   The trials use this mode.
 
-## 4. Run a frozen downstream comparison
+**Done when**
 
-### Calibration decision
+- with `ANTHROPIC_BASE_URL` pointing at a local stand-in, the request Claude Code
+  sends after each tool call contains a known function body
+- on 12 requests each for Django, Superset and Spring, every default reply
+  contains code and none exceeds 8,000 characters
+- in an empty home folder, the documented commands install the plugin from a
+  checkout and return code from another project
+- ingesting a folder that Git does not ignore stores no file that
+  `git check-ignore` reports
+- indexing VS Code at `4b509f7` keeps all 8,006 selected files
 
-The [paired trial](../benchmarks/edit-pilot/README.md) used a local
-Qwen2.5-Coder-7B editor, one request per task and condition, and no tools.
-Only the leading-lines control recorded a pass. A single success does not
-justify switching selectors. Keep these questions separate.
+## 3. First trial: do agents use it?
 
-1. **What can be expressed?** A complete whole-line rendering of the
-   reviewed fix fit the response cap on eight tasks. Text and structural
-   packs each showed all required matches on just one of those tasks.
-   Trimming unchanged edges raised the fitting count to ten and left
-   the visible count at one. Those counts describe specific encodings.
-   Other correct implementations may be shorter.
-2. **Where did edits land?** Of the 11 applicable literal edits with
-   known locations, six touched a [reviewed line or insertion point](../benchmarks/edit-pilot/README.md#where-did-the-edits-land).
-   One of eight applicable numbered edits did. No candidate covered every
-   site. Match locations and test outcomes separately. A correct alternative
-   can touch different lines.
-3. **What can the model solve?** The known-location control exposed every
-   match for those ten compact fixes and still had no passes. Numbering
-   added 24,087 input tokens across 63 paired requests without a test gain.
-4. **What if the change is fully specified?** In the
-   [single-operator control](../benchmarks/edit-pilot/README.md#operator-results),
-   literal edits repaired 14 of 16 deliberately flipped comparisons and
-   numbered edits repaired four. Neither format explicitly skipped any
-   clean case. The validators prevented changes in 15 and six clean
-   cases respectively. Always distinguish explicit skips, invalid edits and
-   edits that actually change a clean file.
-5. **Does a separate decision help?** On the
-   [other 16 files](../benchmarks/edit-pilot/README.md#does-an-explicit-choice-prevent-unnecessary-edits),
-   both literal formats repaired the same 14 comparisons. Making the
-   model choose `keep` or `edit` increased pairs passing both checks from
-   zero to two and cut unnecessary edits from seven to five. Output rose
-   from 1,266 to 1,735 tokens. Keep this as an experimental control.
-6. **What can a client recover by reading more?** In a
-   [whole-file simulation](../benchmarks/edit-pilot/README.md#what-can-another-file-read-recover),
-   the ten candidates included every changed path on 17 of 21 tasks for
-   each search method. With 4,096 extra estimated source tokens, reading
-   in order exposed every required literal match on only two tasks for
-   either method. Charge the actual reads and test how a client chooses
-   files. No additional edit outcomes came from this simulation.
+**Question.** Does an agent use the tool when nothing makes it?
 
-Compare a more capable editor on the same calibration tasks, allowing
-enough output for the reviewed fixes and charging for every extra read.
-Freeze that pilot separately. Keep misses and timeouts in the denominator.
+**Tasks.** 30 public issues from SWE-bench-Live/MultiLang, one per repository, in
+TypeScript, JavaScript, Go, Rust or Java. Each repository has at least 100 code
+files and is new to this project. Each fix changes one to three source files that
+the issue does not name. The agent names up to five files that must change and
+edits nothing. The real patch is the answer key.
 
-[SWE-Edit](https://aclanthology.org/2026.findings-emnlp.485/) motivates
-testing the edit interface with identical source. [Edit, But Verify](https://arxiv.org/abs/2604.05100)
-documents how benchmark defects can look like model failures. Keep the
-five executable controls and test that each request format can carry a
-known small change. Check the files and lines touched even for successful
-edits, following the distinction between test success and edit fidelity in
-[When Models Edit Too Much](https://aclanthology.org/2026.emnlp-main.2092/).
-[FixedBench](https://arxiv.org/abs/2605.07769) studies changes proposed
-on already-resolved issues and the risk of skipping needed work. Include
-both clean and broken versions in the next comparison.
+**Arms.** Claude Code alone, and Claude Code with the plugin minus its hooks,
+which step 5 deletes. One run per task and arm: 60 runs, at most 90.
 
-Proceed to holdout design only if the editor can use known locations
-reliably enough to estimate a paired effect and an affordable sample size.
-If the editor still rarely passes, narrow work to the harness and inspection
-tools. Keep the holdout untouched.
+**Setup.** Use `claude plugin eval` with one pinned model, one pinned CLI version
+and `--runs 1 --mocks off --scaffold --keep-temp --no-publish`. Grant the plugin's
+tools with `--allow-tools`, and allow each case 60 turns and 30 minutes. With the
+defaults the real server never starts and each case runs three times.
 
-### Runner and frozen protocol
-
-The context-arm materializer remains a dry-run library. The calibration
-adapter uses the public task projection and selected pre-fix source. Keep
-`evaluatorAudit`, gold patches, revisions and hidden tests outside the model
-boundary. Preserve actual input and output usage alongside the outcomes.
-
-The [local runner](../benchmarks/edit-pilot/isolation.ts) uses disposable,
-unprivileged containers with bounded resources, a read-only root, no host
-mounts and no external network. The judge shares the guest with candidate
-code. Before a holdout, review the trust boundary and protect the judge and
-results from candidate interference. A disposable clone alone is suitable
-only for operator-trusted code.
-
-Freeze holdout task identities with repository/time separation from calibration,
-agent/model version, prompts, seeds/repetitions, context and execution budgets,
-tool permissions, timeouts, judging rules, statistical margins, and artifact
-custody before any candidate holdout run.
-
-### Comparison arms and outcomes
-
-- Compare no supplied context, a strong lexical baseline selected on calibration
-  (BM25F/FTS5), and current structural context on the same tasks.
-- Include full files selected from the same ranked paths at the same prompt
-  limit. Record how often no complete file fits. Separate that outcome from
-  a retrieval miss and retain both in the main comparison.
-- Fix search permissions across arms. The current materializer sets self-search
-  to `none`; an agentic grep/self-search arm needs an explicit protocol and must
-  include its searches in the measured cost. Do not label a static grep output
-  as a functioning agent baseline.
-- Include oracle or known-good context as a sensitivity control where feasible,
-  and same-budget wrong/shuffled context as negative controls. Treat these as
-  controls, not deployable competitors.
-- Measure executable task success, actual input/output tokens, model cost,
-  elapsed time, patch locality, and unrelated edits. Report index/build overhead
-  and its amortization separately. Retrieval Hits@K remains a diagnostic.
-- Retain paired results for all tasks, including misses, invalid runs, timeouts,
-  and errors. Follow frozen handling rules; never restrict the main comparison
-  to tasks both arms happened to solve.
-
-**Gate:** use a pre-registered paired decision: either better task success within
-a cost bound, or materially lower cost while the success confidence interval
-stays within a predefined non-inferiority margin. Neither branch may regress
-patch locality beyond its frozen bound. Failed controls or insufficient evidence
-produce invalid/inconclusive outcomes. The existing promotion gate's `eligible`
-label means protocol eligibility, not independent proof or runtime authorization.
-
-## 5. Decide what earns further investment
+- Every task must be newer than the model's stated knowledge cutoff. The newest
+  is from July 2026, so Claude Sonnet 5 (January 2026) qualifies. Sonnet 5.6 and
+  Opus 5.6 (October 2026) do not.
+- In the trial plugin's `.mcp.json` set `EMBEDDING_PROVIDER=none` and
+  `DB_PATH=${EVAL_DB}`, and give each case its index path as `EVAL_DB`. Settings from
+  the shell do not reach the server, and a case may set only `EVAL_` variables.
+  Build each index beforehand, outside the checkout.
+- Mark the check for tool use `with-only`, or it counts in both arms.
+- Rehearse the whole suite against a local stand-in for the model API first. The
+  reply text must reach the model in every plugin run.
+- Keep the traces, because token counts exist nowhere else. Publish task IDs and
+  results, not the source code inside the traces.
+- First run three tasks outside the 30 in both arms (six runs) to see how much one
+  run consumes.
+- A run stopped by a usage limit scores 0 without being graded, and the suite does
+  not mark itself partial. Repeat such runs. They do not show that the agent ignored
+  the tool.
 
 | Result | Decision |
 | --- | --- |
-| Retained holdout supports a scoped success or cost advantage | Continue the engine for the demonstrated repositories/tasks/configuration; validate local usability with a small external pilot |
-| No agent advantage, but reproducible diagnostics/evaluation are useful | Narrow investment to the evaluation harness and context inspection |
-| Results are inconclusive | Report the uncertainty; use a new preregistration and fresh holdout for further experiments |
-| Neither agent utility nor evaluation value justifies maintenance | Stop feature expansion and document the maintenance decision here |
+| At least 15 of the 30 plugin runs call `get_context_for_task` or `retrieve_context` | Go on to step 4 |
+| Fewer than 15 | Improve the instructions without ordering the call, load `get_context_for_task` at start (`anthropic/alwaysLoad`) and repeat the 30 plugin runs once |
+| Fewer than 15 again | Stop, and publish the result |
+| Also, tokens weighted as in step 4 are at least 25% higher with the plugin and the 95% interval is above zero | Shrink the reply before going on |
 
-Only after the base comparison works, evaluate **one temporal-validity mechanism**
-on real longitudinal tasks: stale decisions, renamed/removed symbols, branch or
-environment changes, repeated failures, and interrupted work. Compare the locked
-base pool against validity-aware reranking, absent/shuffled anchors, future-anchor
-replay, stale/current positive controls, and repeatability. Apply the same
-downstream success/cost/locality gate. A negative result leaves the mechanism at
-benchmark scope.
+The trial covers one model, one client and one kind of request. It cannot show a
+modest saving or better patches.
 
-A supported temporal result is a prerequisite for a separate reviewed runtime
-design with default-off integration, additive storage, explicit invalidation,
-and an identity rollback. Hierarchy, diversity/MMR, graph expansion, and further
-compressor/reranker sweeps remain deferred one-variable experiments. General graph
-platforms, cluster serving, graph DSLs, and enterprise policy are outside the
-current purpose.
+## 4. Second trial: could it pay off?
 
-Release is conditional on the decision above. Before a user-facing release,
-exercise an installed package through deterministic ingest → retrieve, verify
-Docker's advertised provider capabilities, review dependency findings, and make
-the commercial-license contact path concrete. A limited research-tool release
-must accurately state its evidence limits. See [licensing](../LICENSING.md).
+**Question.** If the search results were perfect, would they save enough to
+matter?
 
-## Verification and rollback
+**Tasks.** 60 issues chosen by the rules in step 3 and not used there. Only about
+80 repositories qualify, so allow up to two issues per repository and compute the
+intervals by repository. Adjust the number before the first run if the spread in
+cost from step 3 calls for it. Keep these tasks out of all work on steps 5 to 7.
 
-Documentation-only changes require link/reference checks, `git diff --check`,
-and `npm run claims:check` when claim navigation changes. Runtime and benchmark
-changes require build, both TypeScript checks, and relevant regression tests;
-run the full suite for shared retrieval/storage or evaluation infrastructure.
-Use Node `22.17.0` for the current judge policy (`.nvmrc`); `npm test` now checks
-that runtime up front. The permission fixture sets its initial mode explicitly,
-so the suite no longer requires a particular umask.
+**Arms.** Claude Code alone, and Claude Code with perfect results: the same tool
+and reply format, with fixed replies (the eval's mock files) that put the right
+files first. That makes 120 runs. Use the setup of step 3 without `--mocks off`,
+which ignores the mock files. Put the instruction to call the tool in the trial
+plugin, because both arms share the prompt. Repeat runs stopped by a usage limit here too.
+They are not failures.
+
+**Measure.** Tokens per run weighted by price (uncached input 1, cache write 1.25,
+cache read 0.1, output 5), compared task by task as a log ratio. Include failures
+and timeouts. Charge the opening prompt at one rate, because the arms share a
+cache. Do not use the existing promotion gate, which can score an arm of equal
+cost as 20% dearer.
+
+| Result | Decision |
+| --- | --- |
+| The 95% interval rules out a 15% saving | Stop retrieval work and publish the result |
+| Anything else | Go on to step 5 |
+
+In simulation this rule stops the project in 51 to 85% of trials when perfect
+results save nothing, and in 2 to 3% when they save 15%.
+
+The tasks ask where to change code, not how. In public agent runs, finding the
+right file is only about 8 to 13% of the cost of fixing an issue, so a trial of
+this size could not detect a saving on whole fixes.
+
+## 5. Make the index trustworthy
+
+1. **Store text and symbols for every file first, and embed afterwards.** On the
+   446-file project the first answer then took 5 to 9 seconds (*prototype*).
+2. **Check the disk before each answer.** Keep a small record per file (times,
+   size, inode), written only after the file is fully stored, and update any file
+   whose record differs. This builds a missing index, finishes an interrupted one
+   and catches branch switches, shell edits, renames and deletions. A reply waits
+   at most 20 seconds, leaves out files still to be read and says how many are
+   searchable. The check added 0.1 seconds on Django and 0.4 on Kubernetes
+   (*prototype*).
+3. **Then delete the three hooks**, and the text about them in `plugin/README.md`
+   and the plugin's skill. After the agent changes directory, the edit hook writes
+   to a second database or refuses the edit.
+4. **Answer only from the open project.** Today a shared database returns another
+   project's files, and notes that an earlier build saved.
+5. **Move the index out of the project**, where Git can commit or clean it, into the
+   user's data folder (`~/.local/share/spacefolding` on Linux), readable only by that
+   user.
+6. **Index everything Git does not ignore**, new files included. In a Git project,
+   let `.gitignore` decide about `data`, `build`, `out`, `target` and `coverage`.
+   Those names hide 1,075 tracked source files in eight large repositories. Skip
+   linked worktrees. Report the files left out, by reason and language, but not in
+   `skipped`: while that count is above 0, deleted files stay in the index.
+7. **Rebuild after an upgrade.** Put a format number in both the stored file hash
+   and the record from item 2. Without both, changes to splitting never reach
+   unchanged files.
+8. **Let parallel calls share one update.** On a new project 10 of 15 parallel
+   first calls failed.
+9. **Repair missing vectors.** After each pass, embed every chunk that has no
+   vector from the current model. Until then, search with the vectors that model
+   made instead of turning vector search off, and never use another model's.
+10. **Remove the chunk limit.** Move the 20,000-file check from the session-start
+    hook into the server, with a message that explains how to index a subfolder.
+
+The *prototype* of items 2, 4 and 9 and of removing the limit changes seven source
+files. It fails 22 existing tests that expect the old behaviour. Review them one
+by one: at least one protects against treating an unreadable ignore file as
+deleted files.
+
+**Done when** one script stops the first index partway, switches branch, edits,
+renames, adds and deletes files through the shell, changes directory and shares a
+database between two projects. After each step every returned line exists on disk.
+The final index equals a fresh one with no vector missing, and other projects are
+unchanged. An index from the previous build is rebuilt, and 15 parallel first calls
+succeed. After `init` and one session, `git status` shows at most `.mcp.json`.
+
+## 6. Find what the request names
+
+1. **Test the default ranker first.** The blocking CI gate runs a different one.
+   Seven of nine deliberate breaks passed it. A 49-line test on the frozen corpus
+   catches eight of the nine in about five seconds (*prototype*).
+2. **Let exact evidence outrank similarity.** A named path, a symbol or copied
+   error text should decide the ranking. Files: `src/core/retriever.ts`,
+   `src/core/query-planner.ts`, `src/storage/repository.ts`,
+   `src/types/index.ts`.
+
+   | Request, and what the reply must show | Today | *Prototype* |
+   | --- | ---: | ---: |
+   | Names a file: that file | 193 of 240 | 240 of 240 |
+   | "Where is NAME in PATH": the definition | 150 of 240 | 240 of 240 |
+   | Stack trace: the failing function | 34 of 160 | 152 of 160 |
+   | Error text quoted in a sentence: its line | 96 of 240 | 227 of 240 |
+
+   These use the default model on parts of Spring, Kubernetes, Rust and VS Code
+   (659 to 1,063 chunks each). On 300 commit subjects the prototype gained the
+   right first file on 11 and lost it on 4. All 1,506 tests pass with it.
+3. **Record constants as symbols**, so a request about a setting finds its
+   definition.
+4. **Store the first and last file line of each chunk.** Then show paths and line
+   ranges in replies, including for files that did not fit.
+5. **Keep non-Latin letters in keyword search.** Eight of ten test requests then
+   put the right file first, up from one (*prototype*).
+6. **Say when there is no answer.** Add one line if a named file is not indexed or
+   nothing matches well. Do not shorten the reply.
+
+**Done when** fresh samples of the same size from four other repositories reach
+235, 235, 145 and 215 for the four rows above, commit subjects lose nothing
+overall, and every printed line range opens the lines it names.
+
+## 7. Choose the default model
+
+The current default, `bge-small`, helps some requests and hurts others. Over 1,592
+tasks in 25 repositories it did not change how often the right file came first
+(−0.1 points, 95% interval −2.1 to +1.9). It gained 7.6 points on short questions
+about behaviour and lost 3.7 on commit text. It takes seconds of processor time
+per chunk, and its runtime is about 730 of the 780 MB install.
+
+A 16 MB static code model, `minishlab/blink-code-16M-int8`, put the right file
+first 3.5 points more often than the default (1.6 to 5.5) for a few milliseconds
+per chunk (*prototype*). It is one month old, so test it before switching.
+
+**Test.** Compare (A) today's model, (B) the static model and (C) no vectors, on
+one index per repository with the same limits. Score three request types
+separately: about 325 change requests, 465 behaviour questions from at least ten
+repositories the review did not use, and 150 new name lookups. Include one index
+above 10,000 chunks. Measure 1 divided by the rank of the first correct source
+file, and how often a correct file is in the default reply. Do not tune ranking
+weights on these tasks.
+
+An arm passes if it is less than 5 points (of 100) worse than A on both measures
+for all three request types, even at the lower end of the 95% interval.
+
+| Result | Default |
+| --- | --- |
+| B passes, and C fails or is clearly worse than B on questions (95% interval) | B |
+| C passes, and B fails or is not clearly better than C on questions | C, because it is cheapest |
+| Neither passes | A, embedding in the background |
+
+If B or C wins, make the model runtime an optional dependency.
+
+## 8. Third trial: does it pay off?
+
+Run Claude Code with the plugin on the 60 tasks of step 4, with the same model,
+CLI version and measure: 60 runs. If that model or version is gone, run all three
+arms again.
+
+**Guard.** The share of changed files the agent names. The interval must rule out
+a loss of 15 points. Also report how many runs called the tool, the elapsed time
+and the cost of building the index.
+
+| Result against Claude Code alone (take the first row that fits) | Decision |
+| --- | --- |
+| The plugin passes: its whole interval is a saving, the estimate is at least 15% and the guard holds | Continue, and claim only that it helps to find code |
+| Perfect results pass the same test and the plugin falls short | Fix use, ranking or the reply, whichever the runs show, and retest the plugin on tasks from another set |
+| Anything else | Run all three arms on the same tasks again and judge the average of both runs |
+
+Allow one extra round, a retest or a repeat. After it, anything but a pass means
+stop.
+
+A trial with hidden tests, and the gated
+[temporal-validity experiment](reference/validity-aware-context.md), come only
+after a pass. Building that experiment into the product would need its own
+reviewed design: off by default, additive storage, explicit invalidation and a
+switch that restores today's results.
+
+## 9. First release
+
+Publishing is the owner's decision. The tool is ready for it when:
+
+- steps 2, 5 and 7 are done, and a script with an empty home folder completes
+  every documented command and retrieves code from another project
+- it requires Node 22 and uses `better-sqlite3` 13.2 or later, which ships
+  ready-made binaries and needs no install script. Node 20 has been out of
+  support since April 2026. Check first that it loads `sqlite-vec`
+- `npm run smoke:package` passes on Linux, macOS and Windows with Node 22, 24 and
+  26. Until then, say it is tested on Linux only
+- the README opens with what it does, a sample reply, when ripgrep is enough and
+  how to install it in your own project, and says that better agent results are
+  unproven until step 8 shows them
+- Docker works from a fresh clone, or is no longer offered as a setup route. A
+  container cannot follow an agent that runs on the host
+- a contact for licensing and security is published, and the shipped packages
+  have been checked for advisories and licences
+
+Publish the npm package and the plugin marketplace together. A plugin installed
+from GitHub is copied without the rest of the repository, so ship the built server
+and its `package.json` inside it, and test that install before announcing it.
+
+## Any time: delete what nothing uses
+
+In a trial copy these cuts left the blocking gate's numbers unchanged. Every row
+after the first changes a command, tool or setting, so the owner approves those
+first.
+
+| Remove | Net lines |
+| --- | ---: |
+| Retired benchmarks, their result pages and `ralph.sh` (listed below) | 9,679 |
+| Both syntax-tree chunkers and unused types. The `symbols` command uses the index's extractor instead | 838 |
+| The hot, warm and cold scorer, the router, the dependency analyser and the graph strategy. No retrieval result changed. Also removes the `score`, `explain` and `graph` commands and four unadvertised tools. Add the test from step 6 first | 2,228 |
+| `ingest_project`, `ingest_directory` and `iterative_retrieve`, which duplicate advertised tools | about 280 |
+| The local compressor. LLMLingua moves to `benchmarks/` | 239 |
+| The SSE server mode, which the MCP specification has deprecated | 107 |
+
+- **First row.** `ralph.sh` and, in `benchmarks/`: `harm-*.ts`,
+  `legitimacy-eval.ts`, `ablation.ts`, `analyze-chunk-sweep.ts`,
+  `compression-comparison.ts`, `published-pipeline.ts`, `generate-tasks.ts`,
+  `dataset-large.json`, `run-ast-sweep.sh`, `run-chunk-sweep.sh`,
+  `run-model-comparison.sh`, and the six pages that `docs/index.md` lists as
+  historical snapshots. Delete `tests/benchmark-generate-tasks.test.ts` and trim
+  the nine matching tests from `tests/benchmark-secondary-cli.test.ts`. Correct the
+  commands in `CHUNK-SIZE-FINDINGS.md`, `GPU-REPRODUCTION.md` and
+  `MODEL-VERIFICATION.md`.
+- **Move first.** The tests for bearer tokens and remote binding run only through the
+  SSE mode, and three tests for ingest folders call only the old tool names. Two
+  tasks of the informational CI job name deleted files, so point that job at the
+  frozen corpus.
+- **Keep.** The `routing_history`, `compression_cache` and `dependencies` tables,
+  the version 6 export format, `src/security/http-policy.ts`,
+  `benchmarks/validity-aware/`, `HARM-FINDINGS.md` and `CHUNK-SIZE-FINDINGS.md`.
+
+## Decisions for the owner
+
+Decided on 27 December 2026:
+
+- **The goal is a tool.** It may still be in its research phase, so the plan treats
+  it that way until step 4 says to go on.
+- **Stored notes are not a feature.** `get_relevant_memory`, `ingest_context` and
+  the `item` mode of `ingest` are removed. Spacefolding indexes files only.
+
+Still open:
+
+| Decision | Recommendation | Needed before |
+| --- | --- | --- |
+| May the trials run, on the signed-in Claude plan or on an API key? One run is one Claude Code session working alone on one task. Six runs come first, then 60 to 90 for step 3, 120 for step 4 and 60 to 240 for step 8, or up to 360 if the model or CLI version is gone by then | Yes to the six, on the signed-in plan. They show how much of its usage limits one run takes. Then decide on steps 3 and 4. [One evaluation](https://dikrana.dev/blog/code-context-benchmarks-cant-tell/) of similar file-finding tasks reports $85 for 214 runs, about $0.40 each | Steps 3, 4 and 8 |
+| What saving on finding code would justify the tool? | 15%. This is a choice, not a measurement. It equals about 1 to 2% of the cost of fixing a whole issue | Step 4 |
+| Does a release wait for step 8? | No. Only claims about better results do | Step 9 |
+
+## Not doing
+
+- **Plain text search as the default.** It gains 14.0 points on commit text but
+  loses 24.9 on name lookups and 10.0 on questions.
+- **`EMBEDDING_PROVIDER=deterministic` as the default.** It selects a different
+  ranker, 8.5 points better than today's default on name lookups but 12.9 worse on
+  questions.
+- **A file watcher inside the server.** It needed 281 to 881 MB per server on
+  large projects and still returned old lines just after a branch switch.
+- **Longer replies, or a higher client limit.** In a cost model of public agent
+  runs, carrying a long reply costs more than finding the file could save.
+- **Another trial of a model that edits in one attempt**, on the 21 practice tasks
+  from this repository. Text and structural search never differed by more than one
+  task there.
+- **GPU, compression and reranker sweeps, graph expansion, or more excerpt
+  tuning** before step 8.
+- **Competing on general code search, or turning the benchmarks into a product.**
+  Established free tools already cover both.
+- **Stored notes or session memory.** With the default model, searches missed 3 of 16
+  saved notes beside 659 chunks of code and 5 of 16 beside 3,271. Without a model they
+  found 1 of 10 beside Django's code and none beside Superset's. Coding agents now
+  keep their own memory.
+- **Graph platforms, cluster serving, enterprise policy or any other new
+  capability**, until an agent trial shows that it helps.
+
+## Rules for every change
+
+Run the build, both type checks and the related tests. Run the full suite for
+shared retrieval, storage or evaluation code. `npm test` runs only on Node
+`22.17.0` (`.nvmrc`).
 
 ```sh
-umask 0022
 npm run build
 npm run lint
 npm run lint:benchmarks
@@ -740,25 +490,31 @@ npm run claims:check
 npm test
 ```
 
-Retrieval/ranking changes also require the frozen deterministic non-regression
-gate and affected real-data comparisons. The CPU gate guards software stability;
-it does not reproduce GPU superiority claims. Commands and artifact constraints
-are maintained in the [benchmark guide](howto/run-benchmarks.md).
-
-Keep changes small and reversible. Back up the index before storage work, confine
-file reconciliation to its project, and retain a rebuild path. Preserve stdio
-while changing SSE. Keep experiments outside production defaults; removing them
-must leave user data usable. Never repair a benchmark safety violation by
-modifying the user's source checkout. Production dependencies, public API changes,
-and destructive Git operations require separate review before implementation.
-
-## Reference material
-
-- [Documentation index](index.md): user guides and implemented behavior.
-- [Claims registry](../CLAIMS.md): historical and registered claims with evidence limits.
-- [Task-success contract](reference/task-success-contract.md): schemas, controls, isolation, and retention.
-- [Validity-aware context](reference/validity-aware-context.md): implemented experimental protocol and boundaries.
-- [Benchmark guide](howto/run-benchmarks.md): executable commands and input/output contracts.
-
-Reference documents describe behavior and evidence. Future priorities and phase
-status belong only in this roadmap.
+- **Documentation-only changes** need just a link check, `git diff --check` and,
+  when a claim changes, `npm run claims:check`.
+- **Ranking changes** also pass the frozen non-regression gate and, once it
+  exists, the default-ranker test from step 6. Compare before and after on real
+  repositories with the default model. The gate guards stability and does not show
+  that a ranking is better. Change its baseline only in its own commit, with the
+  old and new numbers. Commands are in the
+  [benchmark guide](howto/run-benchmarks.md).
+- **Storage changes** start with a backup of the index and keep a way to rebuild
+  it. Never treat an unreadable folder or ignore file as deleted files. Updating
+  one project must not change another project's files.
+- **Results** name their metric, denominator, commit, corpus revision, model and
+  index size. Keep their inputs and per-task outcomes in durable storage, not only
+  in `/tmp`, with a note of who ran them and when. Without these a result is
+  historical.
+- **Experiments** stay off by default and can be removed without losing user data.
+  They fix their tasks, prompts, permissions, limits, sample size and decision
+  rule before anyone sees a result, and use no task that helped to build what they
+  test. Misses, failures and timeouts stay in the denominator, and "inconclusive"
+  is a valid outcome.
+- **Claims** about better or cheaper work need agent runs. File ranking and source
+  coverage are diagnostics. A scripted search is not an agent.
+- **Answer keys**, later Git history and hidden tests stay away from the agent.
+  Executable tasks follow the
+  [task-success contract](reference/task-success-contract.md).
+- Keep changes small and reversible, and never edit a user's checkout to repair a
+  benchmark. New production dependencies, public API changes and destructive Git
+  operations need the owner's review first, unless a numbered step names them.

@@ -8,8 +8,8 @@ formatted output with two tokenizers. Neither measures patch success,
 follow-up tool use or the cost of an agent run.
 
 The [replay instructions](../docs/howto/run-benchmarks.md#measure-source-coverage)
-cover the two local diagnostics. The [roadmap](../docs/ROADMAP.md#measure-what-survives-the-context-budget)
-records the research and the release criteria. These are exploratory results.
+cover the two local diagnostics. The [engineering log](ENGINEERING-LOG.md#measure-what-survives-the-context-budget)
+records the research and the decision rules used then. These are exploratory results.
 They leave the existing acceptance thresholds unchanged.
 
 - **Source coverage.** At 1,024 estimated tokens the [new local pack](#how-much-changed-from-the-earlier-build)

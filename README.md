@@ -308,7 +308,7 @@ The [local timing report](https://github.com/BColsey/spacefolding/releases/tag/b
 compares two builds on TypeScript, Django, Rust and VS Code. All 464
 paired responses matched. Median time for later VS Code path searches
 fell by 19.1% and 23.4% on two indexes. The deterministic TypeScript
-results changed direction on the rebuild. See the [measurements and same-build control](docs/ROADMAP.md#paired-reader-replay)
+results changed direction on the rebuild. See the [measurements and same-build control](benchmarks/ENGINEERING-LOG.md#paired-reader-replay)
 or [run the comparison offline](docs/howto/run-benchmarks.md#compare-two-reader-builds-offline).
 
 ### File ranking in the historical GPU configuration
