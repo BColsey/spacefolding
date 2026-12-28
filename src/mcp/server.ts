@@ -8,7 +8,7 @@ import type { PipelineOrchestrator } from '../pipeline/orchestrator.js';
 import type { RetrievalMode, RetrievalStrategy } from '../types/index.js';
 import { RETRIEVAL_MODES, RETRIEVAL_STRATEGIES } from '../types/index.js';
 import { originalChunkId } from '../core/budget.js';
-import { formatContextPack } from '../core/context-pack.js';
+import { BRIEF_TOKENS, formatBriefReply, formatContextPack } from '../core/context-pack.js';
 import { createIngestPolicy } from '../security/ingest-policy.js';
 import { owningProjectRoot } from '../core/watch-paths.js';
 import { existsSync } from 'node:fs';
@@ -32,8 +32,9 @@ const VALID_INGEST_MODES = ['auto', 'project', 'directory'] as const;
 // ---- Shared input schemas (single-source-of-truth) -------------------------
 // retrieve_context has ONE canonical schema. The legacy alias entry in
 // TOOL_DEFINITIONS references this same object so the two definitions cannot
-// drift. (Legacy retrieve_context gaining the optional explain/score flags is
-// fine — default behavior is unchanged.)
+// drift.
+
+const MAX_TOKENS_DESCRIPTION = 'Leave unset for a short reply of at most 8,000 characters. Set it to get more code. Above about 8,000 tokens, Claude Code saves the reply to a file instead of showing it.';
 
 const RETRIEVE_CONTEXT_INPUT_SCHEMA = {
   type: 'object' as const,
@@ -44,7 +45,7 @@ const RETRIEVE_CONTEXT_INPUT_SCHEMA = {
     },
     maxTokens: {
       type: 'number',
-      description: 'Maximum token budget for results (default: auto based on query intent)',
+      description: MAX_TOKENS_DESCRIPTION,
     },
     strategy: {
       type: 'string',
@@ -71,22 +72,12 @@ const RETRIEVE_CONTEXT_INPUT_SCHEMA = {
     format: {
       type: 'string',
       enum: VALID_RETRIEVE_FORMATS,
-      description: 'Response format: json returns structured fields; pack returns an agent-ready Markdown context pack',
-    },
-    explain: {
-      type: 'boolean',
-      description:
-        'When true, fold explain_routing into the response: include a routingExplanation object (per-chunk tier/score/reasons + summary) describing why retrieved chunks were routed to their tiers',
-    },
-    score: {
-      type: 'boolean',
-      description:
-        'When true, fold score_context into the response: score+route all chunks into hot/warm/cold tiers for this query and include the routing (hot/warm/cold id lists + scores + reasons) in the response',
+      description: 'pack (default) returns Markdown: the matching files in rank order, then code. json returns every field, for programs',
     },
     response_format: {
       type: 'string',
       enum: VALID_RESPONSE_FORMATS,
-      description: 'Model-visible text verbosity. detailed (default) returns the full legacy body. concise returns only id/path/type/text/tier per chunk and moves scores/diagnostics into structuredContent to cut tokens.',
+      description: 'With format json: detailed (default) includes scores and diagnostics; concise returns only id, path, type, text, tier and name per chunk.',
     },
   },
   required: ['query'],
@@ -320,7 +311,7 @@ export const TOOL_DEFINITIONS = [
  * preserved); only the 3 canonical tools are advertised in ListTools.
  *
  * Canonical tools:
- *  - retrieve_context: focused retrieval (with optional explain/score folds).
+ *  - retrieve_context: focused retrieval.
  *  - ingest: unified ingest (project | directory | auto).
  *  - get_context_for_task: composite (ensure-ingested -> retrieve -> pack).
  */
@@ -328,7 +319,7 @@ export const CANONICAL_TOOL_DEFINITIONS = [
   // 1. retrieve_context (canonical copy; mirrors the alias in TOOL_DEFINITIONS).
   {
     name: 'retrieve_context',
-    description: 'Retrieve relevant context using focused structural/vector/text search with automatic budget control. Optional flags fold explain_routing (explain=true) and score_context (score=true) into the response.',
+    description: 'Search the indexed code with a question or a description. Returns the matching files in rank order and code from the best matches.',
     annotations: { readOnlyHint: true },
     inputSchema: RETRIEVE_CONTEXT_INPUT_SCHEMA,
   },
@@ -364,7 +355,7 @@ export const CANONICAL_TOOL_DEFINITIONS = [
   // 3. get_context_for_task (composite).
   {
     name: 'get_context_for_task',
-    description: 'One-shot composite: if the index is empty and rootPath is inside the server working directory or SF_INGEST_ROOTS, ingest that project first; then retrieve context for the task and pack it into the token budget. Returns ready-to-use context in a single call.',
+    description: 'Find the code a task is about. Returns the matching files in rank order and code from the best matches. If nothing is indexed yet, pass rootPath to index that project first.',
     annotations: { readOnlyHint: true },
     inputSchema: {
       type: 'object' as const,
@@ -379,7 +370,7 @@ export const CANONICAL_TOOL_DEFINITIONS = [
         },
         maxTokens: {
           type: 'number',
-          description: 'Maximum token budget for the packed context (default: auto).',
+          description: MAX_TOKENS_DESCRIPTION,
         },
         strategy: {
           type: 'string',
@@ -432,6 +423,14 @@ const TOOL_NAMES = new Set([
 // TOOL_NAMES union); they are simply no longer ADVERTISED in ListTools, which
 // only surfaces the 3 canonical tools.
 
+/** Claude Code shows this to the model at session start, and Codex reads the first 512 characters. */
+export const INSTRUCTIONS =
+  'Spacefolding searches an index of this project: TypeScript, JavaScript, Python, Rust, Go and Java source, docs and config. '
+  + 'Use get_context_for_task when you do not know where to look, for example: which files does this issue touch, how does this feature work, where is this behaviour implemented. '
+  + 'It returns the files to read and code from the best matches. '
+  + 'For an exact name, string or path, plain text search is faster. '
+  + 'The index can lag behind the disk, so read a file before you edit it.';
+
 export function createMCPServer(pipeline: PipelineOrchestrator): Server {
   // Trust boundary: confine ingest paths to the configured roots (cwd +
   // SF_INGEST_ROOTS). Without this an agent could ingest arbitrary absolute
@@ -439,23 +438,9 @@ export function createMCPServer(pipeline: PipelineOrchestrator): Server {
   const ingestPolicy = createIngestPolicy();
   const server = new Server(
     { name: 'spacefolding', version: '0.1.0' },
-    // structuredContent: machine-readable results returned out of model context
-    // (MCP 2025-06-18). resource_link content blocks accompany retrieve responses
-    // for lazy sf://chunk/{id} resolution. resources/prompts/elicitation are NOT
-    // advertised — verify Claude Code host support before investing (see Q3 note).
-    //
-    // NOTE: @modelcontextprotocol/sdk 1.29.0 types ServerCapabilities.tools as
-    // { listChanged?: boolean } (zod $strip), so `structuredContent` is an
-    // intentional extension field the SDK schema does not yet recognize. The
-    // server sends it in the initialization response. The SDK client strips
-    // this extension when parsing the response. Per-tool structuredContent
-    // in CallToolResult is supported directly.
-    {
-      capabilities: {
-        tools: { structuredContent: true },
-      },
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    } as any
+    // Replies are text only: a client that sees structuredContent, such as Claude
+    // Code, shows the model that instead of the text with the code.
+    { capabilities: { tools: {} }, instructions: INSTRUCTIONS }
   );
 
   // ListTools advertises ONLY the canonical surface. Legacy names stay callable
@@ -549,51 +534,11 @@ export function createMCPServer(pipeline: PipelineOrchestrator): Server {
           if (pipeline.getChunkCount() === 0) {
             return jsonResponse(emptyIndexHint());
           }
-          const maxTokens = args!.maxTokens as number | undefined;
-          const strategy = args!.strategy as RetrievalStrategy | undefined;
-          const mode = args!.mode as RetrievalMode | undefined;
-          const topK = args!.topK as number | undefined;
-          const returnLimit = args!.returnLimit as number | undefined;
-          const maxHops = args!.maxHops as number | undefined;
-          const format = (args!.format as string | undefined) ?? 'json';
-          const responseFormat = (args!.response_format as string | undefined) ?? 'detailed';
-          const explain = args!.explain === true;
-          const score = args!.score === true;
-
-          const result = await pipeline.retrieve(query, maxTokens, { strategy, mode, topK, returnLimit, maxHops });
-          if (format === 'pack') {
-            return textResponse(formatContextPack({ query, ...result }));
-          }
-          const folded: Record<string, unknown> = {};
-          if (explain) {
-            // Fold explain_routing: per-chunk tier/score/reasons + summary.
-            const explanation = await pipeline.explainRouting({ text: query });
-            folded.routingExplanation = explanation;
-          }
-          if (score) {
-            // Fold score_context: hot/warm/cold id lists + scores + reasons.
-            // Pass maxTokens so a caller setting maxTokens + score:true has the
-            // hot-tier budget honored. (Options otherwise left empty to match
-            // legacy score_context behavior.)
-            const scored = await pipeline.processContext(
-              { text: query, ...(maxTokens !== undefined ? { maxTokens } : {}) },
-              undefined,
-              {}
-            );
-            folded.routing = {
-              hot: scored.hot,
-              warm: scored.warm,
-              cold: scored.cold,
-              scores: scored.scores,
-              reasons: scored.reasons,
-            };
-          }
-          const { entries, structuredContent, resourceLinks } = buildStructuredSurface(result, pipeline);
-          if (responseFormat === 'concise') {
-            return jsonResponseStructured(buildConciseText(result, entries), structuredContent, resourceLinks);
-          }
-          const body = { ...buildRetrieveResponseBody(result, entries), ...folded };
-          return jsonResponseStructured(body, structuredContent, resourceLinks);
+          if (args!.format !== 'json') return contextReply(pipeline, query, args!);
+          const result = await pipeline.retrieve(query, args!.maxTokens as number | undefined, retrievalOptions(args!));
+          const entries = describeChunks(result, pipeline);
+          return jsonResponse(args!.response_format === 'concise'
+            ? buildConciseText(result, entries) : buildRetrieveResponseBody(result, entries));
         }
 
         case 'iterative_retrieve': {
@@ -717,19 +662,7 @@ export function createMCPServer(pipeline: PipelineOrchestrator): Server {
             }
           }
 
-          const maxTokens = args!.maxTokens as number | undefined;
-          const strategy = args!.strategy as RetrievalStrategy | undefined;
-          const mode = args!.mode as RetrievalMode | undefined;
-          const topK = args!.topK as number | undefined;
-          const returnLimit = args!.returnLimit as number | undefined;
-          const maxHops = args!.maxHops as number | undefined;
-          const result = await pipeline.retrieve(task, maxTokens, { strategy, mode, topK, returnLimit, maxHops });
-          // The composite is the "ready-to-use context in one call" flagship —
-          // it mirrors retrieve_context's response richness (omitted/dropped/
-          // compressed diagnostics + per-chunk retrievalSources/Scores/Reasons)
-          // via the shared buildRetrieveResponseBody helper, then adds `task`.
-          const { entries, structuredContent, resourceLinks } = buildStructuredSurface(result, pipeline);
-          return jsonResponseStructured({ task, ...buildRetrieveResponseBody(result, entries) }, structuredContent, resourceLinks);
+          return contextReply(pipeline, task, args!);
         }
 
         default:
@@ -763,9 +696,34 @@ function errorResponse(message: string) {
   };
 }
 
-function buildStructuredSurface(result: RetrieveResult, pipeline: PipelineOrchestrator) {
+function retrievalOptions(args: Record<string, unknown>) {
+  return {
+    strategy: args.strategy as RetrievalStrategy | undefined,
+    mode: args.mode as RetrievalMode | undefined,
+    topK: args.topK as number | undefined,
+    returnLimit: args.returnLimit as number | undefined,
+    maxHops: args.maxHops as number | undefined,
+  };
+}
+
+/** Short by default, because a long reply costs more than it saves. Setting maxTokens asks for a full pack. */
+async function contextReply(pipeline: PipelineOrchestrator, query: string, args: Record<string, unknown>) {
+  const maxTokens = args.maxTokens as number | undefined;
+  const result = await pipeline.retrieve(query, maxTokens ?? BRIEF_TOKENS, retrievalOptions(args));
+  if (maxTokens !== undefined) return textResponse(formatContextPack({ query, ...result }));
+  const rank = new Map(result.retrieval.map((r, index) => [r.chunkId, index]));
+  const position = (chunk: { id: string }) => rank.get(chunk.id) ?? rank.size;
+  // List every ranked file, also those whose code did not fit.
+  const ranked = pipeline.getSelectedChunks([...rank.keys()]).sort((a, b) => position(a) - position(b));
+  const files = new Set(ranked.flatMap(chunk => chunk.path ?? []));
+  const chunks = result.chunks.map(chunk => ({ chunk, at: position({ id: originalChunkId(chunk) }) }))
+    .sort((a, b) => a.at - b.at).map(({ chunk }) => chunk);
+  return textResponse(formatBriefReply([...files], chunks));
+}
+
+function describeChunks(result: RetrieveResult, pipeline: PipelineOrchestrator) {
   const byId = new Map(result.retrieval.map(r => [r.chunkId, r]));
-  const entries = result.chunks.map(chunk => {
+  return result.chunks.map(chunk => {
     const sourceId = originalChunkId(chunk);
     const symbols = pipeline.getSymbolsForChunk(sourceId);
     // The first declaration in an oversized chunk can be outside its excerpt.
@@ -773,29 +731,11 @@ function buildStructuredSurface(result: RetrieveResult, pipeline: PipelineOrches
       : symbols.find(s => s.signature && chunk.text.includes(s.signature));
     const location = chunk.path ?? chunk.source;
     const name = symbol ? `${location}:${symbol.name}` : location || chunk.type;
-    return { chunk, sourceId, retrieval: byId.get(sourceId), symbol, name, tier: result.tiers.get(chunk.id) ?? 'warm' };
+    return { chunk, retrieval: byId.get(sourceId), name, tier: result.tiers.get(chunk.id) ?? 'warm' };
   });
-  const scores: Record<string, unknown> = {};
-  const sources: Record<string, unknown> = {};
-  for (const e of entries) {
-    if (e.retrieval?.sourceScores) scores[e.chunk.id] = e.retrieval.sourceScores;
-    if (e.retrieval?.sources) sources[e.chunk.id] = e.retrieval.sources;
-  }
-  const structuredContent = {
-    scores,
-    sources,
-    chunks: entries.map((e) => ({ id: e.chunk.id, path: e.chunk.path, symbol: e.symbol?.name ?? null, tier: e.tier, tokens: e.chunk.tokensEstimate })),
-  };
-  const resourceLinks = entries.map((e) => ({
-    type: 'resource_link' as const,
-    uri: `sf://chunk/${encodeURIComponent(e.sourceId)}`,
-    name: e.name,
-    description: `${e.chunk.type} chunk (${e.tier})`,
-  }));
-  return { entries, structuredContent, resourceLinks };
 }
 
-type RetrieveEntries = ReturnType<typeof buildStructuredSurface>['entries'];
+type RetrieveEntries = ReturnType<typeof describeChunks>;
 
 function buildConciseText(result: RetrieveResult, entries: RetrieveEntries): unknown {
   return {
@@ -811,35 +751,16 @@ function buildConciseText(result: RetrieveResult, entries: RetrieveEntries): unk
     budget: result.budget,
     hardBudget: result.hardBudget,
     utilization: result.utilization,
-    note: 'Concise view. Full scores/sources/diagnostics are in structuredContent (out of context). If results are too broad, narrow your query with a specific identifier (function/type name).',
-  };
-}
-
-function jsonResponseStructured(data: unknown, structuredContent: Record<string, unknown>, resourceLinks: Array<Record<string, unknown>>) {
-  return {
-    content: [
-      { type: 'text' as const, text: JSON.stringify(data, null, 2) },
-      ...(resourceLinks.map((link) => ({ ...link }) as object)),
-    ],
-    structuredContent,
   };
 }
 
 /**
  * The shape returned by `pipeline.retrieve(...)`. Declared once here (derived
- * from the orchestrator method so it cannot drift) and shared by the
- * retrieve_context and get_context_for_task handlers when building responses.
+ * from the orchestrator method so it cannot drift).
  */
 type RetrieveResult = Awaited<ReturnType<PipelineOrchestrator['retrieve']>>;
 
-/**
- * Builds the per-chunk mapped array + retrieval diagnostics object that both
- * `retrieve_context` and `get_context_for_task` return. Extracted so the
- * composite flagship mirrors retrieve_context's response richness exactly
- * (omitted/dropped/compressed lists + per-chunk retrievalSources/Scores/Reasons
- * + compressedFrom). retrieve_context's output shape is unchanged — the
- * composite GAINS parity.
- */
+/** The full JSON reply of retrieve_context: every chunk plus retrieval diagnostics. */
 function buildRetrieveResponseBody(result: RetrieveResult, entries: RetrieveEntries) {
   return {
     chunks: entries.map(({ chunk: c, tier, retrieval }) => ({

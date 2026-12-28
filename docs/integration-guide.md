@@ -128,19 +128,19 @@ sequenceDiagram
   participant Spacefolding
   Claude->>Spacefolding: get_context_for_task(task, rootPath)
   note over Spacefolding: empty index + allowed rootPath -> ingest project
-  Spacefolding-->>Claude: packed task context + diagnostics
-  Claude->>Spacefolding: retrieve_context(query, mode=focused)
-  Spacefolding-->>Claude: focused follow-up context
+  Spacefolding-->>Claude: ranked files + code from the best matches
+  Claude->>Spacefolding: retrieve_context(query)
+  Spacefolding-->>Claude: the same for a follow-up question
 ```
 
 1. Use `get_context_for_task` as the one-call default. It ingests an allowed
-   `rootPath` when the index is empty, then returns task context. In Claude Code
-   the reply lists file names only for now, so follow it with step 3.
+   `rootPath` when the index is empty, then returns the matching files and code
+   from the best matches.
 2. Use `ingest` when you want explicit control over project or directory
    ingestion.
 3. Use `retrieve_context` for focused follow-up context during implementation.
-   In Claude Code pass `format: "pack"` and a `maxTokens` of about 8,000. The
-   other formats show no code there yet.
+   Set `maxTokens`, up to about 8,000, when you need more code. Claude Code saves
+   longer replies to a file instead of showing them.
 
 The older tool names (`ingest_project`, `score_context`,
 `explain_routing`, and others) remain callable as aliases via `CallTool` with
@@ -155,7 +155,6 @@ One-call default:
 {
   "task": "Fix retrieval budget overflow in the focused pipeline",
   "rootPath": "/path/to/project",
-  "maxTokens": 50000,
   "strategy": "structural",
   "mode": "focused"
 }
@@ -180,8 +179,7 @@ Retrieve context:
   "query": "how does routing decide hot warm and cold tiers",
   "mode": "focused",
   "strategy": "structural",
-  "maxTokens": 8000,
-  "format": "pack"
+  "maxTokens": 8000
 }
 ```
 

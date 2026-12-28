@@ -432,7 +432,7 @@ describe('MCP interface', () => {
     expect(props.maxHops?.description).toContain('default: 1 for graph strategy');
     expect(props.maxHops?.description).toContain('0 otherwise');
     expect(props.maxHops?.description).toContain('disabled');
-    expect(props.format?.description).toContain('agent-ready Markdown context pack');
+    expect(props.format?.description).toContain('Markdown');
   });
 
   it('iterative_retrieve describes structural default strategy wiring', () => {
@@ -481,6 +481,7 @@ describe('MCP retrieve_context tool calls', () => {
       mode: 'focused',
       maxTokens: 8_000,
       topK: 10,
+      format: 'json',
     });
     const selected = result.chunks.find((chunk) => chunk.path === 'src/mcp/diagnostics.ts');
 
@@ -525,6 +526,7 @@ describe('MCP retrieve_context tool calls', () => {
       strategy: 'text',
       mode: 'focused',
       maxTokens: 50_000,
+      format: 'json',
     });
     const broad = await callMcpTool<{
       targetBudget: number;
@@ -534,6 +536,7 @@ describe('MCP retrieve_context tool calls', () => {
       strategy: 'text',
       mode: 'broad',
       maxTokens: 50_000,
+      format: 'json',
     });
     const exhaustive = await callMcpTool<{
       targetBudget: number;
@@ -543,6 +546,7 @@ describe('MCP retrieve_context tool calls', () => {
       strategy: 'text',
       mode: 'exhaustive',
       maxTokens: 50_000,
+      format: 'json',
     });
 
     expect(focused.selectionPolicy.mode).toBe('focused');
@@ -829,7 +833,7 @@ describe('Web inspector interface', () => {
     expect(response.status).toBe(200);
     const web = response.json<{ chunks: Array<{text: string}>; totalTokens: number }>();
     const mcp = await callMcpTool<typeof web>(pipeline, 'retrieve_context', {
-      query: 'issueSession', strategy: 'text', maxTokens: 40,
+      query: 'issueSession', strategy: 'text', maxTokens: 40, format: 'json',
     });
     expect(web.chunks).toEqual(mcp.chunks);
     expect(web.chunks).toMatchObject([{

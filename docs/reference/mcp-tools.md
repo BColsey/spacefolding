@@ -19,8 +19,8 @@ The 3 canonical (advertised) tools:
 
 | Tool | Purpose |
 | --- | --- |
-| `get_context_for_task` | One-call default. Ensures the index is populated (ingests `rootPath` first if empty and allowed), then retrieves + packs task-relevant context into the token budget. |
-| `retrieve_context` | Hybrid RAG retrieval (structural / vector / text / graph) with token budget control. Optional `explain` / `score` flags fold routing explanation and hot/warm/cold scoring into the response. |
+| `get_context_for_task` | One-call default. Indexes `rootPath` first if nothing is indexed and the path is allowed, then returns the matching files and code from the best matches. |
+| `retrieve_context` | The same search (structural / vector / text / graph) for a specific query, with an optional JSON reply for programs. |
 | `ingest` | Index files. `mode: auto \| project \| directory`. Indexes a path tree inside the server's working directory or `SF_INGEST_ROOTS`. |
 
 ## Common Workflow
@@ -33,8 +33,7 @@ sequenceDiagram
   participant Spacefolding
   Agent->>Spacefolding: get_context_for_task(task, rootPath?)
   note over Spacefolding: empty index + allowed rootPath -> ingest project
-  note over Spacefolding: retrieve + pack into token budget
-  Spacefolding-->>Agent: selected chunks + retrieval diagnostics (omitted/dropped/compressed)
+  Spacefolding-->>Agent: ranked files + code from the best matches
 ```
 
 Explicit-step alternative:
@@ -44,26 +43,24 @@ sequenceDiagram
   participant Agent
   participant Spacefolding
   Agent->>Spacefolding: ingest(path)
-  Agent->>Spacefolding: retrieve_context(query, maxTokens, strategy, mode)
-  Spacefolding-->>Agent: selected chunks + retrieval metadata
-  note over Agent: add explain=true / score=true to fold routing into the same call
+  Agent->>Spacefolding: retrieve_context(query, strategy, mode)
+  Spacefolding-->>Agent: ranked files + code from the best matches
 ```
 
 ## get_context_for_task
 
 The composite one-call default. If the index is empty:
 
-- with an allowed `rootPath` (inside the server's working directory or `SF_INGEST_ROOTS`): ingests that project first, then retrieves + packs;
+- with an allowed `rootPath` (inside the server's working directory or `SF_INGEST_ROOTS`): ingests that project first, then retrieves;
 - with no `rootPath`: returns an empty-index self-heal hint suggesting the canonical `ingest` tool;
 - with any other `rootPath`: refused.
 
-When the index is populated, it retrieves and packs. The response mirrors `retrieve_context`'s diagnostics (omitted / dropped / compressed counts + per-chunk retrieval sources/scores/reasons) and adds `task`, and, like `retrieve_context`, attaches structuredContent + resource_link blocks (see [Response surface](#response-surface)).
+See [replies](#replies) for what comes back.
 
 ```json
 {
   "task": "Fix retrieval budget overflow in the focused pipeline",
   "rootPath": "/path/to/project",
-  "maxTokens": 50000,
   "strategy": "structural",
   "mode": "focused"
 }
@@ -73,7 +70,7 @@ When the index is populated, it retrieves and packs. The response mirrors `retri
 | --- | --- | --- | --- |
 | `task` | Yes | — | The task to gather context for (used as the retrieval query). String. |
 | `rootPath` | No | — | Project root to ingest first if the index is empty. Must be inside the server's working directory or `SF_INGEST_ROOTS`. |
-| `maxTokens` | No | Auto | Limit on estimated chunk content, including excerpts. Formatting and diagnostics are extra. |
+| `maxTokens` | No | Short reply | Ask for more code: a limit on estimated chunk content, including excerpts. Formatting and diagnostics are extra. |
 | `strategy` | No | Adaptive | `structural`, `hybrid`, `vector`, `text`, or `graph`. |
 | `mode` | No | `focused` | Retrieval selection mode: `focused`, `broad`, or `exhaustive`. |
 | `topK` | No | Adaptive | Max retrieval candidates before selection and token budgeting. |
@@ -82,53 +79,40 @@ When the index is populated, it retrieves and packs. The response mirrors `retri
 
 ## retrieve_context
 
-Focused structural / vector / text retrieval with automatic token-budget control. Two optional boolean flags fold legacy tools into the response:
-
-- `explain: true` folds `explain_routing` — adds a `routingExplanation` object (per-chunk tier / score / reasons + summary).
-- `score: true` folds `score_context` — adds a `routing` object (`hot` / `warm` / `cold` id lists + `scores` + `reasons`).
+Structural, vector and text retrieval for a specific query.
 
 ```json
 {
   "query": "where does focused retrieval set target budgets",
   "strategy": "structural",
-  "mode": "focused",
-  "maxTokens": 50000,
-  "returnLimit": 15,
-  "maxHops": 0,
-  "format": "pack",
-  "response_format": "detailed",
-  "explain": false,
-  "score": false
+  "mode": "focused"
 }
 ```
 
 | Parameter | Required | Default | Description |
 | --- | --- | --- | --- |
 | `query` | Yes | — | Task-shaped search query. |
-| `maxTokens` | No | Adaptive | Limit on estimated chunk content, including excerpts. Formatting and diagnostics are extra. |
+| `maxTokens` | No | Short reply | Ask for more code: a limit on estimated chunk content, including excerpts. Formatting and diagnostics are extra. With `format: json` the default is adaptive. |
 | `strategy` | No | Adaptive | `structural`, `hybrid`, `vector`, `text`, or `graph`. (`structural` when code symbols are indexed, otherwise adaptive on embedding provider.) |
 | `mode` | No | `focused` | `focused` (compact high-confidence), `broad` (more coverage), or `exhaustive` (legacy breadth). |
 | `topK` | No | Adaptive | Retrieval candidates before selection. |
 | `returnLimit` | No | `topK` | Scored candidates considered before budget fill. |
 | `maxHops` | No | Strategy-dependent | Graph traversal hops (default `1` for `graph`, `0` otherwise; disabled unless requested). |
-| `format` | No | `json` | `json` returns structured fields. `pack` returns an agent-ready Markdown context pack with selected chunks, reasons, token use, and omissions. |
-| `explain` | No | `false` | When `true`, include a `routingExplanation` object explaining why retrieved chunks were routed to their tiers. |
-| `score` | No | `false` | When `true`, score + route all chunks into hot/warm/cold for this query and include the `routing` object in the response. |
-| `response_format` | No | `detailed` | `detailed` includes diagnostics. `concise` returns the ID, path, type, text, tier and display name per chunk. |
+| `format` | No | `pack` | `pack` returns Markdown. `json` returns every field, for programs. |
+| `response_format` | No | `detailed` | With `format: json`: `detailed` includes diagnostics. `concise` returns the ID, path, type, text, tier and display name per chunk. |
 
-### Response surface
+### Replies
 
-Both `retrieve_context` and `get_context_for_task` return a **structuredContent**
-object (`{ scores, sources, chunks[] }`) plus one **resource_link** content block
-per chunk. The URI `sf://chunk/{id}` identifies the stored source, including
-for excerpts. Scores and sources use the returned chunk ID. The server
-advertises `tools: { structuredContent: true }`. It does not advertise an MCP
-resource reader.
+Both retrieval tools return one text block and nothing else. Claude Code shows the
+model `structuredContent` instead of the text when a reply has both, so earlier builds
+delivered file names without code.
 
-With `response_format: concise`, scores and sources remain available in
-`structuredContent`. The text body omits those fields and detailed ranking
-diagnostics. With `format: pack`, the response contains just the Markdown
-context pack, without `structuredContent` or `resource_link` blocks.
+- **By default** the reply is Markdown of at most 8,000 characters: up to ten matching
+  files in rank order, then code from the best matches, cut to fit.
+- **With `maxTokens`** it is a full context pack within that limit, with the reason for
+  each chunk and what was left out. Above about 8,000 tokens a pack can pass 50,000
+  characters. Claude Code then saves it to a file and shows the model only the path.
+- **With `format: json`** (`retrieve_context` only) it is JSON, for programs.
 
 Detailed JSON uses `tier: "compressed"` for both excerpts and summaries.
 `compressedFrom` identifies the indexed source. An excerpt can include a
@@ -140,9 +124,8 @@ for the estimation rule and an example.
 
 If your client controls the text sent to the model, it can keep diagnostics
 locally and send a compact list of path and text pairs. Request
-`response_format: concise`, check that the call succeeded and parse the
-JSON in the first text block. Use its `chunks` array. The entries in
-`structuredContent` contain metadata and omit the text.
+`format: json` with `response_format: concise`, check that the call succeeded
+and parse the JSON in the text block. Use its `chunks` array.
 
 The following Python example tries each returned chunk in order. It counts
 the exact serialized string after adding an entry, including escaped quotes,
@@ -216,8 +199,8 @@ Ten names are registered in the legacy tool map and remain **fully callable via 
 | `ingest_project` | Still callable; project ingest with `includeDocs` / `includeTests` / `includeBenchmarks`. Canonical equivalent: `ingest` with `mode: "project"`. |
 | `ingest_directory` | Still callable; bulk directory ingest. Canonical equivalent: `ingest` with `mode: "directory"`. |
 | `retrieve_context` | Still callable; **is** a canonical tool (also advertised). |
-| `score_context` | Still callable; score + route chunks into hot/warm/cold. Canonical equivalent: `retrieve_context` with `score: true` (folded into the response). |
-| `explain_routing` | Still callable; per-chunk tier/score/reason explanation. Canonical equivalent: `retrieve_context` with `explain: true`. |
+| `score_context` | Still callable; score + route chunks into hot/warm/cold. (No canonical fold.) |
+| `explain_routing` | Still callable; per-chunk tier/score/reason explanation. (No canonical fold.) |
 | `compress_context` | Still callable; compress specified chunks into a structured summary. (No canonical fold — keep using the alias.) |
 | `iterative_retrieve` | Still callable; multi-round retrieval with query expansion. (No canonical fold — keep using the alias.) |
 | `update_context_graph` | Still callable; add/remove dependency links. (No canonical fold — keep using the alias.) |

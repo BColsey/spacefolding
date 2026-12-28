@@ -11,11 +11,7 @@ Spacefolding is an MCP server that manages context for coding agents. It ingests
   "mcpServers": {
     "spacefolding": {
       "command": "node",
-      "args": ["/path/to/spacefolding/dist/main.js", "serve"],
-      "env": {
-        "DB_PATH": "/path/to/spacefolding/data/spacefolding.db",
-        "MODEL_PATH": "/path/to/spacefolding/data/models"
-      }
+      "args": ["/path/to/spacefolding/dist/main.js", "serve"]
     }
   }
 }
@@ -28,21 +24,17 @@ First-time: run `node dist/main.js download-model` to get the embedding model.
 
 ## Tool Summary
 
-Spacefolding advertises **3 canonical tools** (token-efficient surface). Nine older tool names (`ingest_project`, `score_context`, `explain_routing`, etc.) remain callable as aliases via `CallTool` for backward compatibility — each keeps its own handler and original output shape, they are just not advertised in `ListTools`.
-
 | Tool | What it does |
 |------|-------------|
-| `get_context_for_task` | **One-call default.** Ensures the index is populated (ingests `rootPath` if empty + allowed), then retrieves + packs task context into the token budget |
-| `retrieve_context` | **Hybrid RAG retrieval** — vector + FTS5 + graph, with token budget. Optional `explain` / `score` flags fold routing explanation and hot/warm/cold scoring into the response |
-| `ingest` | **Index files** — `mode: auto \| project \| directory`. Indexes a path tree inside the working directory or `SF_INGEST_ROOTS` |
+| `get_context_for_task` | **Start here.** Returns the files a task is about, in rank order, and code from the best matches. If nothing is indexed yet, pass `rootPath` to index that project first |
+| `retrieve_context` | The same search for a specific query, with an optional JSON reply for programs |
+| `ingest` | Index a project or folder inside the working directory or `SF_INGEST_ROOTS` |
 
-## Recommended Flow
+Replies stay under 8,000 characters. Set `maxTokens` for more code, up to about 8,000
+tokens: Claude Code saves longer replies to a file instead of showing them.
 
-```
-1. get_context_for_task(task, rootPath?)  # one-call default; auto-ingests if index empty, then retrieves+packs
-2. retrieve_context(query, ...)            # explicit hybrid RAG with token budget
-                                           # in Claude Code pass format="pack", maxTokens=8000: other replies show no code there yet
-3. ingest(...)                             # explicit ingest: project or directory path
-```
+## When to use it
 
-Alias migration cheatsheet: `ingest_project`/`ingest_directory` → `ingest` (project/directory); `score_context` → `retrieve_context` with `score: true`; `explain_routing` → `retrieve_context` with `explain: true`; `compress_context`, `iterative_retrieve`, `update_context_graph`, `list_context`, `delete_context` keep their dedicated behavior (call by legacy name).
+Use it when you do not know where to look: which files an issue touches, how a feature
+works, where a behaviour is implemented. For an exact name, string or path, plain text
+search is faster. The index can lag behind the disk, so read a file before you edit it.

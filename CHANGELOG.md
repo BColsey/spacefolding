@@ -5,6 +5,21 @@ All notable changes to Spacefolding are documented here. This project adheres to
 
 ## [Unreleased]
 
+### Agents get code (2026-12-27)
+
+- `get_context_for_task` and `retrieve_context` now return one Markdown text block:
+  up to ten matching files in rank order, then code from the best matches. In Claude
+  Code they used to show the model file names and scores without any code, because it
+  reads `structuredContent` instead of the text. That field and the `sf://` links,
+  which nothing could open, are gone.
+- The default reply is at most 8,000 characters. On 364 requests over Django, Superset,
+  Spring and Kubernetes each one contained code and the longest had 7,477. Set
+  `maxTokens` for a full pack.
+- `retrieve_context` returns JSON only with `format: "json"`. Its `explain` and `score`
+  options are gone. On 1,830 chunks `explain` returned about 171,000 tokens.
+- The server tells the agent what is indexed, when to use it and when plain text search
+  is better.
+
 ### Ignored and private files stay out (2026-12-27)
 
 - `ingest <folder>` and the MCP tool's directory mode now follow `.gitignore`. They
@@ -33,9 +48,7 @@ All notable changes to Spacefolding are documented here. This project adheres to
   `ingest_context` are gone, and so is the `item` mode of `ingest` with its
   `content`, `source` and `language` parameters. `ingest` requires a `path` and
   refuses text. The CLI option `ingest --source`, which had no effect, is gone too.
-- Use `retrieve_context` instead of `get_relevant_memory`. In Claude Code pass
-  `format: "pack"` and a `maxTokens` of about 8,000. The default replies show file
-  names but no code there yet.
+- Use `get_context_for_task` or `retrieve_context` instead of `get_relevant_memory`.
 - `get_relevant_memory` ran the ordinary search, so saved notes competed with code.
   With the default model it found 13 of 16 notes beside 659 chunks of code and 11 of
   16 beside 3,271. Without a model it found one of ten beside Django's code and

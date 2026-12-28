@@ -136,7 +136,7 @@ describe('MCP indexed reads', () => {
       const empty = await callTool(pipeline, 'retrieve_context', { query });
       expect(JSON.parse(empty.text).empty).toBe(true);
       const item = await pipeline.ingest('conversation', 'lookupmarker reference', 'fact');
-      const found = await callTool(pipeline, 'retrieve_context', { query, strategy: 'text' });
+      const found = await callTool(pipeline, 'retrieve_context', { query, strategy: 'text', format: 'json' });
       expect(JSON.parse(found.text).chunks[0].id).toBe(item.id);
       expect(stats).not.toHaveBeenCalled();
       expect(scan).not.toHaveBeenCalled();
@@ -190,85 +190,6 @@ describe('MCP destructive annotations on mutating tools', () => {
       const tool = TOOL_DEFINITIONS.find((def) => def.name === name);
       expect(tool, `tool ${name} should exist`).toBeDefined();
       expect(tool?.annotations?.destructiveHint).toBe(true);
-    }
-  });
-});
-
-describe('retrieve_context explain/score flags', () => {
-  it('exposes optional explain and score boolean params in the schema', () => {
-    const retrieve = TOOL_DEFINITIONS.find((def) => def.name === 'retrieve_context');
-    const props = retrieve?.inputSchema.properties as Record<string, { type?: string; description?: string }>;
-    expect(props.explain?.type).toBe('boolean');
-    expect(props.score?.type).toBe('boolean');
-    expect(props.explain?.description).toContain('explain_routing');
-    expect(props.score?.description).toContain('score_context');
-  });
-
-  it('explain=true folds a routingExplanation (per-chunk reasons + summary) into the response', async () => {
-    const { pipeline, dbPath } = createEmptyPipeline();
-    try {
-      await pipeline.ingest('file', 'function explainScoreFlag() { return true; }', 'code', 'src/flags.ts', 'typescript');
-      const result = await callTool(pipeline, 'retrieve_context', {
-        query: 'explain score flag',
-        explain: true,
-      });
-      const parsed = JSON.parse(result.text) as Record<string, unknown>;
-      const explanation = parsed.routingExplanation as {
-        routing?: Array<{ chunkId: string; tier: string; reasons: string[] }>;
-        summary?: string;
-      };
-      expect(explanation).toBeDefined();
-      expect(typeof explanation.summary).toBe('string');
-      expect(Array.isArray(explanation.routing)).toBe(true);
-      expect(explanation.routing!.length).toBeGreaterThan(0);
-      expect(explanation.routing![0]).toHaveProperty('tier');
-      expect(explanation.routing![0]).toHaveProperty('reasons');
-    } finally {
-      pipeline.close();
-      void dbPath;
-    }
-  });
-
-  it('score=true folds hot/warm/cold routing lists + scores into the response', async () => {
-    const { pipeline, dbPath } = createEmptyPipeline();
-    try {
-      await pipeline.ingest('file', 'function scoreFlagHandler() { return "scored"; }', 'code', 'src/score.ts', 'typescript');
-      const result = await callTool(pipeline, 'retrieve_context', {
-        query: 'score flag handler',
-        score: true,
-      });
-      const parsed = JSON.parse(result.text) as Record<string, unknown>;
-      const routing = parsed.routing as {
-        hot: string[];
-        warm: string[];
-        cold: string[];
-        scores: Record<string, number>;
-        reasons: Record<string, string[]>;
-      };
-      expect(routing).toBeDefined();
-      expect(Array.isArray(routing.hot)).toBe(true);
-      expect(Array.isArray(routing.warm)).toBe(true);
-      expect(Array.isArray(routing.cold)).toBe(true);
-      expect(typeof routing.scores).toBe('object');
-      expect(typeof routing.reasons).toBe('object');
-    } finally {
-      pipeline.close();
-      void dbPath;
-    }
-  });
-
-  it('omits routingExplanation/routing when neither flag is set (default shape unchanged)', async () => {
-    const { pipeline, dbPath } = createEmptyPipeline();
-    try {
-      await pipeline.ingest('file', 'function noFlagsDefault() { return 1; }', 'code', 'src/noop.ts', 'typescript');
-      const result = await callTool(pipeline, 'retrieve_context', { query: 'no flags' });
-      const parsed = JSON.parse(result.text) as Record<string, unknown>;
-      expect(parsed.routingExplanation).toBeUndefined();
-      expect(parsed.routing).toBeUndefined();
-      expect(Array.isArray(parsed.chunks)).toBe(true);
-    } finally {
-      pipeline.close();
-      void dbPath;
     }
   });
 });
@@ -360,10 +281,9 @@ describe('legacy tool-name aliases remain callable via CallTool', () => {
       for (const name of legacyNames) {
         const args = minimalArgs[name];
         const result = await callTool(pipeline, name, args);
-        const parsed = JSON.parse(result.text) as Record<string, unknown>;
         // The defining assertion: the name was recognized + dispatched. An
         // unrecognized name returns { error: "Unknown tool: <name>" }.
-        expect(String(parsed.error ?? ''), `${name} must NOT be rejected as Unknown tool`).not.toContain('Unknown tool');
+        expect(result.text, `${name} must NOT be rejected as Unknown tool`).not.toContain('Unknown tool');
       }
     } finally {
       if (prevRoots === undefined) delete process.env.SF_INGEST_ROOTS;
@@ -485,12 +405,8 @@ describe('get_context_for_task composite', () => {
         task: 'composite feature',
         rootPath: allowed,
       });
-      const parsed = JSON.parse(result.text) as Record<string, unknown>;
-      // After ingest-then-retrieve, we should have chunks (not the empty hint).
-      expect(parsed.empty).not.toBe(true);
-      expect(Array.isArray(parsed.chunks)).toBe(true);
-      expect((parsed.chunks as unknown[]).length).toBeGreaterThan(0);
-      expect(parsed.totalTokens).toBeDefined();
+      expect(result.text).toContain('1. feature.ts');
+      expect(result.text).toContain('function compositeFeature()');
     } finally {
       if (prevRoots === undefined) delete process.env.SF_INGEST_ROOTS;
       else process.env.SF_INGEST_ROOTS = prevRoots;
@@ -531,37 +447,9 @@ describe('get_context_for_task composite', () => {
       await pipeline.ingest('file', 'function alreadyIngested() { return true; }', 'code', 'src/pop.ts', 'typescript');
       const before = pipeline.getStats().totalChunks;
       const result = await callTool(pipeline, 'get_context_for_task', { task: 'already ingested' });
-      const parsed = JSON.parse(result.text) as Record<string, unknown>;
-      expect(parsed.empty).not.toBe(true);
-      expect(Array.isArray(parsed.chunks)).toBe(true);
+      expect(result.text).toContain('function alreadyIngested()');
       // No re-ingest: chunk count unchanged.
       expect(pipeline.getStats().totalChunks).toBe(before);
-    } finally {
-      pipeline.close();
-      void dbPath;
-    }
-  });
-
-  it('returns the same diagnostics fields as retrieve_context (composite parity)', async () => {
-    const { pipeline, dbPath } = createEmptyPipeline();
-    try {
-      await pipeline.ingest('file', 'function compositeParity() { return "diag"; }', 'code', 'src/parity.ts', 'typescript');
-      const result = await callTool(pipeline, 'get_context_for_task', { task: 'composite parity diagnostics' });
-      const parsed = JSON.parse(result.text) as Record<string, unknown>;
-      // Flagship composite must mirror retrieve_context's response richness.
-      expect(parsed.task).toBe('composite parity diagnostics');
-      expect(parsed.omittedCount).toBeDefined();
-      expect(Array.isArray(parsed.omitted)).toBe(true);
-      expect(parsed.droppedCount).toBeDefined();
-      expect(Array.isArray(parsed.dropped)).toBe(true);
-      expect(parsed.compressedCount).toBeDefined();
-      expect(Array.isArray(parsed.compressedSummaries)).toBe(true);
-      expect(parsed.selectionPolicy).toBeDefined();
-      // Per-chunk retrieval diagnostics present on each chunk.
-      const chunks = parsed.chunks as Array<Record<string, unknown>>;
-      expect(chunks.length).toBeGreaterThan(0);
-      expect(chunks[0].retrievalSources).toBeDefined();
-      expect(chunks[0].retrievalReasons).toBeDefined();
     } finally {
       pipeline.close();
       void dbPath;
@@ -579,9 +467,7 @@ describe('get_context_for_task composite', () => {
         maxHops: 0,
       });
       expect(result.isError).not.toBe(true);
-      const parsed = JSON.parse(result.text) as Record<string, unknown>;
-      expect(parsed.empty).not.toBe(true);
-      expect(Array.isArray(parsed.chunks)).toBe(true);
+      expect(result.text).toContain('function parityParams()');
     } finally {
       pipeline.close();
       void dbPath;
@@ -618,137 +504,112 @@ describe('unified ingest mode selection', () => {
   });
 });
 
-describe('Q3 structuredContent capability advertisement', () => {
-  it('advertises structuredContent in server capabilities', async () => {
+describe('server handshake', () => {
+  it('sends short instructions and claims no structured content', async () => {
     const { pipeline, dbPath } = createEmptyPipeline();
+    const server = createMCPServer(pipeline);
+    const client = new Client({ name: 'sf-cap-test', version: '0.0.0' });
+    const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
+    const sent = vi.spyOn(serverTransport, 'send');
+    await server.connect(serverTransport);
+    await client.connect(clientTransport);
     try {
-      const server = createMCPServer(pipeline);
-      const client = new Client({ name: 'sf-cap-test', version: '0.0.0' });
-      const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
-      const sent = vi.spyOn(serverTransport, 'send');
-      await server.connect(serverTransport);
-      await client.connect(clientTransport);
-      try {
-        // Inspect the actual initialization response before the SDK client
-        // strips extension fields while parsing its capabilities.
-        const init = sent.mock.calls.find(([message]) => 'result' in message && 'capabilities' in message.result);
-        expect(init?.[0]).toMatchObject({ result: { capabilities: { tools: { structuredContent: true } } } });
-      } finally {
-        await client.close();
-        await server.close();
-      }
+      expect(client.getInstructions()).toContain('get_context_for_task');
+      // Codex reads only the first 512 characters.
+      expect(client.getInstructions()!.length).toBeLessThanOrEqual(512);
+      const init = sent.mock.calls.find(([message]) => 'result' in message && 'capabilities' in message.result);
+      expect(init?.[0]).toMatchObject({ result: { capabilities: { tools: {} } } });
+      expect(JSON.stringify(init?.[0])).not.toContain('structuredContent');
     } finally {
+      await client.close();
+      await server.close();
       pipeline.close();
-      void dbPath;
+      rmSync(dbPath, { force: true });
     }
   });
 });
 
-describe('Q3 response_format (concise/detailed)', () => {
-  it('rejects an invalid response_format', () => {
-    const err = validateArgs({ query: 'x', response_format: 'verbose' }, 'retrieve_context');
-    expect(err).toMatch(/response_format must be one of/);
-  });
+describe('retrieval replies', () => {
+  const source = 'export function unrelated() {}\n' + '// filler\n'.repeat(100)
+    + 'export function resetCache() { return true; }';
 
-  it('detailed (default) returns the full legacy body including diagnostics', async () => {
+  const calls: Array<[string, Record<string, unknown>]> = [
+    ['get_context_for_task', { task: 'resetCache' }],
+    ['get_context_for_task', { task: 'resetCache', maxTokens: 80 }],
+    ['retrieve_context', { query: 'resetCache' }],
+    ['retrieve_context', { query: 'resetCache', maxTokens: 80 }],
+    ['retrieve_context', { query: 'resetCache', format: 'pack' }],
+    ['retrieve_context', { query: 'resetCache', format: 'json' }],
+    ['retrieve_context', { query: 'resetCache', format: 'json', response_format: 'concise' }],
+  ];
+  // Claude Code shows the model structuredContent instead of the text, so any
+  // of it hides the code.
+  it.each(calls)('%s %j is one text block that contains the code', async (name, args) => {
     const { pipeline, dbPath } = createEmptyPipeline();
     try {
-      await pipeline.ingest('file', 'function detailedShape() { return 1; }', 'code', 'src/d.ts', 'typescript');
-      const result = await callTool(pipeline, 'retrieve_context', { query: 'detailed shape' });
-      const parsed = JSON.parse(result.text) as Record<string, unknown>;
-      expect(Array.isArray(parsed.chunks)).toBe(true);
-      expect(parsed).toHaveProperty('totalTokens');
-      expect(parsed).toHaveProperty('selectionPolicy');
-    } finally { pipeline.close(); void dbPath; }
+      await pipeline.ingest('file', source, 'code', 'src/cache.ts', 'typescript');
+      const reply = await callTool(pipeline, name, args);
+      expect(reply.structuredContent).toBeUndefined();
+      expect(reply.content.map(block => block.type)).toEqual(['text']);
+      expect(reply.text).toContain('export function resetCache() { return true; }');
+      expect(reply.text).toContain('src/cache.ts');
+    } finally { pipeline.close(); rmSync(dbPath, { force: true }); }
   });
 
-  it('concise drops heavy diagnostics from the model-visible text', async () => {
+  it('keeps the default reply under 8,000 characters and lists files whose code did not fit', async () => {
     const { pipeline, dbPath } = createEmptyPipeline();
     try {
-      await pipeline.ingest('file', 'function conciseShape() { return 2; }', 'code', 'src/c.ts', 'typescript');
-      const result = await callTool(pipeline, 'retrieve_context', { query: 'concise shape', response_format: 'concise' });
-      const parsed = JSON.parse(result.text) as Record<string, unknown>;
-      expect(Array.isArray(parsed.chunks)).toBe(true);
-      const chunk = (parsed.chunks as Array<Record<string, unknown>>)[0];
-      expect(chunk).toHaveProperty('id');
-      expect(chunk).toHaveProperty('path');
-      expect(chunk).toHaveProperty('text');
-      expect(parsed).not.toHaveProperty('selectionPolicy');
-    } finally { pipeline.close(); void dbPath; }
+      for (let i = 0; i < 14; i++) {
+        await pipeline.ingest('file', `export function ledger${i}() {\n${`  postLedgerEntry(${i}); // ledger entry\n`.repeat(90)}}`, 'code', `src/ledger${i}.ts`, 'typescript');
+      }
+      const reply = await callTool(pipeline, 'get_context_for_task', { task: 'how is a ledger entry posted' });
+      expect(reply.text.length).toBeLessThanOrEqual(8_000);
+      const listed = [...reply.text.matchAll(/^\d+\. (src\/ledger\d+\.ts)$/gm)].map(m => m[1]);
+      const shown = [...reply.text.matchAll(/^### (.+)$/gm)].map(m => m[1]);
+      expect(listed.length).toBeGreaterThan(new Set(shown).size);
+      expect(listed.length).toBeLessThanOrEqual(10);
+      // Code follows the order of the list.
+      expect(shown).toEqual([...shown].sort((a, b) => listed.indexOf(a) - listed.indexOf(b)));
+      expect(shown[0]).toBe(listed[0]);
+      const longer = await callTool(pipeline, 'get_context_for_task', { task: 'how is a ledger entry posted', maxTokens: 6_000 });
+      expect(longer.text.length).toBeGreaterThan(8_000);
+    } finally { pipeline.close(); rmSync(dbPath, { force: true }); }
   });
-});
 
-describe('Q3 structuredContent + resource_link surface', () => {
-  it('delivers the same linked source excerpt through both retrieval tools and the Markdown pack', async () => {
+  it('says so when nothing matches', async () => {
     const { pipeline, dbPath } = createEmptyPipeline();
     try {
-      const source = 'export function unrelated() {}\n' + '// filler\n'.repeat(100)
-        + 'export function resetCache() { return true; }';
+      await pipeline.ingest('file', source, 'code', 'src/cache.ts', 'typescript');
+      expect((await callTool(pipeline, 'retrieve_context', { query: 'zzqx', strategy: 'text' })).text).toContain('Nothing in the index matches');
+    } finally { pipeline.close(); rmSync(dbPath, { force: true }); }
+  });
+
+  it('delivers the same source excerpt as JSON, concise JSON and a Markdown pack', async () => {
+    const { pipeline, dbPath } = createEmptyPipeline();
+    try {
       const original = await pipeline.ingest('file', source, 'code', 'src/cache.ts', 'typescript');
-      const options = { strategy: 'text', maxTokens: 80 };
-      const query = 'resetCache';
-      const response = await callTool(pipeline, 'retrieve_context', { query, ...options });
-      const parsed = JSON.parse(response.text);
+      const args = { query: 'resetCache', strategy: 'text', maxTokens: 80 };
+      const parsed = JSON.parse((await callTool(pipeline, 'retrieve_context', { ...args, format: 'json' })).text);
       expect(parsed.chunks).toHaveLength(1);
       const [chunk] = parsed.chunks;
       expect(chunk).toMatchObject({
         compressedFrom: original.id, tier: 'compressed', retrievalSources: ['fts'], path: original.path,
       });
-      expect(chunk.text).toContain('export function resetCache()');
       expect(chunk.text).toMatch(/^\[…\]\n/);
       expect(parsed.totalTokens).toBe(estimateTokens(chunk.text));
-      expect(parsed.totalTokens).toBeLessThanOrEqual(options.maxTokens);
-      expect(response.structuredContent?.sources).toEqual({ [chunk.id]: ['fts'] });
-      expect(response.structuredContent?.chunks).toMatchObject([{ id: chunk.id, symbol: 'resetCache' }]);
-      expect(response.content.find(item => item.type === 'resource_link')).toMatchObject({
-        uri: 'sf://chunk/' + original.id, name: 'src/cache.ts:resetCache',
-      });
-      const concise = await callTool(pipeline, 'retrieve_context', { query, ...options, response_format: 'concise' });
-      expect(JSON.parse(concise.text).chunks[0].name).toBe('src/cache.ts:resetCache');
-      const composite = await callTool(pipeline, 'get_context_for_task', { task: query, ...options });
-      expect(JSON.parse(composite.text).chunks).toEqual(parsed.chunks);
-      const pack = await callTool(pipeline, 'retrieve_context', { query, ...options, format: 'pack' });
+      expect(parsed.totalTokens).toBeLessThanOrEqual(args.maxTokens);
+      expect(parsed).toHaveProperty('selectionPolicy');
+      const concise = JSON.parse((await callTool(pipeline, 'retrieve_context', { ...args, format: 'json', response_format: 'concise' })).text);
+      expect(concise.chunks[0]).toMatchObject({ name: 'src/cache.ts:resetCache', text: chunk.text });
+      expect(concise).not.toHaveProperty('selectionPolicy');
+      const pack = await callTool(pipeline, 'retrieve_context', args);
       expect(pack.text).toContain(chunk.text);
       expect(pack.text).toContain('Original chunk: `' + original.id + '`');
       expect(pipeline.getAllChunks().map(c => c.text)).toEqual([source]);
-    } finally {
-      pipeline.close();
-      rmSync(dbPath, { force: true });
-    }
+    } finally { pipeline.close(); rmSync(dbPath, { force: true }); }
   });
 
-  it('retrieve_context concise returns structuredContent with scores and a resource_link per chunk', async () => {
-    const { pipeline, dbPath } = createEmptyPipeline();
-    try {
-      await pipeline.ingest('file', 'function structMe() { return true; }', 'code', 'src/struct.ts', 'typescript');
-      const result = await callTool(pipeline, 'retrieve_context', { query: 'struct me', response_format: 'concise' });
-      expect(result.structuredContent).toBeDefined();
-      const sc = result.structuredContent!;
-      expect(sc).toHaveProperty('scores');
-      expect(sc).toHaveProperty('chunks');
-      const links = result.content.filter((b) => b.type === 'resource_link');
-      expect(links.length).toBeGreaterThan(0);
-      for (const link of links) {
-        expect(String(link.uri)).toMatch(/^sf:\/\/chunk\//);
-        expect(typeof link.name).toBe('string');
-        expect(link.name).not.toBe('');
-      }
-      const parsed = JSON.parse(result.text) as Record<string, unknown>;
-      expect(Array.isArray(parsed.chunks)).toBe(true);
-      expect(parsed).not.toHaveProperty('selectionPolicy');
-    } finally { pipeline.close(); void dbPath; }
-  });
-
-  it('retrieve_context default (detailed) ALSO carries structuredContent + resource_links without changing legacy keys', async () => {
-    const { pipeline, dbPath } = createEmptyPipeline();
-    try {
-      await pipeline.ingest('file', 'function detailedStruct() { return 1; }', 'code', 'src/d2.ts', 'typescript');
-      const result = await callTool(pipeline, 'retrieve_context', { query: 'detailed struct' });
-      const parsed = JSON.parse(result.text) as Record<string, unknown>;
-      expect(parsed).toHaveProperty('selectionPolicy');
-      expect(parsed).toHaveProperty('totalTokens');
-      expect(result.structuredContent).toBeDefined();
-      expect(result.content.some((b) => b.type === 'resource_link')).toBe(true);
-    } finally { pipeline.close(); void dbPath; }
+  it('rejects an invalid response_format', () => {
+    expect(validateArgs({ query: 'x', response_format: 'verbose' }, 'retrieve_context')).toMatch(/response_format must be one of/);
   });
 });

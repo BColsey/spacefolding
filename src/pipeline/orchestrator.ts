@@ -397,8 +397,7 @@ export class PipelineOrchestrator {
   /**
    * Resolves a chunk id to its code symbols (name/kind/path) for human-readable
    * file:symbol naming in MCP responses. Returns [] for unknown ids or chunks
-   * without stored structure. Used by the Q3 structuredContent/resource_link
-   * surface to turn opaque chunk IDs into agent-legible names.
+   * without stored structure.
    */
   getSymbolsForChunk(chunkId: string): import('../types/index.js').CodeSymbol[] {
     try {
