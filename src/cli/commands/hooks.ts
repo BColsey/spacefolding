@@ -8,6 +8,7 @@ import {
   storagePathFor,
   createProjectIgnore,
   hasLiteralBackslash,
+  owningProjectRoot,
   projectRootFor,
   readTextFileForIngest,
 } from '../../core/watch-paths.js';
@@ -221,7 +222,7 @@ export async function runSessionStart(
       deps.logError(
         `[spacefolding hook session-start] project has ${fileCount} files ` +
           `(> SF_SESSION_START_MAX_FILES=${SESSION_START_MAX_FILES}); skipping bulk auto-index. ` +
-          `Run \`spacefolding ingest-project .\` manually to index.`,
+          `Call the ingest tool with its path to index it.`,
       );
       return {
         action: 'skipped-too-large',
@@ -282,7 +283,8 @@ export async function runReindex(
   const pipeline = await deps.openPipeline(dbPath);
   try {
     const options = projectRoot ? pipeline.getProjectOptions(projectRoot) : {};
-    const ignored = projectRoot ? createProjectIgnore(cwd)(absPath) : hasLiteralBackslash(absPath) || shouldIgnorePath(absPath);
+    const root = projectRoot ? cwd : owningProjectRoot(absPath, policy.roots);
+    const ignored = !root || createProjectIgnore(root)(projectRoot ? absPath : projectRootFor(absPath)) || (!projectRoot && (hasLiteralBackslash(absPath) || shouldIgnorePath(absPath)));
     if (ignored || !isProjectFilePath(storagePath, options)) {
       return { action: 'ignored', storagePath: absPath };
     }
@@ -338,7 +340,7 @@ function buildFreshnessContext(chunkCount: number, fileCount: number): string {
   if (chunkCount === 0) {
     return (
       'Spacefolding index is empty for this project. ' +
-      'Run `spacefolding ingest-project .` to index, then call get_context_for_task(task).'
+      'Call ingest with the project path, then get_context_for_task(task).'
     );
   }
   return (
@@ -350,7 +352,7 @@ function buildFreshnessContext(chunkCount: number, fileCount: number): string {
 function buildTooLargeContext(fileCount: number): string {
   return (
     `Spacefolding skipped auto-index: project has ${fileCount} files. ` +
-    `Run \`spacefolding ingest-project .\` to index manually, then call get_context_for_task(task).`
+    `Call ingest with the project path to index it anyway, then get_context_for_task(task).`
   );
 }
 

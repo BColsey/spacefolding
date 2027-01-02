@@ -15,7 +15,7 @@ agent or model, and qualification does not establish improved agent pass@1.
 
 The implementation lives in
 [`benchmarks/task-success/`](../../benchmarks/task-success/) and is excluded
-from the published npm package. It adds no production database schema, MCP
+from the packed build. It adds no production database schema, MCP
 tool, or product command. A reviewed, bounded real calibration set and its full
 [qualification funnel](../../benchmarks/task-success/calibration/qualification-funnel.json)
 are retained separately from the original draft intake. Qualification is not an

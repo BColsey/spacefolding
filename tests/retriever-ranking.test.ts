@@ -424,7 +424,7 @@ describe('deterministic structural reads', () => {
     // The chunk and symbol push the full index over budget. Two distinct
     // calls fit comfortably in the smaller representation.
     refs.mockReturnValueOnce(new Map([[chunk.id, [
-      ...Array<string>(99_998).fill('Send_Rocket'), 'Load_Rocket',
+      ...Array<string>(999_998).fill('Send_Rocket'), 'Load_Rocket',
     ]]]));
     const first = await search('rocket');
     expect(first[0].reasons).toContain('sparse reference token: Send_Rocket');
@@ -444,7 +444,7 @@ describe('deterministic structural reads', () => {
     reader.storeCodeStructure(chunk.id, names.map(name => makeSymbol(chunk, name)), []);
     // Discard full fields but keep the small vocabulary.
     const rows = reader.searchSymbols();
-    symbols.mockReturnValueOnce([...rows, { ...rows[0], signature: 'x'.repeat(3_000_001) }]);
+    symbols.mockReturnValueOnce([...rows, { ...rows[0], signature: 'x'.repeat(30_000_001) }]);
     const split = vi.spyOn(structuralIndexer, 'splitIdentifier');
     cleanup.push(() => split.mockRestore());
     const first = await search('shipp');
@@ -470,8 +470,8 @@ describe('deterministic structural reads', () => {
   });
 
   it.each([
-    ['source names', 3, 1_000_001],
-    ['stems and spellings', 1, 1_500_001],
+    ['source names', 3, 10_000_001],
+    ['stems and spellings', 1, 15_000_001],
   ] as const)('rebuilds oversized %s without discarding eligible references', async (_, count, length) => {
     const { refs, symbols, reader, search } = fixture();
     const rows = reader.searchSymbols();
@@ -490,7 +490,7 @@ describe('deterministic structural reads', () => {
 
   it('does not keep a reference dictionary with oversized strings', async () => {
     const { chunk, refs, search } = fixture();
-    refs.mockReturnValue(new Map([[chunk.id, ['x'.repeat(4_000_001)]]]));
+    refs.mockReturnValue(new Map([[chunk.id, ['x'.repeat(40_000_001)]]]));
     const first = await search('account');
     expect(await search('account')).toEqual(first);
     expect(refs).toHaveBeenCalledTimes(2);
@@ -498,7 +498,7 @@ describe('deterministic structural reads', () => {
 
   it('scores over-limit metadata without retaining it for the next request', async () => {
     const { chunk, refs, search } = fixture();
-    refs.mockReturnValue(new Map([[chunk.id, Array(100_000).fill('RemoteCall')]]));
+    refs.mockReturnValue(new Map([[chunk.id, Array(1_000_000).fill('RemoteCall')]]));
     const first = await search('RemoteCall');
     expect(first[0].chunkId).toBe(chunk.id);
     expect(await search('RemoteCall')).toEqual(first);

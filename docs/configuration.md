@@ -1,7 +1,7 @@
 ---
 title: Configuration Reference
 description: Environment variables, providers, retrieval defaults, routing weights, Docker, and web UI settings for Spacefolding.
-last_updated: 2026-12-22
+last_updated: 2026-12-27
 review_schedule: quarterly
 owner: maintainers
 doc_type: reference
@@ -18,7 +18,7 @@ Spacefolding is configured with environment variables. The default Docker setup 
 | `NODE_ENV` | `production` in Docker | Node runtime environment. |
 | `DB_PATH` | `./data/spacefolding.db` | SQLite database path. |
 | `MODEL_PATH` | `$XDG_CACHE_HOME/spacefolding/models` (or `$HOME/.cache/spacefolding/models`); `/app/data/models` in Docker | Shared local lookup and downloaded-model cache directory. |
-| `EMBEDDING_PROVIDER` | `local` | `local`, `gpu`, or `deterministic`. |
+| `EMBEDDING_PROVIDER` | `local` | `local`, `gpu`, `none` or `deterministic`. Any other value is an error. |
 | `EMBEDDING_MODEL` | `Xenova/bge-small-en-v1.5` | HuggingFace model ID for local (transformers.js/ONNX) embeddings. Lightweight general-English fallback. |
 | `GPU_EMBEDDING_MODEL` | `Salesforce/SFR-Embedding-Code-400M_R` | Sentence-transformer model for the `gpu` provider. Defaults to a code-specific model; accepts any sentence-transformers model id. |
 | `GPU_EMBEDDING_DEVICE` | `cuda` | PyTorch device for GPU embeddings. |
@@ -43,7 +43,7 @@ Spacefolding is configured with environment variables. The default Docker setup 
 | `CHUNK_STRATEGY` | `auto` | `auto`, `recursive`, `code`, or `markdown`. |
 | `CHUNK_TREE_SITTER` | unset | Set to `1` for tree-sitter-backed code chunking when available. |
 | `SPACEFOLDING_DISABLE_AST_SUBPROCESS` | unset | Set to `1` to disable AST subprocess indexing. |
-| `SF_SESSION_START_MAX_FILES` | `20000` | Projects larger than this skip bulk auto-indexing in the `session-start` hook; run `spacefolding ingest-project .` manually. |
+| `SF_SESSION_START_MAX_FILES` | `20000` | Projects larger than this skip bulk auto-indexing in the `session-start` hook; call the `ingest` tool, or run `ingest-project`. |
 | `WEB_PORT` | `0` | Web UI port. `0` disables the web UI. |
 | `WEB_HOST` | `127.0.0.1` | Web UI bind address. Non-loopback binding requires `SF_HTTP_TOKEN`. |
 | `SPACEFOLDING_BIND_HOST` | `127.0.0.1` in Compose | Host interface for Docker-published ports. Set `0.0.0.0` only when you intentionally want LAN exposure. |
@@ -52,7 +52,7 @@ Spacefolding is configured with environment variables. The default Docker setup 
 | `SSE_HOST` | `127.0.0.1` | SSE bind address. Non-loopback binding requires `SF_HTTP_TOKEN`. |
 | `SF_HTTP_TOKEN` | unset | Shared HTTP bearer token; also the inspector's Basic-auth password for username `spacefolding`. Required for non-loopback binds. Never put it in a URL. |
 | `SF_HTTP_ALLOWED_HOSTS` | unset | Comma-separated additional HTTP hostnames, without ports. Loopback IPs and `localhost` are always accepted. |
-| `MAX_CHUNKS` | `10000` | Positive decimal integer. Ingestion evicts the oldest unlinked chunks first. Linked chunks and the current insert can keep the count above this target. Invalid values stop ingestion before writes. |
+| `MAX_CHUNKS` | `100000` | Positive decimal integer. Ingestion evicts the oldest unlinked chunks first. Linked chunks and the current insert can keep the count above this target. Invalid values stop ingestion before writes. |
 | `SF_INGEST_ROOTS` | unset | Colon-separated absolute paths the ingest tools may read from, in addition to the working directory. Security boundary — see [Security: ingest-root allowlist](#security-ingest-root-allowlist). |
 
 ## Security: ingest-root allowlist
@@ -103,7 +103,8 @@ The splitter and file classifier run at ingestion. Unchanged files can reuse
 their old chunks even after these rules change. Supported programming
 languages now identify code even in a file without a typical keyword, such
 as a Python constants module. To update all existing boundaries and types,
-ingest into a fresh database and keep the original for any stored memories.
+ingest into a fresh database. Keep the original if it holds notes that an
+earlier build saved. This build cannot save new ones.
 
 ```sh
 node dist/main.js --db ./data/rebuilt.db ingest-project .
@@ -123,8 +124,7 @@ index. If any files/directories are unreadable, missing-file cleanup is withheld
 rather than treating unreadability as deletion. Scan cleanup preserves rows added
 or changed after that scan began. Per-file writes are not an OS-level transaction
 with the source tree: serialize writers for the same file/root rather than running
-overlapping scans/hooks/watchers that update the same file. Conversation items
-remain append-only.
+overlapping scans/hooks/watchers that update the same file.
 
 Initial project ingestion, watcher updates and edit hooks apply file filters
 relative to the project root. A parent directory named `tests` or an
@@ -146,7 +146,16 @@ bracket or a final unpaired backslash makes that rule ineffective. Leading
 spaces and escaped trailing spaces are literal. A nested rule cannot
 re-include an excluded parent. The scanner reads rules once per directory
 per walk. See Git's [pattern format](https://git-scm.com/docs/gitignore#_pattern_format).
-Git's global excludes and `.git/info/exclude` are not consulted.
+The rules come from the Git root, so they also apply when you index a subfolder. An
+ignored folder is indexed only if you name it, and then only its own rules count.
+`.git/info/exclude` applies too, except in a linked worktree. Git's global excludes do
+not. A nested repository follows its own rules. A file that matches a rule is left out
+even if Git tracks it. If you index an ignored folder by name into a project's index,
+the next `ingest-project` of that project removes it again.
+
+`ingest`, `ingest-project`, `watch`, the hooks and the MCP tools all follow these rules.
+They also leave out `.env` files, private keys and files with common credential names
+such as `.npmrc`, even if Git tracks them. Templates such as `.env.example` stay.
 
 If the scanner cannot read a regular `.gitignore`, it skips that directory
 and its descendants. Other directories can still update. The scan reports
@@ -159,7 +168,7 @@ hooks. Use the same overrides when starting the watcher.
 
 Old indexes may contain relative file paths without project ownership. They are
 not safe to assign automatically. Back up the database while Spacefolding is
-stopped. Prefer a fresh database and re-ingest; keep the original for memories.
+stopped. Prefer a fresh database and re-ingest.
 Only if **all** unscoped relative file chunks belong to one known project, assert
 that ownership explicitly:
 
@@ -172,9 +181,9 @@ If another writer changes the legacy files during the directory walk, adoption
 stops without assigning any of them. Check ownership before retrying. After
 adoption, synchronization proceeds file by file.
 Do not use it on an index mixing unidentified projects. MCP ingestion deliberately
-does not offer automatic adoption. Absolute-path items and non-file memories are
-not adopted. Fresh CLI/MCP filesystem ingestion receives project ownership;
-intentional inline file snapshots remain separate and are not adopted as live files.
+does not offer automatic adoption. Absolute-path items and text that an earlier
+build stored without reading a file are not adopted. Fresh CLI/MCP filesystem
+ingestion receives project ownership.
 
 Vector search requires matching model/encoding identities and dimensions, with a
 complete backfill. After switching provider/model, or upgrading from an older
@@ -305,13 +314,24 @@ not used in CI/tests — the deterministic provider is used there instead.
 The npm package ships the runtime Python sidecar scripts; Python model packages
 remain optional user-installed dependencies.
 
+### No Model
+
+```bash
+EMBEDDING_PROVIDER=none node dist/main.js serve
+```
+
+This mode runs the default ranker on text and code structure alone. It downloads
+nothing and stores no vectors, so the `vector` strategy finds nothing in it. Compared with the default model it ranked commit text
+and name lookups slightly better and short questions about behaviour worse. The
+[roadmap](ROADMAP.md#7-choose-the-default-model) has the measurements.
+
 ### Deterministic Fallback
 
 ```bash
 EMBEDDING_PROVIDER=deterministic node dist/main.js serve
 ```
 
-This mode uses deterministic hash-based vectors. It is useful for offline bootstrapping, but retrieval quality is much lower than real embeddings.
+This mode uses hash-based vectors and a different ranker. It exists for tests and CI. To work without a model, use `none`.
 
 ## Embedding Backfill
 

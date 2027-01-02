@@ -1,7 +1,7 @@
 ---
 title: How Spacefolding Works
 description: Explanation of Spacefolding's context lifecycle, routing tiers, scoring, and storage model.
-last_updated: 2026-07-08
+last_updated: 2026-12-27
 review_schedule: quarterly
 owner: maintainers
 doc_type: explanation
@@ -9,15 +9,15 @@ doc_type: explanation
 
 # How Spacefolding Works
 
-Spacefolding is a local context service for coding agents. It keeps important context exact, summarizes useful context, and archives everything else so it can be retrieved later.
+Spacefolding is a local context service for coding agents. It indexes a project's files, returns the parts that fit a task and leaves the rest in the index.
 
 ## Context Lifecycle
 
 ```mermaid
 flowchart TB
-  start[Project files, docs, chat, diffs, logs]
+  start[Project files and docs]
   chunk[Chunk by code, Markdown, or text boundaries]
-  classify[Classify as code, constraint, instruction, log, diff, reference, or background]
+  classify[Classify as code, constraint, instruction, log, diff, reference, or fact]
   embed[Create embeddings and structural indexes]
   score[Score against the active task]
   route[Route into hot, warm, or cold tiers]
@@ -38,7 +38,7 @@ The database remains the source of truth. Vector indexes and retrieval caches ca
 | --- | --- | --- |
 | Hot | Full text | Preserve exact constraints, active source, and must-use facts. |
 | Warm | Compressed summary with source chunk IDs | Keep useful context compact while preserving provenance. |
-| Cold | Indexed archive | Avoid prompt bloat while keeping old material searchable. |
+| Cold | Kept in the index only | Avoid prompt bloat. Retrieval can still find it. |
 
 Hot context is intentionally scarce. Warm context keeps signal without paying the full token cost. Cold context is not discarded; it is searched through retrieval when the task needs it.
 

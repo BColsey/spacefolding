@@ -1225,8 +1225,8 @@ function prepareSymbols(symbols: SearchSymbol[]): SymbolField[] {
 type SparseFields = { symbolFields: SymbolField[]; referenceFields: ReferenceField[] };
 // Count both objects and string lengths so a few large signatures cannot
 // bypass the limit. These bound what survives a query, not what can be scored.
-const SPARSE_CACHE_MAX_ENTRIES = 100_000;
-const SPARSE_CACHE_MAX_CHARS = 3_000_000;
+const SPARSE_CACHE_MAX_ENTRIES = 1_000_000;
+const SPARSE_CACHE_MAX_CHARS = 30_000_000;
 type FullIndex = { stems: StemIndex; chunks: Map<string, SparseFields> };
 type References = Map<string, ReferenceField[]>;
 type CompactIndex = { references: References; stems?: StemIndex };
@@ -1234,9 +1234,9 @@ const sparseIndexes = new WeakMap<object, FullIndex | CompactIndex>();
 
 // The compact index discards signatures and per-chunk symbols. Retain the
 // vocabulary only if it fits independently of the reference dictionary.
-const MAX_REFERENCE_NAMES = 128_000;
-const MAX_REFERENCE_CHARS = 4_000_000;
-const MAX_REFERENCE_LINKS = 500_000;
+const MAX_REFERENCE_NAMES = 1_280_000;
+const MAX_REFERENCE_CHARS = 40_000_000;
+const MAX_REFERENCE_LINKS = 5_000_000;
 
 function boundedStems(stems: StemIndex, symbols: SearchSymbol[]): StemIndex | undefined {
   // A short token can be a slice of a much longer source identifier.

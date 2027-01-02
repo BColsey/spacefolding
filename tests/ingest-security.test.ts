@@ -1,9 +1,10 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterAll, afterEach, describe, expect, it, vi } from 'vitest';
 import { Command } from 'commander';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 import { createMCPServer } from '../src/mcp/server.js';
 import { buildCLI } from '../src/cli/index.js';
+import { isPrivateFile } from '../src/core/watch-paths.js';
 import { SQLiteRepository } from '../src/storage/repository.js';
 import { PipelineOrchestrator } from '../src/pipeline/orchestrator.js';
 import { ContextScorer } from '../src/core/scorer.js';
@@ -13,8 +14,10 @@ import { estimateTokens } from '../src/providers/token-estimator.js';
 import { DeterministicEmbeddingProvider } from '../src/providers/deterministic-embedding.js';
 import { DeterministicCompressionProvider } from '../src/providers/deterministic-compression.js';
 import { SimpleDependencyAnalyzer } from '../src/providers/dependency-analyzer.js';
+import { execFileSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
+import { runReindex, createDefaultHookDeps } from '../src/cli/commands/hooks.js';
 import { tmpdir } from 'node:os';
 
 interface CallResult {
@@ -214,5 +217,130 @@ describe('ingest-root allowlist — CLI boundary', () => {
       if (previous === undefined) delete process.env.SF_INGEST_ROOTS;
       else process.env.SF_INGEST_ROOTS = previous;
     }
+  });
+});
+
+describe('files that must stay out of the index', () => {
+  const root = mkdtempSync(join(tmpdir(), 'sf-ignored-'));
+  const put = (path: string, text: string | Buffer) => {
+    mkdirSync(dirname(join(root, path)), { recursive: true });
+    writeFileSync(join(root, path), text);
+  };
+  execFileSync('git', ['init', '-q', root]);
+  put('.gitignore', '*.secret.ts\n/notes/\n/packages/api/local.ts\n');
+  put('.git/info/exclude', 'mine.ts\n');
+  for (const dir of ['', 'config/', 'packages/api/', 'notes/']) {
+    put(`${dir}app.ts`, `export const place = ${JSON.stringify(dir)};`);
+    put(`${dir}keys.secret.ts`, 'export const key = "IGNORED";');
+    put(`${dir}mine.ts`, 'export const key = "EXCLUDED";');
+    put(`${dir}.env`, 'KEY=TRACKED');
+    put(`${dir}server.pem`, 'TRACKED PRIVATE KEY');
+    put(`${dir}.env.example`, 'KEY=');
+    put(`${dir}manual.pdf`, Buffer.from([37, 80, 68, 70, 0, 1, 2]));
+  }
+  put('packages/api/local.ts', 'export const key = "IGNORED";');
+  put('packages/api/build/kept.ts', 'export const tracked = true;');
+
+  afterAll(() => rmSync(root, { recursive: true, force: true }));
+
+  const stored = async (run: (pipeline: PipelineOrchestrator, dbPath: string) => Promise<unknown>) => {
+    const { pipeline, dbPath } = createTestPipeline();
+    try {
+      await run(pipeline, dbPath);
+      return pipeline.getStats().files.map(file => file.path).sort();
+    } finally { pipeline.close(); rmSync(dbPath, { force: true }); }
+  };
+
+  it.each([
+    ['the repository', '', ['.env.example', '.gitignore', 'app.ts', 'config/.env.example', 'config/app.ts',
+      'packages/api/.env.example', 'packages/api/app.ts', 'packages/api/build/kept.ts']],
+    ['a subfolder, with rules from the Git root', 'config', ['.env.example', 'app.ts']],
+    ['a nested package, with an anchored rule', 'packages/api', ['.env.example', 'app.ts', 'build/kept.ts']],
+    // The caller chose this folder, so the rule that ignores it does not apply.
+    ['an ignored folder that was named', 'notes', ['.env.example', 'app.ts', 'keys.secret.ts', 'mine.ts']],
+  ])('directory mode on %s', async (_, folder, expected) => {
+    expect(await stored(p => p.ingestDirectory(join(root, folder)))).toEqual(expected);
+  });
+
+  it('stores nothing that Git ignores', async () => {
+    const paths = await stored(p => p.ingestDirectory(root));
+    let ignored = '';
+    try { ignored = execFileSync('git', ['-C', root, 'check-ignore', '--no-index', ...paths], { encoding: 'utf8' }); }
+    catch (error) { expect((error as { status: number }).status).toBe(1); } // 1: none is ignored
+    expect(ignored).toBe('');
+  });
+
+  it('uses the rules of a nested repository, not those around it', async () => {
+    const outer = mkdtempSync(join(tmpdir(), 'sf-nested-'));
+    try {
+      const inner = join(outer, 'dep');
+      mkdirSync(join(inner, 'lib'), { recursive: true });
+      for (const repo of [outer, inner]) execFileSync('git', ['init', '-q', repo]);
+      writeFileSync(join(outer, '.gitignore'), 'lib/\n');
+      writeFileSync(join(inner, '.git/info/exclude'), 'mine.ts\n');
+      for (const name of ['lib/core.ts', 'mine.ts']) writeFileSync(join(inner, name), 'export const a = 1;');
+      expect(await stored(p => p.ingestDirectory(outer))).toEqual(['.gitignore', 'dep/lib/core.ts']);
+    } finally { rmSync(outer, { recursive: true, force: true }); }
+  });
+
+  it('knows the usual names of private files and their templates', () => {
+    for (const name of ['.env', '.env.local', '.env~', '.envrc', 'prod.env', 'id_ed25519_sk', 'id_rsa.bak', 'key.ppk', 'tls.key', 'credentials', 'client_secret_1.json']) {
+      expect(isPrivateFile(`some/${name}`), name).toBe(true);
+    }
+    for (const name of ['.env.example', 'example.env', '.env.sample', 'env.ts', 'environment.ts', 'credentials.ts', 'keyboard.ts', 'identity.go']) {
+      expect(isPrivateFile(`some/${name}`), name).toBe(false);
+    }
+  });
+
+  it('project mode applies the rules above a nested package', async () => {
+    expect(await stored(p => p.ingestProject(join(root, 'packages/api')))).toEqual(['.env.example', 'app.ts']);
+  });
+
+  it('the edit hook applies them in a session started in a subfolder', async () => {
+    const cwd = join(root, 'packages/api');
+    const run = (file: string) => stored((pipeline) => runReindex({ cwd, tool_input: { file_path: join(cwd, file) } }, {
+      ...createDefaultHookDeps(), logError: () => {}, openPipeline: async () => Object.assign(Object.create(pipeline), { close() {} }),
+    }));
+    expect(await run('app.ts')).toEqual(['app.ts']);
+    expect(await run('local.ts')).toEqual([]);
+    expect(await run('mine.ts')).toEqual([]);
+  });
+
+  it('reads the rules of a linked worktree, where .git is a file', async () => {
+    const tree = mkdtempSync(join(tmpdir(), 'sf-worktree-'));
+    try {
+      writeFileSync(join(tree, '.git'), 'gitdir: /nowhere\n');
+      writeFileSync(join(tree, '.gitignore'), 'private.ts\n');
+      mkdirSync(join(tree, 'src'));
+      for (const name of ['private.ts', 'public.ts']) writeFileSync(join(tree, 'src', name), 'export const a = 1;');
+      expect(await stored(p => p.ingestDirectory(join(tree, 'src')))).toEqual(['public.ts']);
+    } finally { rmSync(tree, { recursive: true, force: true }); }
+  });
+
+  it('the CLI says why a folder has nothing to index', async () => {
+    const log = vi.spyOn(console, 'log').mockImplementation(() => {});
+    const home = mkdtempSync(join(tmpdir(), 'sf-home-'));
+    vi.stubEnv('SF_INGEST_ROOTS', home);
+    vi.stubEnv('EMBEDDING_PROVIDER', 'deterministic');
+    try {
+      execFileSync('git', ['init', '-q', home]);
+      writeFileSync(join(home, '.gitignore'), '*\n!*/\n');
+      mkdirSync(join(home, 'proj'));
+      writeFileSync(join(home, 'proj/app.ts'), 'export const a = 1;');
+      await buildCLI().parseAsync(['node', 'spacefolding', '--db', join(home, 'x.db'), 'ingest-project', join(home, 'proj')]);
+      expect(log).toHaveBeenCalledWith(expect.stringMatching(/Nothing was indexed.*ignore rules of .*sf-home-/));
+    } finally { log.mockRestore(); vi.unstubAllEnvs(); rmSync(home, { recursive: true, force: true }); }
+  });
+
+  it.each(['.env', 'manual.pdf'])('the CLI skips %s even when it is named', async name => {
+    const log = vi.spyOn(console, 'log').mockImplementation(() => {});
+    const { dbPath, pipeline } = createTestPipeline();
+    vi.stubEnv('SF_INGEST_ROOTS', root);
+    vi.stubEnv('EMBEDDING_PROVIDER', 'deterministic');
+    try {
+      await buildCLI().parseAsync(['node', 'spacefolding', '--db', dbPath, 'ingest', join(root, name)]);
+      expect(log).toHaveBeenCalledWith(expect.stringContaining('Skipped'));
+      expect(pipeline.getChunkCount()).toBe(0);
+    } finally { log.mockRestore(); vi.unstubAllEnvs(); pipeline.close(); rmSync(dbPath, { force: true }); }
   });
 });

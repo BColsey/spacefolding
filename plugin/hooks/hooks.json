@@ -6,7 +6,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "npx -y spacefolding hook session-start"
+            "command": "node \"${CLAUDE_PLUGIN_ROOT}/../dist/main.js\" hook session-start"
           }
         ]
       }
@@ -17,7 +17,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "npx -y spacefolding hook reindex"
+            "command": "node \"${CLAUDE_PLUGIN_ROOT}/../dist/main.js\" hook reindex"
           }
         ]
       }
@@ -28,7 +28,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "npx -y spacefolding hook pre-compact"
+            "command": "node \"${CLAUDE_PLUGIN_ROOT}/../dist/main.js\" hook pre-compact"
           }
         ]
       }

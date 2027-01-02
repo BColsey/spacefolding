@@ -79,7 +79,7 @@ export class ContextIngester {
    * Falls back to sync regex-based splitting if tree-sitter is unavailable.
    */
   async ingestTextAsync(source: string, text: string, type?: ChunkType): Promise<IngestResult> {
-    const resolvedType = type ?? classifyChunk(text, source);
+    const resolvedType = type ?? classifyChunk(text);
     const tokensEstimate = this.tokenEstimator(text);
     const split = await maybeSplitAsync(text, tokensEstimate, this.chunkingConfig, this.tokenEstimator, {
       source,
@@ -115,7 +115,7 @@ export class ContextIngester {
     const lang = normalizeLanguage(language) ?? inferLanguageFromPath(normalizedPath);
     // A complete Rust function or a Python constants module may have none
     // of the generic keywords. Preserve explicit types and detected logs/diffs.
-    const detected = overrideType ?? classifyChunk(content, 'file');
+    const detected = overrideType ?? classifyChunk(content);
     const type = !overrideType && detected === 'fact' && isSupportedCodeLanguage(lang) ? 'code' : detected;
     const tokensEstimate = this.tokenEstimator(content);
     const split = await maybeSplitAsync(content, tokensEstimate, this.chunkingConfig, this.tokenEstimator, {

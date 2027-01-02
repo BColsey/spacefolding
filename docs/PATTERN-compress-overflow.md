@@ -114,4 +114,4 @@ is unchanged. Content estimates exclude response formatting and are distinct
 from tokenizer usage and billing.
 
 See the [replay instructions](howto/run-benchmarks.md#measure-source-coverage)
-and the [research rationale](ROADMAP.md#research-behind-the-choices).
+and the [research rationale](../benchmarks/ENGINEERING-LOG.md#research-behind-the-choices).

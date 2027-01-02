@@ -1,58 +1,25 @@
 ---
 name: retrieve-context
-description: Use before editing unfamiliar code, when you need to find the right files/symbols/snippets for a task, when tracing a bug across modules, or when the relevant context is scattered. Searches the Spacefolding index (semantic + lexical + structural) and returns only what fits the token budget.
+description: Use when you do not know where to look in this codebase - which files an issue touches, how a feature works, where a behaviour is implemented, or how a bug crosses modules. Searches the local Spacefolding index and returns the files to read with code from the best matches. For an exact name or string, plain text search is faster.
 ---
 
-# Retrieve context from the Spacefolding index
-
-Spacefolding has already indexed this repo (the SessionStart hook ran on session
-start, and the PostToolUse hook keeps the index fresh as files are edited). Use
-it instead of grepping blindly or re-reading whole files.
-
-## When to call
-
-Call this skill **before** you edit code when any of these are true:
-
-- You're about to edit unfamiliar code and need to see the surrounding context.
-- You're tracing a bug or feature across multiple files/modules.
-- The relevant snippets are scattered and you only want the parts that matter.
-- A grep would return too much (you want the token-budgeted, ranked subset).
-
-## How to call
-
-**Default — task-scoped retrieval:**
+# Find code with the Spacefolding index
 
 ```
-get_context_for_task("<what you're trying to do>")
+get_context_for_task({ task: "<what you are trying to do, in plain words>" })
 ```
 
-This plans the query, retrieves hybrid (vector + FTS5 + graph), scores against
-your task, and returns a context pack sized to the token budget. Pass it a plain
-description of the task (e.g. "fix the off-by-one in the budget allocator").
+The reply lists the matching files, best first, then code from the best matches, in at
+most 8,000 characters. Read the listed files for the rest. For a narrower follow-up, call
+`retrieve_context({ query: "<question>" })`.
 
-**Explicit retrieval (when you have a specific query):**
+Use it before editing unfamiliar code, when tracing a bug across modules, or when a text
+search returns too much. If you already know the name, string or path, search for it
+directly instead.
 
-```
-retrieve_context({ query: "<search terms>" })
-```
+The index can lag behind the disk after a branch switch or an edit made outside Claude
+Code. Read a file before you edit it.
 
-Use this when you want raw ranked results for a precise query rather than a
-task-scoped pack.
-
-## If the index is empty
-
-If retrieval returns nothing or the session-start note said the index is empty,
-the project was likely too large for auto-index (or outside `SF_INGEST_ROOTS`).
-Run:
-
-```
-spacefolding ingest-project .
-```
-
-then retry. The index refreshes on the next file edit automatically.
-
-## Security note
-
-Spacefolding only indexes paths inside `SF_INGEST_ROOTS` (cwd is always allowed).
-Files outside the roots are never indexed or re-indexed — this is the trust
-boundary, enforced by every hook.
+If a reply says the index is empty, the project was too large to index at session start or
+lies outside `SF_INGEST_ROOTS`. Call `ingest({ path: "<absolute project path>" })` and
+try again. Only the working directory and `SF_INGEST_ROOTS` can be indexed.

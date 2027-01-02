@@ -129,17 +129,20 @@ try {
   await client.connect(transport);
   const retrieve = async (query, maxTokens) => {
     const result = await client.callTool({ name: 'retrieve_context',
-      arguments: { query, strategy: 'structural', maxTokens } });
+      arguments: { query, strategy: 'structural', maxTokens, format: 'json' } });
     const text = result.content.find(item => item.type === 'text')?.text;
     assert(!result.isError && text, text || 'Expected an MCP response');
     const { chunks, totalTokens } = JSON.parse(text);
     assert.equal(chunks.length, 1);
     assert.equal(totalTokens, Math.ceil(chunks[0].text.length / 4));
     assert(totalTokens <= maxTokens);
-    const link = result.content.find(item => item.type === 'resource_link');
-    assert.equal(link?.uri, 'sf://chunk/' + (chunks[0].compressedFrom ?? chunks[0].id));
     return chunks[0];
   };
+  // The default reply must carry code as its only block, or Claude Code hides it.
+  const reply = await client.callTool({ name: 'get_context_for_task', arguments: { task: 'InstalledPackageSentinel' } });
+  assert.deepEqual(reply.content.map(item => item.type), ['text']);
+  assert.equal(reply.structuredContent, undefined);
+  assert(reply.content[0].text.includes(definition) && reply.content[0].text.length <= 8000);
   const original = await retrieve('InstalledPackageSentinel', 1024);
   for (const [query, expected] of [['InstalledPackageSentinel', definition], ['collectIds', generic]]) {
     const pack = execFileSync(process.execPath, [cli, 'retrieve', '--query', query,

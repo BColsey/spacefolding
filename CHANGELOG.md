@@ -5,6 +5,71 @@ All notable changes to Spacefolding are documented here. This project adheres to
 
 ## [Unreleased]
 
+### The plugin installs from a checkout (2026-12-27)
+
+- After `npm ci` and `npm run build`, `claude plugin install spacefolding --marketplace
+  /path/to/spacefolding --scope local` installs the plugin in your project, server
+  included. The commands in the old guides did not work.
+- The hooks and `init` run this checkout directly and never start `npx`.
+- `init` writes the full path of the current Node, keeps the other settings of
+  an existing entry and stops if `.mcp.json` is damaged. It used to overwrite such a
+  file. The `--local` option is gone because that form is now the only one.
+
+### Agents get code (2026-12-27)
+
+- `get_context_for_task` and `retrieve_context` now return one Markdown text block:
+  up to ten matching files in rank order, then code from the best matches. In Claude
+  Code they used to show the model file names and scores without any code, because it
+  reads `structuredContent` instead of the text. That field and the `sf://` links,
+  which nothing could open, are gone.
+- The default reply is at most 8,000 characters. On 364 requests over Django, Superset,
+  Spring and Kubernetes each one contained code and the longest had 7,477. Set
+  `maxTokens` for a full pack.
+- `retrieve_context` returns JSON only with `format: "json"`. Its `explain` and `score`
+  options are gone. On 1,830 chunks `explain` returned about 171,000 tokens.
+- A long document that does not fit is now shown as an excerpt. Every pack used to show
+  a placeholder that named the file instead.
+- The server tells the agent what is indexed, when to use it and when plain text search
+  is better.
+
+### Ignored and private files stay out (2026-12-27)
+
+- `ingest <folder>` and the MCP tool's directory mode now follow `.gitignore`. They
+  used to store ignored files, including `.env`. If you ran either on a folder with
+  secrets, delete the database file, rotate the keys and index again.
+- Every command reads the rules from the Git root, so they also apply in a subfolder.
+  A folder you name is indexed even if Git ignores it.
+- `.env` files, private keys and files with common credential names, such as `.npmrc`
+  and `id_ed25519`, are left out, tracked or not. Templates such as `.env.example` stay.
+- A file that matches an ignore rule is left out even if Git tracks it.
+- Files with NUL bytes, such as most PDFs and binaries, are skipped. A folder with 130,000 files no
+  longer stops the scan with an error.
+
+### Large projects and no-model mode (2026-12-27)
+
+- `MAX_CHUNKS` now defaults to 100,000 instead of 10,000. The old limit dropped 5,186
+  of 8,006 files in VS Code while reporting none as skipped. All of them now stay.
+  Rerun `ingest-project` on any project that had passed the old limit.
+- The search caches hold ten times as much. The default query on VS Code fell from 3.8
+  to 1.8 seconds with the same answers and less memory. Django did not change.
+- `EMBEDDING_PROVIDER=none` runs the default ranker without a model or a download.
+  An unknown value is now an error. It used to select the default model silently.
+
+### Stored notes removed (2026-12-27)
+
+- Spacefolding now indexes files only. The MCP tools `get_relevant_memory` and
+  `ingest_context` are gone, and so is the `item` mode of `ingest` with its
+  `content`, `source` and `language` parameters. `ingest` requires a `path` and
+  refuses text. The CLI option `ingest --source`, which had no effect, is gone too.
+- Use `get_context_for_task` or `retrieve_context` instead of `get_relevant_memory`.
+- `get_relevant_memory` ran the ordinary search, so saved notes competed with code.
+  With the default model it found 13 of 16 notes beside 659 chunks of code and 11 of
+  16 beside 3,271. Without a model it found one of ten beside Django's code and
+  none beside Superset's.
+- Notes that an earlier build saved can still appear in results. When an index passes
+  `MAX_CHUNKS`, its oldest entries are deleted, and notes can be
+  among them. Back up the database if you need them.
+
 ### Search performance (2026-12-24)
 
 - Adjacent chunks reuse path scores. SQLite can skip impossible symbol
@@ -12,7 +77,7 @@ All notable changes to Spacefolding are documented here. This project adheres to
   between searches. Writes invalidate it. Existing indexes need no migration.
 - The [offline replay](docs/howto/run-benchmarks.md#compare-two-reader-builds-offline)
   checks each response before reporting timings. The
-  [paired results](docs/ROADMAP.md#paired-reader-replay) include first
+  [paired results](benchmarks/ENGINEERING-LOG.md#paired-reader-replay) include first
   searches, later calls and a same-build control.
 
 ### Extra reads after the pack (2026-12-24)
@@ -57,7 +122,7 @@ All notable changes to Spacefolding are documented here. This project adheres to
 - Added a [local model trial](benchmarks/edit-pilot/README.md#literal-edit-results)
   with separated prompts, isolated tests and controls on 21 familiar tasks.
   Only the leading-lines control passed a task using literal replacements.
-  The [roadmap](docs/ROADMAP.md#calibration-decision) records what this
+  The [engineering log](benchmarks/ENGINEERING-LOG.md#calibration-decision) records what this
   leaves unresolved before an independent comparison.
 - [Numbered line edits](benchmarks/edit-pilot/README.md#numbered-edit-results)
   produced no passes in 63 attempts with the same source selections.

@@ -1,0 +1,13 @@
+{
+  "name": "spacefolding",
+  "owner": {
+    "name": "Spacefolding"
+  },
+  "plugins": [
+    {
+      "name": "spacefolding",
+      "source": "./plugin",
+      "description": "Finds the files and code a task is about, from a local index of your project"
+    }
+  ]
+}

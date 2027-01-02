@@ -138,6 +138,7 @@ index has code symbols. For indexes without symbols, the planner uses
 | --- | --- |
 | `gpu` | `structural` |
 | `local` | `hybrid` |
+| `none` | `hybrid`, without vectors |
 | `deterministic` | `text` |
 
 For `gpu` (a real code-embedding model), the calibrated `structural` hybrid is

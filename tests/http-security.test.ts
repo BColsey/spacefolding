@@ -48,7 +48,7 @@ describe('local HTTP boundaries',()=>{
     const client = new Client({name:'security-regression', version:'1.0.0'});
     try {
       await client.connect(new SSEClientTransport(new URL(`http://127.0.0.1:${port}/sse`)));
-      expect((await client.listTools()).tools).toHaveLength(4);
+      expect((await client.listTools()).tools).toHaveLength(3);
     } finally { await client.close(); }
   });
   it('challenges browser clients and accepts Basic credentials for the inspector', async () => {

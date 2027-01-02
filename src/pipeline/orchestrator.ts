@@ -8,7 +8,6 @@ import type {
   ChunkType,
   CompressionResult,
   ContextChunk,
-  ContextFilter,
   DependencyLink,
   EmbeddingProvider,
   RoutingDecision,
@@ -180,39 +179,6 @@ export class PipelineOrchestrator {
     return result;
   }
 
-  /** Retrieve chunks relevant to a task from warm/cold storage */
-  async getRelevantMemory(
-    task: TaskDescription,
-    filters?: ContextFilter
-  ): Promise<{ chunks: ContextChunk[]; explanations: string[] }> {
-    // Use retrieval instead of brute-force scoring all chunks
-    const result = await this.retrieve(task.text, undefined, {
-      topK: 10,
-      strategy: undefined,
-      maxHops: 0,
-    });
-
-    let chunks = result.chunks;
-
-    // Apply filters if provided
-    if (filters) {
-      if (filters.type) chunks = chunks.filter(c => c.type === filters.type);
-      if (filters.source) chunks = chunks.filter(c => c.source === filters.source);
-      if (filters.path) chunks = chunks.filter(c => c.path?.includes(filters.path!));
-      if (filters.textContains) chunks = chunks.filter(c => c.text.includes(filters.textContains!));
-      if (filters.tier) chunks = chunks.filter(c => result.tiers.get(c.id) === filters.tier);
-    }
-
-    const explanations = chunks.map(
-      (chunk) => {
-        const tier = result.tiers.get(chunk.id) ?? 'warm';
-        return `chunk ${chunk.id.slice(0, 8)} (${tier}, type: ${chunk.type}, ~${chunk.tokensEstimate} tokens): ${chunk.text.slice(0, 100)}`;
-      }
-    );
-
-    return { chunks, explanations };
-  }
-
   /** Explain routing decisions for a task */
   async explainRouting(
     task: TaskDescription,
@@ -256,7 +222,7 @@ export class PipelineOrchestrator {
     return { routing, summary };
   }
 
-  /** Ingest a single context item, auto-splitting and storing embeddings */
+  /** Index one text without reading it from disk. Only benchmarks and tests call this. */
   async ingest(
     source: string,
     text: string,
@@ -431,8 +397,7 @@ export class PipelineOrchestrator {
   /**
    * Resolves a chunk id to its code symbols (name/kind/path) for human-readable
    * file:symbol naming in MCP responses. Returns [] for unknown ids or chunks
-   * without stored structure. Used by the Q3 structuredContent/resource_link
-   * surface to turn opaque chunk IDs into agent-legible names.
+   * without stored structure.
    */
   getSymbolsForChunk(chunkId: string): import('../types/index.js').CodeSymbol[] {
     try {
@@ -451,15 +416,22 @@ export class PipelineOrchestrator {
     const maxChunks = parseChunkLimit(process.env.MAX_CHUNKS);
     dirPath = projectRootFor(dirPath);
     if (hasLiteralBackslash(relative(projectRoot, dirPath))) return { files: 0, chunks: [], skipped: 1 };
-    const walk = walkDir(dirPath);
-    const files = walk.files;
+    let skipped = 0;
+    const walk = walkDir(dirPath, createScanIgnore(dirPath, () => { skipped++; }, false));
+    skipped += walk.skipped;
     const chunks: string[] = [];
-    let skipped = walk.skipped;
+    let files = walk.files.length;
 
-    for (const filePath of files) {
+    for (const filePath of walk.files) {
       const content = readTextFileForIngest(filePath);
       if (content === null) {
         skipped++;
+        continue;
+      }
+      // Not text, such as a PDF or the open index's own -wal file.
+      if (content.includes('\0')) {
+        skipped++;
+        files--;
         continue;
       }
 
@@ -468,7 +440,7 @@ export class PipelineOrchestrator {
       this.storage.evictUnlinkedChunks(maxChunks, result.chunks[0]);
     }
 
-    return { files: files.length, chunks, skipped };
+    return { files, chunks, skipped };
   }
 
   private async syncInstructions(
@@ -857,8 +829,8 @@ export class PipelineOrchestrator {
       if (hotIds.has(chunk.id)) budgetResult.tiers.set(chunk.id, 'hot');
     }
 
-    // The built-in deterministic compressor only names code files. Spend
-    // spare space on source when possible, without displacing any full chunk.
+    // The built-in deterministic compressor would only name the file. Spend
+    // spare space on its text instead, without displacing any full chunk.
     if (budgetResult.omitted.length > 0 && budgetResult.totalTokens < effectiveBudget) {
       const overflowCount = Math.min(5, budgetResult.omitted.length);
       let attempts = 0;
@@ -871,7 +843,7 @@ export class PipelineOrchestrator {
           const chunk = chunkMap.get(chunkId);
           if (!chunk) return null;
           const remaining = effectiveBudget - budgetResult.totalTokens;
-          if (deterministic && chunk.type === 'code') {
+          if (deterministic) {
             // Avoid tiny follow-on fragments. A deliberately small request
             // can still receive its first excerpt.
             if (remaining < MIN_EXCERPT_TOKENS && budgetResult.selected.length) return null;
@@ -884,10 +856,8 @@ export class PipelineOrchestrator {
               ? budgetResult.selected.filter(c => c.parentId === chunk.parentId).map(c => c.text)
               : [];
             const summary = codeExcerpt(query, chunk.text, allowance, siblings);
-            if (summary) return { summary, tokensEstimate: estimateTokens(summary) };
-            if (siblings.length) return null; // A file reference would be redundant.
+            return summary ? { summary, tokensEstimate: estimateTokens(summary) } : null;
           }
-          if (deterministic && remaining < Math.max(50, Math.floor(chunk.tokensEstimate * 0.1))) return null;
           try {
             const result = await this.compressionProvider.compress(
               { text: query },
@@ -1037,19 +1007,19 @@ function defaultEmbeddingModelForProvider(provider?: EmbeddingProvider): string 
 const BINARY_EXTENSIONS = new Set(['.png', '.jpg', '.jpeg', '.gif', '.ico', '.woff', '.woff2', '.ttf', '.eot', '.svg', '.webp', '.mp3', '.mp4', '.zip', '.gz', '.tar', '.db']);
 
 
-function walkDir(dir: string, isRoot = true): WalkResult {
-  const results: string[] = [];
+function walkDir(dir: string, ignored: (path: string) => boolean, isRoot = true, results: string[] = []): WalkResult {
   let skipped = 0;
   let entries: string[];
   try {
     entries = readdirSync(dir);
   } catch (error) {
     if (isRoot) throw error;
-    return { files: [], skipped: 1 };
+    return { files: results, skipped: 1 };
   }
 
   for (const entry of entries) {
     if (hasLiteralBackslash(entry)) { skipped++; continue; }
+    if (entry === '.git') continue; // A folder, or a file in a worktree or submodule.
     const fullPath = join(dir, entry);
     let stat: ReturnType<typeof lstatSync>;
     try {
@@ -1058,11 +1028,10 @@ function walkDir(dir: string, isRoot = true): WalkResult {
       skipped++;
       continue;
     }
+    if (ignored(fullPath)) continue;
     if (stat.isDirectory()) {
-      if (entry !== 'node_modules' && entry !== '.git' && entry !== 'dist' && entry !== '.next' && entry !== '.cache') {
-        const childWalk = walkDir(fullPath, false);
-        results.push(...childWalk.files);
-        skipped += childWalk.skipped;
+      if (entry !== 'node_modules' && entry !== 'dist' && entry !== '.next' && entry !== '.cache') {
+        skipped += walkDir(fullPath, ignored, false, results).skipped;
       }
     } else if (stat.isFile()) {
       const ext = extname(entry);
@@ -1079,16 +1048,16 @@ export function walkProjectFiles(
   options: Required<ProjectIngestOptions>,
   rootDir: string = dir,
   isRoot = true,
-  ignored = createProjectIgnore(rootDir)
+  ignored = createProjectIgnore(rootDir),
+  results: string[] = []
 ): WalkResult {
-  const results: string[] = [];
   let skipped = 0;
   let entries: string[];
   try {
     entries = readdirSync(dir);
   } catch (error) {
     if (isRoot) throw error;
-    return { files: [], skipped: 1 };
+    return { files: results, skipped: 1 };
   }
 
   for (const entry of entries) {
@@ -1105,9 +1074,7 @@ export function walkProjectFiles(
     if (stat.isDirectory()) {
       if (!options.includeBenchmarks && entry === 'benchmarks') continue;
       if (!options.includeTests && isTestPath(entry)) continue;
-      const childWalk = walkProjectFiles(fullPath, options, rootDir, false, ignored);
-      results.push(...childWalk.files);
-      skipped += childWalk.skipped;
+      skipped += walkProjectFiles(fullPath, options, rootDir, false, ignored, results).skipped;
       continue;
     }
 

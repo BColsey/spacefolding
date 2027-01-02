@@ -1,0 +1,12 @@
+{
+  "mcpServers": {
+    "spacefolding": {
+      "type": "stdio",
+      "command": "node",
+      "args": [
+        "${CLAUDE_PLUGIN_ROOT}/../dist/main.js",
+        "serve"
+      ]
+    }
+  }
+}

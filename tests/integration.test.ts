@@ -82,9 +82,8 @@ describe('Integration: full pipeline', () => {
     expect(result.scores[constraintChunk.id]).toBeDefined();
     expect(result.reasons[constraintChunk.id].length).toBeGreaterThan(0);
 
-    const { chunks, explanations } = await pipeline.getRelevantMemory(task);
+    const { chunks } = await pipeline.retrieve(task.text);
     expect(chunks.length).toBeGreaterThan(0);
-    expect(explanations.length).toBeGreaterThan(0);
 
     const { routing, summary } = await pipeline.explainRouting(task);
     expect(routing.length).toBe(4);

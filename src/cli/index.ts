@@ -7,7 +7,7 @@ import { ContextScorer } from '../core/scorer.js';
 import { ContextRouter, DEFAULT_ROUTING_CONFIG } from '../core/router.js';
 import { ContextIngester } from '../core/ingester.js';
 import {
-  hasLiteralBackslash, owningProjectRoot, projectRootFor, readTextFileForIngest, storagePathFor,
+  enclosingRepository, hasLiteralBackslash, isPrivateFile, owningProjectRoot, projectRootFor, readTextFileForIngest, storagePathFor,
 } from '../core/watch-paths.js';
 import { estimateTokens } from '../providers/token-estimator.js';
 import { DeterministicEmbeddingProvider } from '../providers/deterministic-embedding.js';
@@ -164,9 +164,10 @@ function createCompressionProvider() {
 }
 
 export function getEmbeddingProviderName(): EmbeddingQuality {
-  const provider = process.env.EMBEDDING_PROVIDER;
-  if (provider === 'gpu' || provider === 'deterministic') return provider;
-  return 'local';
+  const provider = process.env.EMBEDDING_PROVIDER || 'local';
+  if (provider === 'local' || provider === 'gpu' || provider === 'deterministic' || provider === 'none') return provider;
+  // Falling back to the default would download a model nobody asked for.
+  throw new Error(`EMBEDDING_PROVIDER must be local, gpu, deterministic or none, not ${JSON.stringify(provider)}`);
 }
 
 export function getRerankerProviderName(): RerankerProviderName {
@@ -198,14 +199,18 @@ export function getDefaultEmbeddingModel(providerName: EmbeddingQuality = getEmb
     // code retrieval, and CPU-feasible (set GPU_EMBEDDING_DEVICE=cpu).
     return process.env.GPU_EMBEDDING_MODEL ?? 'Salesforce/SFR-Embedding-Code-400M_R';
   }
-  if (providerName === 'deterministic') {
-    return 'deterministic';
+  if (providerName === 'deterministic' || providerName === 'none') {
+    return providerName;
   }
   return process.env.EMBEDDING_MODEL ?? 'Xenova/bge-small-en-v1.5';
 }
 
 function createEmbeddingProviderConfig(modelOverride?: string): EmbeddingProviderConfig {
   const providerName = getEmbeddingProviderName();
+  // The default ranker on text and code structure alone: no model, no vectors.
+  if (providerName === 'none') {
+    return { providerName, model: 'none', provider: { quality: 'none', embed: async () => [], embedBatch: async texts => texts.map(() => []) } };
+  }
   const model = providerName === 'deterministic'
     ? 'deterministic'
     : modelOverride ?? getDefaultEmbeddingModel(providerName);
@@ -283,6 +288,15 @@ function assertIngestAllowed(inputPath: string, cmd: Command): void {
     // Hard stop (exitCode 2) — this is the trust boundary, not an advisory.
     cmd.error(chalk.red(denied), { exitCode: 2 });
   }
+}
+
+/** A green zero looks like success, so say why a folder may have nothing to index. */
+function warnIfNothingIndexed(files: number, inputPath: string): void {
+  if (files > 0) return;
+  const root = projectRootFor(inputPath);
+  const repository = enclosingRepository(root);
+  console.log(chalk.yellow('Nothing was indexed. Project mode reads TypeScript, JavaScript, Python, Rust, Go and Java, plus docs and config.'
+    + (repository === root ? '' : ` The ignore rules of ${repository} also apply here.`)));
 }
 
 function registerShutdown(pipeline: PipelineOrchestrator, webServer?: HttpServer): void {
@@ -374,17 +388,15 @@ export function buildCLI(): Command {
   program
     .command('init')
     .description('Set up Spacefolding for this project: pre-warm the model + write .mcp.json')
-    .option('--local', 'Write the local dist-path .mcp.json form (instead of the npx/published form)')
-    .action(async (opts) => {
+    .action(async () => {
       const { runInit } = await import('./commands/init.js');
-      await runInit({ local: opts.local === true });
+      await runInit();
     });
 
   program
     .command('ingest')
     .description('Ingest a file or directory')
     .argument('<path>', 'File or directory path to ingest')
-    .option('--source <source>', 'Source label', 'file')
     .option('--type <type>', 'Chunk type override')
     .action(async (inputPath, opts, cmd) => {
       assertIngestAllowed(inputPath, cmd);
@@ -406,6 +418,7 @@ export function buildCLI(): Command {
               `Ingested ${result.files} files (${result.chunks.length} chunks total, ${result.skipped} skipped)`
             )
           );
+          warnIfNothingIndexed(result.files, inputPath);
         } else {
           if (!stat.isFile()) {
             console.log(chalk.yellow(`Skipped non-regular file ${inputPath}`));
@@ -416,7 +429,15 @@ export function buildCLI(): Command {
             console.log(chalk.yellow(`Skipped ambiguous file name ${inputPath}`));
             return;
           }
+          if (isPrivateFile(path)) {
+            console.log(chalk.yellow(`Skipped private file ${inputPath}`));
+            return;
+          }
           const content = readTextFileForIngest(inputPath);
+          if (content?.includes('\0')) {
+            console.log(chalk.yellow(`Skipped ${inputPath}, which is not a text file`));
+            return;
+          }
           if (content === null) throw new Error(`Cannot safely read ${inputPath}. Check the path and its permissions.`);
           const result = await pipeline.reingestFile(storagePathFor(path, root), content, opts.type, undefined, root);
           console.log(chalk.green('✓'), result.chunks[0]?.slice(0, 8), inputPath, `(${result.totalChunks} chunks)`);
@@ -450,6 +471,7 @@ export function buildCLI(): Command {
             `${result.codeFiles} code files, ${result.projectContextFiles} project context files, ${result.chunks.length} chunks, ${result.skipped} skipped`
           )
         );
+        warnIfNothingIndexed(result.files, inputPath);
       } finally {
         pipeline.close();
       }
@@ -670,7 +692,7 @@ export function buildCLI(): Command {
 
   program
     .command('export')
-    .description('Export memory state to a JSON file')
+    .description('Export the index to a JSON file')
     .argument('<output-path>', 'Output JSON path')
     .action(async (outputPath, _opts, cmd) => {
       const dbPath = cmd.parent?.opts().db ?? process.env.DB_PATH ?? './data/spacefolding.db';
@@ -680,7 +702,7 @@ export function buildCLI(): Command {
 
   program
     .command('import')
-    .description('Import memory state from a JSON file')
+    .description('Import an index from a JSON file')
     .argument('<input-path>', 'Input JSON path')
     .action(async (inputPath, _opts, cmd) => {
       const dbPath = cmd.parent?.opts().db ?? process.env.DB_PATH ?? './data/spacefolding.db';
@@ -770,6 +792,10 @@ export function buildCLI(): Command {
       let embedding: EmbeddingProviderConfig | undefined;
       try {
         embedding = createEmbeddingProviderConfig(opts.model as string | undefined);
+        if (embedding.providerName === 'none') {
+          console.log(chalk.yellow('EMBEDDING_PROVIDER=none stores no embeddings. Nothing to do.'));
+          return;
+        }
         if (opts.model && embedding.providerName === 'deterministic' && opts.model !== embedding.model) {
           console.error(chalk.yellow(`Warning: EMBEDDING_PROVIDER=deterministic ignores --model ${opts.model}; storing as ${embedding.model}.`));
         }

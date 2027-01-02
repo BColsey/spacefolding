@@ -200,7 +200,7 @@ export const RETRIEVAL_MODES = [
 // --- Provider Interfaces ---
 
 /** Quality tier of an embedding provider, used to choose retrieval strategy. */
-export type EmbeddingQuality = 'gpu' | 'local' | 'deterministic';
+export type EmbeddingQuality = 'gpu' | 'local' | 'deterministic' | 'none';
 
 export interface EmbeddingProvider {
   /** Release a sidecar and reject pending work. Safe to call more than once. */
@@ -244,28 +244,6 @@ export interface MCPCompressInput {
 }
 
 export type MCPCompressOutput = CompressionResult;
-
-export interface MCPMemoryInput {
-  task: TaskDescription;
-  filters?: ContextFilter;
-}
-
-export interface MCPMemoryOutput {
-  chunks: ContextChunk[];
-  explanations: string[];
-}
-
-export interface MCPIngestInput {
-  source: string;
-  text: string;
-  type?: ChunkType;
-  path?: string;
-  language?: string;
-}
-
-export interface MCPIngestOutput {
-  chunkId: string;
-}
 
 export interface MCPGraphInput {
   chunkId: string;

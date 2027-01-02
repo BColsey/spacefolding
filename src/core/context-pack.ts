@@ -71,15 +71,7 @@ export function formatContextPack(input: ContextPackInput): string {
     lines.push(`- Type: ${chunk.type}`);
     lines.push(`- Tokens: ${chunk.tokensEstimate}`);
     lines.push('');
-    // A source document may contain its own Markdown fences. Keep those
-    // inside the chunk and preserve trailing whitespace in copied lines.
-    let fenceLength = 3;
-    for (const [run] of chunk.text.matchAll(/~{3,}/g)) fenceLength = Math.max(fenceLength, run.length + 1);
-    const fence = '~'.repeat(fenceLength);
-    lines.push(fence + languageHint(chunk));
-    lines.push(chunk.text.endsWith('\n') ? chunk.text.slice(0, -1) : chunk.text);
-    lines.push(fence);
-    lines.push('');
+    lines.push(...sourceBlock(chunk), '');
 
     // Volatile per-query retrieval signals -> trailer.
     if (retrieval) {
@@ -139,6 +131,42 @@ export function formatContextPack(input: ContextPackInput): string {
   }
 
   return lines.join('\n').trimEnd() + '\n';
+}
+
+/** @internal Room for the code in a default reply, in estimated tokens. */
+export const BRIEF_TOKENS = 1_500;
+const BRIEF_MAX_CHARS = 8_000;
+
+/** The default MCP reply: up to ten files in rank order, then code from the best matches. */
+export function formatBriefReply(files: string[], chunks: ContextChunk[]): string {
+  if (files.length + chunks.length === 0) {
+    return 'Nothing in the index matches. Try a name from the code, or plain text search.\n';
+  }
+  // Place the code first, so long paths cannot push it out. The list takes the rest.
+  let code = '';
+  for (const chunk of chunks) {
+    const block = `\n### ${oneLine(chunk.path ?? chunk.source ?? chunk.type)}\n\n${sourceBlock(chunk).join('\n')}\n`;
+    if (code.length + block.length <= BRIEF_MAX_CHARS - 1_000) code += block;
+  }
+  const note = code
+    ? '\nCode from the best matches follows. […] marks cut text. Read the files for the rest, or set maxTokens for a longer reply.\n'
+    : '\nNo part of them fits a short reply. Read the files, or set maxTokens.\n';
+  let list = 'Files that match, best first:\n\n';
+  for (const [index, file] of files.slice(0, 10).entries()) {
+    const line = `${index + 1}. ${oneLine(file)}\n`;
+    if (list.length + line.length + note.length + code.length > BRIEF_MAX_CHARS) break;
+    list += line;
+  }
+  return list + note + code;
+}
+
+// A source document may contain its own Markdown fences. Keep those
+// inside the chunk and preserve trailing whitespace in copied lines.
+function sourceBlock(chunk: ContextChunk): string[] {
+  let fenceLength = 3;
+  for (const [run] of chunk.text.matchAll(/~{3,}/g)) fenceLength = Math.max(fenceLength, run.length + 1);
+  const fence = '~'.repeat(fenceLength);
+  return [fence + languageHint(chunk), chunk.text.endsWith('\n') ? chunk.text.slice(0, -1) : chunk.text, fence];
 }
 
 function languageHint(chunk: ContextChunk): string {

@@ -6,8 +6,6 @@ import { ensureModelCacheDir } from '../../providers/model-cache.js';
 import { getEmbeddingProviderName, getDefaultEmbeddingModel } from '../index.js';
 
 export interface InitOptions {
-  /** Write the local dist-path form instead of the npx form. */
-  local?: boolean;
   /** Directory to write .mcp.json into (defaults to cwd). Exposed for tests. */
   cwd?: string;
   /**
@@ -21,7 +19,6 @@ export interface InitOptions {
 
 export interface InitResult {
   mcpJsonPath: string;
-  mcpJsonForm: 'npx' | 'local';
   modelCacheDir: string;
   projectDataDir: string;
   prewarmed: boolean;
@@ -29,7 +26,11 @@ export interface InitResult {
   modelId: string;
 }
 
-/** Resolve the absolute path to dist/main.js (used for the --local form). */
+function isObject(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+/** Resolve the absolute path to dist/main.js. */
 export function resolveLocalDistMain(cwd: string): string {
   // When running from compiled dist, this module sits at
   // <repo>/dist/cli/commands/init.js — main.js is two levels up.
@@ -40,20 +41,9 @@ export function resolveLocalDistMain(cwd: string): string {
   return resolve(cwd, 'dist', 'main.js');
 }
 
-/** Build the .mcp.json server entry for the chosen form. */
-export function buildServerEntry(form: 'npx' | 'local', localDistMain: string): Record<string, unknown> {
-  if (form === 'local') {
-    return {
-      type: 'stdio',
-      command: 'node',
-      args: [localDistMain, 'serve'],
-    };
-  }
-  return {
-    type: 'stdio',
-    command: 'npx',
-    args: ['-y', 'spacefolding', 'serve'],
-  };
+/** The .mcp.json entry: this Node and this checkout, because the native SQLite module fits one Node major version. */
+export function buildServerEntry(localDistMain: string): Record<string, unknown> {
+  return { type: 'stdio', command: process.execPath, args: [localDistMain, 'serve'] };
 }
 
 /**
@@ -66,13 +56,11 @@ export function readExistingMcpJson(mcpJsonPath: string): { parsed: Record<strin
   let parsed: Record<string, unknown>;
   try {
     parsed = JSON.parse(readFileSync(mcpJsonPath, 'utf-8')) as Record<string, unknown>;
-  } catch {
-    // Unparseable: treat as absent so we don't clobber valid JSON silently,
-    // but warn the user their existing .mcp.json is malformed and will be replaced.
-    console.warn(
-      chalk.yellow(`Warning: existing ${mcpJsonPath} is not valid JSON and will be overwritten. Back it up first if it matters.`),
-    );
-    return { parsed: null, hasSpacefolding: false };
+  } catch (error) {
+    throw new Error(`${mcpJsonPath} is not valid JSON (${stringifyErr(error)}). Fix or move it, then run init again. Nothing was changed.`);
+  }
+  if (!isObject(parsed) || !isObject(parsed.mcpServers ?? {}) || !isObject((parsed.mcpServers as Record<string, unknown>)?.spacefolding ?? {})) {
+    throw new Error(`${mcpJsonPath} does not have the shape of an MCP configuration. Fix or move it, then run init again. Nothing was changed.`);
   }
   const servers = (parsed.mcpServers ?? {}) as Record<string, unknown>;
   return { parsed, hasSpacefolding: Object.prototype.hasOwnProperty.call(servers, 'spacefolding') };
@@ -81,8 +69,8 @@ export function readExistingMcpJson(mcpJsonPath: string): { parsed: Record<strin
 /**
  * Merge the spacefolding server entry into the parsed .mcp.json object.
  * - If no mcpServers key: create it.
- * - If spacefolding already present: overwrite only the spacefolding entry
- *   (we own this entry), leaving siblings untouched. Other top-level keys
+ * - If spacefolding already present: replace its command and keep its other
+ *   settings, such as `env`, leaving siblings untouched. Other top-level keys
  *   (e.g. `description`) are preserved.
  */
 export function mergeServerEntry(
@@ -93,7 +81,7 @@ export function mergeServerEntry(
   const servers = (base.mcpServers && typeof base.mcpServers === 'object')
     ? { ...(base.mcpServers as Record<string, unknown>) }
     : {};
-  servers.spacefolding = entry;
+  servers.spacefolding = { ...(servers.spacefolding as Record<string, unknown> | undefined), ...entry };
   base.mcpServers = servers;
   return base;
 }
@@ -104,14 +92,18 @@ export async function runInit(options: InitOptions = {}): Promise<InitResult> {
   const modelId = getDefaultEmbeddingModel(providerName);
   const log = options.silent ? () => {} : (msg: string) => console.log(msg);
 
+  // Stop on a damaged file before downloading or writing anything.
+  const mcpJsonPath = resolve(cwd, '.mcp.json');
+  const { parsed, hasSpacefolding } = readExistingMcpJson(mcpJsonPath);
+
   // 1. Ensure dirs: global model cache + per-project ./data (for the DB).
   const modelCacheDir = ensureModelCacheDir();
   const projectDataDir = resolve(cwd, 'data');
   mkdirSync(projectDataDir, { recursive: true });
 
-  // 2. Pre-warm the model (skip for deterministic — no model needed).
+  // 2. Pre-warm the model (deterministic and none need none).
   let prewarmed = false;
-  if (providerName !== 'deterministic') {
+  if (providerName !== 'deterministic' && providerName !== 'none') {
     const prewarm = options.prewarmModel ?? defaultPrewarmModel;
     log(chalk.blue(`Pre-warming embedding model: ${modelId}`));
     log(chalk.gray(`  Cache: ${modelCacheDir}`));
@@ -124,40 +116,31 @@ export async function runInit(options: InitOptions = {}): Promise<InitResult> {
       log(chalk.yellow(`  ! Pre-warm failed (${stringifyErr(err)}). Embed will retry lazily on first use.`));
     }
   } else {
-    log(chalk.gray('EMBEDDING_PROVIDER=deterministic — skipping model download (no model needed).'));
+    log(chalk.gray(`EMBEDDING_PROVIDER=${providerName} — skipping model download (no model needed).`));
   }
 
-  // 3. Write per-project .mcp.json (machine-agnostic npx form by default).
-  const form: 'npx' | 'local' = options.local ? 'local' : 'npx';
+  // 3. Write per-project .mcp.json.
   const localDistMain = resolveLocalDistMain(cwd);
-  const entry = buildServerEntry(form, localDistMain);
-  const mcpJsonPath = resolve(cwd, '.mcp.json');
-
-  const { parsed, hasSpacefolding } = readExistingMcpJson(mcpJsonPath);
-  const merged = mergeServerEntry(parsed, entry);
+  const merged = mergeServerEntry(parsed, buildServerEntry(localDistMain));
   writeFileSync(mcpJsonPath, JSON.stringify(merged, null, 2) + '\n', 'utf-8');
 
   if (hasSpacefolding) {
-    log(chalk.yellow(`Updated existing .mcp.json "spacefolding" entry (${form} form).`));
+    log(chalk.yellow('Updated the "spacefolding" entry in .mcp.json.'));
   } else {
     log(chalk.green(`Wrote ${mcpJsonPath}`));
   }
-  if (form === 'npx') {
-    log(chalk.gray('  Form: npx (resolves once the package is published). Use --local for the dist-path form.'));
-  } else {
-    log(chalk.gray(`  Form: local dist path → node ${localDistMain} serve`));
-  }
+  log(chalk.gray(`  Runs: ${process.execPath} ${localDistMain} serve`));
+  log(chalk.gray('  These paths fit this machine only, so keep .mcp.json out of Git.'));
 
   // 4. Next steps.
   log(chalk.blue('\nNext steps:'));
   log(chalk.gray('  • Claude Code auto-loads .mcp.json on session start (project-scoped).'));
-  log(chalk.gray('    Alternatively: claude mcp add spacefolding -- node ' + localDistMain + ' serve'));
+  log(chalk.gray('    Alternatively: claude mcp add spacefolding -- ' + `"${process.execPath}" "${localDistMain}" serve`));
   log(chalk.gray('  • The model is cached globally — other projects reuse it (no re-download).'));
-  log(chalk.gray('  • Index a repo: spacefolding ingest-project .'));
+  log(chalk.gray(`  • Index this project: node "${localDistMain}" ingest-project .`));
 
   return {
     mcpJsonPath,
-    mcpJsonForm: form,
     modelCacheDir,
     projectDataDir,
     prewarmed,

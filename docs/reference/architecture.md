@@ -1,7 +1,7 @@
 ---
 title: Architecture Reference
 description: Source tree and runtime architecture reference for Spacefolding.
-last_updated: 2026-07-08
+last_updated: 2026-12-27
 review_schedule: quarterly
 owner: maintainers
 doc_type: reference
@@ -54,7 +54,7 @@ flowchart TB
 
 ```mermaid
 flowchart LR
-  ingest[Ingest file or text] --> chunk[Chunk and classify]
+  ingest[Ingest files] --> chunk[Chunk and classify]
   chunk --> symbols[Extract symbols and references]
   chunk --> embeddings[Embed text]
   symbols --> persist[(Persist chunks and indexes)]

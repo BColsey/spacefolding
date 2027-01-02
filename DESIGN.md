@@ -12,7 +12,7 @@ codebase-state dependent.
 
 ## Purpose
 
-Spacefolding is a local-first context management service for coding agents. It ingests project files and working context, indexes them, retrieves the most relevant pieces for a task, and fits the result into a token budget.
+Spacefolding is a local-first context management service for coding agents. It ingests project files, indexes them, retrieves the most relevant pieces for a task, and fits the result into a token budget.
 
 Its engine goal is not to add another retrieval mechanism for its own sake, but
 to make the existing retrieval path measurably better for coding-agent work:
@@ -73,10 +73,10 @@ Spacefolding has these runtime surfaces:
 
 The core retrieval path is:
 
-1. Project files are ingested by `PipelineOrchestrator.ingest()` or `ingestProject()`.
+1. Project files are ingested by `PipelineOrchestrator.ingestProject()` or `ingestDirectory()`.
 2. `ContextIngester` creates `ContextChunk` records.
 3. `SQLiteRepository.storeChunk()` persists chunks.
-4. `PipelineOrchestrator.storeChunkWithEmbedding()` stores embeddings when an embedding provider is available.
+4. `PipelineOrchestrator.indexStoredChunk()` stores embeddings when an embedding provider is available.
 5. `PipelineOrchestrator.storeChunkStructure()` stores code symbols and references when language support exists.
 6. `PipelineOrchestrator.retrieve()` creates a query plan, runs `HybridRetriever.retrieve()`, applies selection policy, and fills a token budget.
 7. MCP and CLI surfaces expose retrieved chunks and metadata.

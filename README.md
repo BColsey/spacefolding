@@ -42,9 +42,10 @@ Spacefolding has two roles:
   retained outcome ledgers, longitudinal controls, blinded context arms,
   paired-bootstrap CIs, positive controls, and explicit promotion/kill criteria.
 
-The current strategic direction is research-first. The engine remains useful
-local infrastructure, but the defensible contribution is the methodology for
-stress-testing claims such as "rerankers reliably improve code localization" or
+The goal is a tool that coding agents use. For now the direction is
+research-first. The engine remains useful local infrastructure, but the
+defensible contribution is the methodology for stress-testing claims such as
+"rerankers reliably improve code localization" or
 "long context obviates retrieval." The [roadmap](docs/ROADMAP.md) owns the
 implementation order and evidence gates; the [claims index](CLAIMS.md) records
 the scope and limitations of existing benchmark claims.
@@ -93,25 +94,22 @@ GPU ranking results use a different model and reranker from the local defaults.
 | The repo is larger than the model context window. | Index the repo once, then retrieve only the files and chunks that match the current task. |
 | Keyword search misses code because names are indirect. | Use paths, symbols, references, FTS, vectors, and dependency signals together. |
 | The agent needs exact source snippets. | Keep full chunks that fit and use spare capacity for matching lines of oversized code. |
-| Useful background is too verbose. | Score the context for a task and save a separate summary of warm items. |
-| Old context might matter later. | Keep cold context in SQLite so it can be searched instead of discarded. |
 
 | If you ask an agent to... | Spacefolding is useful when it can... |
 | --- | --- |
 | Fix a bug in unfamiliar code. | Put the likely owning files and symbols in front of the agent before it guesses. |
 | Add a feature across a large repo. | Retrieve the interfaces, implementations, and related references that define the pattern. |
 | Explain a subsystem. | Return a compact trail of source files instead of forcing the agent to scan the whole tree. |
-| Work inside a long-running session. | Preserve decisions, constraints, and older context without carrying all of it in every prompt. |
 
 ## How It Works
 
 Retrieval and routing share the SQLite index. Retrieval builds a pack for
-one query. Routing scores items against a task and can store a summary for
-later use. A retrieval request can run directly on a fresh index.
+one query. Routing scores items against a task and can store a summary.
+A retrieval request can run directly on a fresh index.
 
 ```mermaid
 flowchart LR
-  inputs[Files and context items] --> ingest[Classify and split]
+  inputs[Project files] --> ingest[Classify and split]
   ingest --> index[(SQLite index)]
   index --> rank[Rank for a query]
   rank --> budget[Select full chunks]
@@ -131,7 +129,32 @@ flowchart LR
 
 ## Quick Start
 
-Use Docker for the fastest isolated setup:
+The package is not on npm yet, so install from a checkout. To use it in Claude Code:
+
+```bash
+git clone https://github.com/BColsey/spacefolding.git
+cd spacefolding
+npm ci
+npm run build
+```
+
+Then, inside the project you want to search:
+
+```bash
+claude plugin install spacefolding --marketplace /path/to/spacefolding --scope local
+```
+
+The [integration guide](docs/integration-guide.md) covers the server without the plugin.
+To try the command line in the checkout:
+
+```bash
+node dist/main.js ingest-project .
+node dist/main.js retrieve --query "how does routing work"
+node dist/main.js retrieve --query "fix auth timeout" --format pack
+```
+
+Or use Docker. On Linux it cannot open its database on a fresh clone yet, so use the
+steps above there:
 
 ```bash
 git clone https://github.com/BColsey/spacefolding.git
@@ -146,17 +169,6 @@ Verify the container:
 
 ```bash
 docker compose exec spacefolding node dist/main.js health
-```
-
-Or run locally:
-
-```bash
-npm install
-npm run build
-node dist/main.js download-model
-node dist/main.js ingest-project .
-node dist/main.js retrieve --query "how does routing work" --mode focused
-node dist/main.js retrieve --query "fix auth timeout" --format pack
 ```
 
 Use Node.js 22.17.0 to match the full test suite. The CLI and MCP server
@@ -282,8 +294,8 @@ npm run benchmark:promotion-gate -- \
 See [run benchmarks](docs/howto/run-benchmarks.md) for schemas, exit codes,
 trust boundaries, and the complete workflow. See the
 [roadmap](docs/ROADMAP.md) for implementation priorities and evidence gates.
-These are repository-development commands; the published npm package
-intentionally excludes benchmark sources.
+These are repository-development commands. A packed build intentionally
+excludes benchmark sources.
 
 ## Large Repository Benchmarks
 
@@ -310,7 +322,7 @@ The [local timing report](https://github.com/BColsey/spacefolding/releases/tag/b
 compares two builds on TypeScript, Django, Rust and VS Code. All 464
 paired responses matched. Median time for later VS Code path searches
 fell by 19.1% and 23.4% on two indexes. The deterministic TypeScript
-results changed direction on the rebuild. See the [measurements and same-build control](docs/ROADMAP.md#paired-reader-replay)
+results changed direction on the rebuild. See the [measurements and same-build control](benchmarks/ENGINEERING-LOG.md#paired-reader-replay)
 or [run the comparison offline](docs/howto/run-benchmarks.md#compare-two-reader-builds-offline).
 
 ### File ranking in the historical GPU configuration

@@ -66,6 +66,7 @@ evidence gates. Benchmark result snapshots live under `benchmarks/` because they
 are point-in-time measurements rather than implementation plans:
 
 - [Claims index](../CLAIMS.md) - live index of falsifiable context-management claims with pre-registered kill criteria.
+- [Engineering log](../benchmarks/ENGINEERING-LOG.md) - performance, replay and calibration measurements that used to sit in the roadmap.
 - [Frozen retrieval claim (Paper #1)](../benchmarks/FROZEN-CLAIM.md) - structural hybrid scoped to django+typescript; fails rust; no universal winner.
 - [Compression-losslessness claim (Paper #2)](../benchmarks/COMPRESSION-CLAIM.md) - Historical DEBUNK label; underlying generated artifacts are unretained and not independently certified.
 - [Current commit-derived findings](../benchmarks/COMMIT-DERIVED-FINDINGS.md) - django/typescript/rust, fair depth=200, BM25F baseline, paired-bootstrap CIs, symbol-removed ablation (supersedes the retired RESULTS.md / E2E-RESULTS.md).
